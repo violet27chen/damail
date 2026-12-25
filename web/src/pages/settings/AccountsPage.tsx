@@ -290,6 +290,11 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                   </Tooltip>
                 )}
               </Typography.Text>
+              {a.description && (
+                <Typography.Text type="secondary" ellipsis={{ tooltip: a.description }} style={{ fontSize: 12, maxWidth: 280, marginTop: 2 }}>
+                  {a.description}
+                </Typography.Text>
+              )}
             </Flex>
           ),
         },
@@ -486,6 +491,11 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                         )}
                       </div>
                       <div className="mobile-entity-sub">{a.email}</div>
+                      {a.description && (
+                        <div className="mobile-entity-sub" style={{ marginTop: 2 }} title={a.description}>
+                          {a.description}
+                        </div>
+                      )}
                     </div>
                     <div className="mobile-entity-controls">
                       <Tag color={STATUS_COLOR[status]} icon={s?.status === 'syncing' ? <SyncOutlined spin /> : undefined} style={{ marginInlineEnd: 0 }}>

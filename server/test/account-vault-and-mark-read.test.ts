@@ -99,6 +99,7 @@ describe('Account vault and mark-read integration tests', () => {
         accountPassword: webPassword,
         totpSecret: secret,
         region: 'US',
+        description: 'ChatGPT Plus 主力号',
       }),
     );
     assert.equal(createRes.status, 201);
@@ -107,6 +108,7 @@ describe('Account vault and mark-read integration tests', () => {
     assert.equal(created.hasAccountPassword, true);
     assert.equal(created.hasTotp, true);
     assert.equal(created.region, 'US');
+    assert.equal(created.description, 'ChatGPT Plus 主力号');
     assert.equal('accountPassword' in created, false);
     assert.equal('totpSecret' in created, false);
     assert.equal('secretEnc' in created, false);
@@ -118,7 +120,7 @@ describe('Account vault and mark-read integration tests', () => {
     assert.equal(rawJson.includes(webPassword), false);
     assert.equal(rawJson.includes(secret), false);
 
-    // 3. GET /api/admin/accounts exposes boolean flags and region
+    // 3. GET /api/admin/accounts exposes boolean flags, region, and description
     const listRes = await web.request('/api/admin/accounts');
     assert.equal(listRes.status, 200);
     const list = (await listRes.json()) as Array<Record<string, unknown>>;
@@ -126,20 +128,22 @@ describe('Account vault and mark-read integration tests', () => {
     assert.equal(found.hasAccountPassword, true);
     assert.equal(found.hasTotp, true);
     assert.equal(found.region, 'US');
+    assert.equal(found.description, 'ChatGPT Plus 主力号');
     assert.equal('accountPassword' in found, false);
     assert.equal('totpSecret' in found, false);
 
-    // 4. GET /api/admin/accounts/vault returns Cache-Control: no-store, region & matching live TOTP
+    // 4. GET /api/admin/accounts/vault returns Cache-Control: no-store, region, description & matching live TOTP
     const vaultRes = await web.request('/api/admin/accounts/vault');
     assert.equal(vaultRes.status, 200);
     assert.equal(vaultRes.headers.get('cache-control'), 'no-store');
     const vault = (await vaultRes.json()) as {
       serverTimeMs: number;
-      accounts: Record<string, { hasPassword: boolean; totp: { code: string; remainingSec: number } | null; region: string | null }>;
+      accounts: Record<string, { hasPassword: boolean; totp: { code: string; remainingSec: number } | null; region: string | null; description: string | null }>;
     };
     const entry = vault.accounts[String(accId)]!;
     assert.equal(entry.hasPassword, true);
     assert.equal(entry.region, 'US');
+    assert.equal(entry.description, 'ChatGPT Plus 主力号');
     assert.ok(entry.totp);
     assert.equal(entry.totp.code, generateTotp(parseTotpInput(secret), vault.serverTimeMs).code);
 
@@ -151,19 +155,31 @@ describe('Account vault and mark-read integration tests', () => {
     assert.equal((await web.request('/api/admin/accounts/999999/password')).status, 404);
     assert.equal((await web.request('/api/admin/accounts/not-a-number/password')).status, 404);
 
-    // 6. PATCH invalid totpSecret returns 400
+    // 6. PATCH invalid totpSecret or overlong description returns 400
     const badPatch = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { totpSecret: 'otpauth://hotp/Bad?secret=JBSWY3DPEHPK3PXP' }));
     assert.equal(badPatch.status, 400);
+    const badDescPatch = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { description: 'a'.repeat(201) }));
+    assert.equal(badDescPatch.status, 400);
 
-    // 6b. PATCH region only updates region while preserving password and TOTP
+    // 6b. PATCH region only updates region while preserving password, TOTP and description
     const regionPatch = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { region: 'JP' }));
     assert.equal(regionPatch.status, 200);
     const regionPatched = (await regionPatch.json()) as Record<string, unknown>;
     assert.equal(regionPatched.region, 'JP');
     assert.equal(regionPatched.hasAccountPassword, true);
     assert.equal(regionPatched.hasTotp, true);
+    assert.equal(regionPatched.description, 'ChatGPT Plus 主力号');
 
-    // 7. PATCH vault-only updates with otpauth URI (matching QR migration importer format) & clears password while preserving TOTP & region
+    // 6c. PATCH description trims whitespace while preserving password, TOTP and region
+    const descPatch = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { description: '  美区商店 & 备用接码  ' }));
+    assert.equal(descPatch.status, 200);
+    const descPatched = (await descPatch.json()) as Record<string, unknown>;
+    assert.equal(descPatched.description, '美区商店 & 备用接码');
+    assert.equal(descPatched.region, 'JP');
+    assert.equal(descPatched.hasAccountPassword, true);
+    assert.equal(descPatched.hasTotp, true);
+
+    // 7. PATCH vault-only updates with otpauth URI (matching QR migration importer format) & clears password while preserving TOTP, region & description
     const migrationUri = `otpauth://totp/DaMail%3Avault%40local.test?secret=${RFC_SECRET}&algorithm=SHA256&digits=8&period=30&issuer=DaMail`;
     const patchRes = await web.request(
       `/api/admin/accounts/${accId}`,
@@ -177,27 +193,38 @@ describe('Account vault and mark-read integration tests', () => {
     assert.equal(patched.hasAccountPassword, false);
     assert.equal(patched.hasTotp, true);
     assert.equal(patched.region, 'JP');
+    assert.equal(patched.description, '美区商店 & 备用接码');
     assert.equal(patched.email, 'vault@local.test');
     assert.deepEqual(await (await web.request(`/api/admin/accounts/${accId}/password`)).json(), { password: null });
     const vaultAfter = (await (await web.request('/api/admin/accounts/vault')).json()) as typeof vault;
     assert.equal(vaultAfter.accounts[String(accId)]!.region, 'JP');
+    assert.equal(vaultAfter.accounts[String(accId)]!.description, '美区商店 & 备用接码');
     assert.match(vaultAfter.accounts[String(accId)]!.totp!.code, /^\d{8}$/);
     assert.equal(vaultAfter.accounts[String(accId)]!.totp!.code, generateTotp(parseTotpInput(migrationUri), vaultAfter.serverTimeMs).code);
 
-    // 8. Clearing TOTP preserves region row; clearing region removes the settings row
+    // 8. Clearing TOTP preserves region/description row; clearing region preserves description row; clearing description removes the settings row
     const clearTotp = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { clearTotpSecret: true }));
     assert.equal(clearTotp.status, 200);
     const afterClearTotp = (await clearTotp.json()) as Record<string, unknown>;
     assert.equal(afterClearTotp.hasAccountPassword, false);
     assert.equal(afterClearTotp.hasTotp, false);
     assert.equal(afterClearTotp.region, 'JP');
+    assert.equal(afterClearTotp.description, '美区商店 & 备用接码');
     const [regionOnlyRow] = await env.db.select().from(env.schema.settings).where(eq(env.schema.settings.key, vaultKey(accId)));
     assert.ok(regionOnlyRow);
 
     const clearRegion = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { region: null }));
     assert.equal(clearRegion.status, 200);
-    const cleared = (await clearRegion.json()) as Record<string, unknown>;
-    assert.equal(cleared.region, null);
+    const clearedRegion = (await clearRegion.json()) as Record<string, unknown>;
+    assert.equal(clearedRegion.region, null);
+    assert.equal(clearedRegion.description, '美区商店 & 备用接码');
+    const [descOnlyRow] = await env.db.select().from(env.schema.settings).where(eq(env.schema.settings.key, vaultKey(accId)));
+    assert.ok(descOnlyRow);
+
+    const clearDesc = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { description: null }));
+    assert.equal(clearDesc.status, 200);
+    const cleared = (await clearDesc.json()) as Record<string, unknown>;
+    assert.equal(cleared.description, null);
     const [afterClearRow] = await env.db.select().from(env.schema.settings).where(eq(env.schema.settings.key, vaultKey(accId)));
     assert.equal(afterClearRow, undefined);
 
@@ -215,7 +242,7 @@ describe('Account vault and mark-read integration tests', () => {
     assert.equal(afterDelRow, undefined);
   });
 
-  test('POST rejects invalid totpSecret with 400 and API keys cannot access vault routes', async () => {
+  test('POST rejects invalid totpSecret or overlong description with 400 and API keys cannot access vault routes', async () => {
     const web = await loginAlice();
     const badCreate = await web.request(
       '/api/admin/accounts',
@@ -233,6 +260,22 @@ describe('Account vault and mark-read integration tests', () => {
     );
     assert.equal(badCreate.status, 400);
 
+    const badDescCreate = await web.request(
+      '/api/admin/accounts',
+      jsonInit('POST', {
+        name: 'Bad Desc',
+        email: 'baddesc@local.test',
+        imapHost: '127.0.0.1',
+        imapPort: 993,
+        imapSecure: true,
+        username: 'baddesc@local.test',
+        secret: 'pw',
+        enabled: false,
+        description: 'x'.repeat(201),
+      }),
+    );
+    assert.equal(badDescCreate.status, 400);
+
     // API Key Bearer token must get 401 on admin vault routes
     const authHeaders = { authorization: `Bearer ${env.apiKey.value}` };
     assert.equal((await fetch(`${env.base}/api/admin/accounts/vault`, { headers: authHeaders })).status, 401);
@@ -249,6 +292,7 @@ describe('Account vault and mark-read integration tests', () => {
       assert.equal('hasAccountPassword' in acc, false);
       assert.equal('hasTotp' in acc, false);
       assert.equal('region' in acc, false);
+      assert.equal('description' in acc, false);
     }
   });
 

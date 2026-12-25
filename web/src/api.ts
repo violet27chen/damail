@@ -86,6 +86,7 @@ export type Account = {
   hasAccountPassword?: boolean;
   hasTotp?: boolean;
   region?: string | null;
+  description?: string | null;
 };
 
 export type AccountVaultTotp = {
@@ -101,6 +102,7 @@ export type AccountVaultEntry = {
   hasPassword: boolean;
   totp: AccountVaultTotp | null;
   region?: string | null;
+  description?: string | null;
 };
 
 export type AccountVaultResponse = {

@@ -527,6 +527,16 @@ export function MinimalInboxPage() {
                   </Button>
                 </div>
 
+                {vaultEntry?.description && (
+                  <div
+                    className="minimal-account-desc"
+                    title={vaultEntry.description}
+                    onClick={() => setAccount(a.id)}
+                  >
+                    {vaultEntry.description}
+                  </div>
+                )}
+
                 {syncError && (
                   <div className="minimal-account-error-bar" role="alert" onClick={(e) => e.stopPropagation()}>
                     <span className="minimal-account-error-text" title={a.lastError || undefined}>

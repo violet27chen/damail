@@ -98,6 +98,9 @@ const zh = {
   region: '国家 / 地区',
   regionTip: '选填，可下拉选择或直接输入自定义地区，首页邮箱卡片将显示对应旗帜',
   regionPlaceholder: '选择或输入国家 / 地区（选填）',
+  description: '账号描述 / 备注',
+  descriptionTip: '选填，记录该邮箱的用途或注意事项，有填写时会在首页邮箱卡片下方以单行小字显示',
+  descriptionPlaceholder: '例如：ChatGPT 订阅号 / 美区商店专用（选填，最多 200 字）',
 };
 
 const en: typeof zh = {
@@ -205,6 +208,9 @@ const en: typeof zh = {
   region: 'Country / Region',
   regionTip: 'Optional. Pick from the list or type a custom region; shown with a flag on the inbox card',
   regionPlaceholder: 'Select or type country / region (optional)',
+  description: 'Account note',
+  descriptionTip: 'Optional note about what this mailbox is used for. Shown as a compact single line on the inbox card when set',
+  descriptionPlaceholder: 'e.g. ChatGPT subscription / US App Store (optional, max 200 chars)',
 };
 
 export default { zh, en };

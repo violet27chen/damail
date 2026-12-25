@@ -34,6 +34,7 @@ type Values = {
   pollIntervalSec: number;
   proxyId: number | null;
   region?: string | null;
+  description?: string | null;
   accountPassword?: string;
   clearAccountPassword?: boolean;
   totpSecret?: string;
@@ -245,6 +246,7 @@ export function AccountForm({
         smtpSecure: account.smtpSecure ?? undefined,
         pollIntervalSec: account.pollIntervalSec ?? 0,
         region: account.region ?? undefined,
+        description: account.description ?? '',
         accountPassword: '',
         clearAccountPassword: false,
         totpSecret: '',
@@ -324,6 +326,7 @@ export function AccountForm({
         secret: values.secret || undefined,
         pollIntervalSec: values.pollIntervalSec || null,
         region: account ? (values.region?.trim() || null) : (values.region?.trim() || undefined),
+        description: account ? (values.description?.trim() || null) : (values.description?.trim() || undefined),
         accountPassword: values.clearAccountPassword ? undefined : values.accountPassword || undefined,
         clearAccountPassword: values.clearAccountPassword || undefined,
         totpSecret: values.clearTotpSecret ? undefined : values.totpSecret?.trim() || undefined,
@@ -613,6 +616,10 @@ export function AccountForm({
               <RegionSelect locale={locale} placeholder={t.accountForm.regionPlaceholder} />
             </Form.Item>
           </div>
+
+          <Form.Item name="description" label={t.accountForm.description} tooltip={tip(t.accountForm.descriptionTip)}>
+            <Input allowClear maxLength={200} placeholder={t.accountForm.descriptionPlaceholder} autoComplete="off" />
+          </Form.Item>
 
           <SectionTitle>{t.accountForm.vaultSection}</SectionTitle>
           <div className="form-row">

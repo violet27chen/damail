@@ -421,6 +421,21 @@
   white-space: nowrap;
 }
 
+.minimal-account-desc {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #6b7280;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  margin-top: -1px;
+}
+
+.minimal-account-card.is-active .minimal-account-desc {
+  color: #4b5563;
+}
+
 .minimal-account-unread {
   display: inline-flex;
   align-items: center;
