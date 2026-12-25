@@ -151,6 +151,8 @@ const searchTimeoutMs = Math.round(Number(env.SEARCH_TIMEOUT_SEC || 15) * 1000);
 if (!(searchTimeoutMs >= 0 && searchTimeoutMs <= 600_000))
   throw new Error(L('SEARCH_TIMEOUT_SEC 应在 0 到 600 之间', 'SEARCH_TIMEOUT_SEC must be between 0 and 600'));
 
+export const MIN_POLL_INTERVAL_SEC = 5;
+
 export const config = {
   mcpOAuth,
   updates,
@@ -162,10 +164,12 @@ export const config = {
   uploadDir: path.join(dataDir, 'uploads'),
   masterKey: loadMasterKey(),
   cookieSecure: env.COOKIE_SECURE === 'true',
+  // 免登录模式（默认 false）：仅适合可信局域网，开启后网页免登录以管理员身份进入
+  noAuth: env.DAMAIL_NO_AUTH === 'true',
   publicUrl,
   syncEnabled: env.SYNC_ENABLED !== 'false',
   // 默认轮询间隔（每个邮箱可以单独设置）：非 INBOX 文件夹按此轮询；INBOX 走 IDLE，同时按此间隔兜底
-  pollIntervalMs: Number(env.POLL_INTERVAL_SEC ?? 300) * 1000,
+  pollIntervalMs: Math.max(MIN_POLL_INTERVAL_SEC, Number(env.POLL_INTERVAL_SEC ?? 300) || 300) * 1000,
   // 后台同步超过此大小的邮件只抓取预览；读取详情或下载时按需补齐原件
   maxMessageBytes: Number(env.MAX_MESSAGE_MB ?? 30) * 1024 * 1024,
   // 点击发送后延迟 N 秒才真正发出，期间可以撤销
@@ -184,4 +188,4 @@ export const config = {
 
 /** 邮箱的轮询间隔：邮箱单独设置过就用它，否则用默认值 */
 export const pollIntervalMsOf = (account: { pollIntervalSec: number | null }) =>
-  account.pollIntervalSec ? account.pollIntervalSec * 1000 : config.pollIntervalMs;
+  account.pollIntervalSec ? Math.max(MIN_POLL_INTERVAL_SEC, account.pollIntervalSec) * 1000 : config.pollIntervalMs;

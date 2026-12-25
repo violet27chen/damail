@@ -113,8 +113,9 @@ export class GraphWorker {
     await this.status.set('connecting');
     if (this.abort.signal.aborted) return;
     this.running = true;
-    this.timers.push(setInterval(() => this.requestSync('inbox'), INBOX_POLL_MS));
-    this.timers.push(setInterval(() => this.requestSync('all'), pollIntervalMsOf(account)));
+    const pollMs = pollIntervalMsOf(account);
+    this.timers.push(setInterval(() => this.requestSync('inbox'), Math.min(INBOX_POLL_MS, pollMs)));
+    this.timers.push(setInterval(() => this.requestSync('all'), pollMs));
     this.requestSync('all');
   }
 

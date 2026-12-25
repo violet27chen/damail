@@ -124,13 +124,13 @@ export function useLiveEvents(userId: number) {
     };
 
     const stop = openLiveSession(userId, desktop, (es, signal, reconnect) => {
-      if (switched || reconnect) es.addEventListener('ready', () => schedule('threads', 'thread', 'accounts', 'folders', 'stats', 'drafts', 'draft'));
+      if (switched || reconnect) es.addEventListener('ready', () => schedule('threads', 'thread', 'minimal-messages', 'minimal-message', 'accounts', 'folders', 'stats', 'drafts', 'draft'));
       es.addEventListener('messages.new', (e) => {
-        schedule('threads', 'thread', 'accounts', 'folders', 'stats');
+        schedule('threads', 'thread', 'minimal-messages', 'minimal-message', 'accounts', 'folders', 'stats');
         onInbox(signal, (e as MessageEvent).data);
       });
       es.addEventListener('ai.budget', (e) => onBudget((e as MessageEvent).data));
-      es.addEventListener('messages.updated', () => schedule('threads', 'thread', 'accounts', 'folders', 'stats'));
+      es.addEventListener('messages.updated', () => schedule('threads', 'thread', 'minimal-messages', 'minimal-message', 'accounts', 'folders', 'stats'));
       es.addEventListener('account.status', () => schedule('accounts', 'folders'));
       es.addEventListener('followups.updated', () => schedule('threads', 'thread', 'stats'));
       es.addEventListener('drafts.updated', (e) => {

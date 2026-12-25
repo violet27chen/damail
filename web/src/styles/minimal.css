@@ -1,0 +1,531 @@
+/* 极简收件箱样式：白底/浅灰底、大字号、少边框、无花哨动画、手机与电脑均友好 */
+
+.minimal-shell {
+  min-height: 100%;
+  background: #f7f8fa;
+  color: #111827;
+  display: flex;
+  flex-direction: column;
+}
+
+.minimal-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.minimal-header-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 20px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.minimal-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #111827;
+  text-decoration: none;
+  letter-spacing: -0.01em;
+}
+
+.minimal-brand:hover {
+  color: #1677ff;
+}
+
+.minimal-brand-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #1677ff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex: none;
+}
+
+.minimal-settings-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: #4b5563;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  text-decoration: none;
+}
+
+.minimal-settings-btn:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.minimal-main {
+  flex: 1;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 20px 48px;
+  box-sizing: border-box;
+}
+
+.minimal-hero {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 22px 24px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.minimal-hero-info {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.minimal-hero-label {
+  font-size: 13px;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+
+.minimal-hero-email {
+  font-size: clamp(20px, 3.2vw, 26px);
+  font-weight: 700;
+  color: #111827;
+  line-height: 1.3;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  user-select: all;
+}
+
+.minimal-hero-title {
+  font-size: clamp(20px, 3vw, 24px);
+  font-weight: 700;
+  color: #111827;
+  line-height: 1.3;
+}
+
+.minimal-hero-sub {
+  margin-top: 4px;
+  font-size: 14px;
+  color: #6b7280;
+}
+
+.minimal-copy-btn.ant-btn {
+  height: 44px;
+  padding-inline: 22px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 9px;
+  flex: none;
+}
+
+.minimal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.minimal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 8px 0 12px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.minimal-pill.is-plain {
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.minimal-pill:hover {
+  border-color: #cbd5e1;
+  color: #111827;
+}
+
+.minimal-pill.is-active {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.minimal-pill-select {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 6px 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+
+.minimal-pill-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #1677ff;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+
+.minimal-pill-copy {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  flex: none;
+  padding: 0;
+}
+
+.minimal-pill-copy:hover {
+  background: rgba(17, 24, 39, 0.06);
+  color: #111827;
+}
+
+.minimal-pill.is-active .minimal-pill-copy {
+  color: #1d4ed8;
+}
+
+.minimal-pill.is-active .minimal-pill-copy:hover {
+  background: rgba(29, 78, 216, 0.12);
+}
+
+.minimal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.minimal-search {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.minimal-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.minimal-refresh-hint {
+  font-size: 13px;
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.minimal-list-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.minimal-mail-row {
+  appearance: none;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  background: #ffffff;
+  text-align: left;
+  padding: 15px 20px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: inherit;
+  font-family: inherit;
+}
+
+.minimal-mail-row:last-child {
+  border-bottom: none;
+}
+
+.minimal-mail-row:hover {
+  background: #f9fafb;
+}
+
+.minimal-mail-row.is-unread {
+  background: #fbfdff;
+}
+
+.minimal-mail-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.minimal-mail-sender-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.minimal-unread-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #1677ff;
+  flex: none;
+}
+
+.minimal-mail-sender {
+  font-size: 15px;
+  font-weight: 500;
+  color: #374151;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-mail-row.is-unread .minimal-mail-sender {
+  font-weight: 700;
+  color: #111827;
+}
+
+.minimal-mail-account-badge {
+  font-size: 12px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
+  padding: 1px 8px;
+  border-radius: 999px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+
+.minimal-mail-time {
+  font-size: 13px;
+  color: #6b7280;
+  white-space: nowrap;
+  flex: none;
+}
+
+.minimal-mail-line {
+  font-size: 15px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #111827;
+}
+
+.minimal-mail-row.is-unread .minimal-mail-subject {
+  font-weight: 600;
+}
+
+.minimal-mail-subject {
+  color: #111827;
+}
+
+.minimal-mail-snippet {
+  color: #6b7280;
+  font-weight: 400;
+}
+
+.minimal-list-footer {
+  padding: 14px;
+  text-align: center;
+  border-top: 1px solid #f1f5f9;
+  background: #ffffff;
+}
+
+.minimal-empty {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 48px 20px;
+  text-align: center;
+}
+
+.minimal-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.minimal-detail-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.minimal-detail-head {
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.minimal-detail-subject {
+  margin: 0 0 12px;
+  font-size: clamp(19px, 2.6vw, 23px);
+  font-weight: 700;
+  line-height: 1.35;
+  color: #111827;
+  word-break: break-word;
+}
+
+.minimal-detail-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  font-size: 14px;
+  color: #374151;
+}
+
+.minimal-detail-meta-label {
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.minimal-detail-meta-val {
+  word-break: break-word;
+}
+
+.minimal-detail-attachments {
+  padding: 12px 24px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  background: #f9fafb;
+}
+
+.minimal-detail-body {
+  padding: 8px 8px 16px;
+  background: #ffffff;
+}
+
+.minimal-settings-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.minimal-header-inner.is-wide,
+.minimal-main.is-wide {
+  max-width: 1140px;
+}
+
+.minimal-settings-card .page-pad {
+  padding: 20px 24px;
+}
+
+.minimal-settings-card .settings-flex-page {
+  height: auto;
+}
+
+@media (max-width: 640px) {
+  .minimal-header-inner {
+    padding: 0 14px;
+  }
+
+  .minimal-main {
+    padding: 14px 12px 36px;
+  }
+
+  .minimal-hero {
+    padding: 16px;
+  }
+
+  .minimal-copy-btn.ant-btn {
+    width: 100%;
+    height: 44px;
+  }
+
+  .minimal-pill {
+    min-height: 40px;
+  }
+
+  .minimal-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .minimal-toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .minimal-mail-row {
+    padding: 14px 14px;
+  }
+
+  .minimal-mail-account-badge {
+    max-width: 150px;
+    font-size: 11px;
+  }
+
+  .minimal-detail-head,
+  .minimal-detail-attachments {
+    padding-inline: 16px;
+  }
+}

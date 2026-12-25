@@ -31,6 +31,8 @@ services:
       MASTER_KEY: ${MASTER_KEY:?请在 .env 中设置 MASTER_KEY}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8787}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # 免登录模式（默认 false）：仅限可信局域网使用，开启后局域网内任何人都能查看全部邮箱，切勿暴露公网
+      DAMAIL_NO_AUTH: ${DAMAIL_NO_AUTH:-false}
       POLL_INTERVAL_SEC: ${POLL_INTERVAL_SEC:-300}
       # 检查新版本（读 GitHub Release），内网部署设为 false
       UPDATE_CHECK: ${UPDATE_CHECK:-true}

@@ -30,8 +30,24 @@ export type AccountSummary = {
   lastError: string | null;
   lastSyncAt: string | null;
   syncSinceDays: number;
+  pollIntervalSec?: number | null;
   inboxUnread: number;
   messageCount: number;
+};
+
+export type MinimalMessageItem = {
+  id: number;
+  threadId: string;
+  accountId: number;
+  accountEmail: string;
+  folder: string;
+  subject: string;
+  fromName: string | null;
+  fromAddress: string | null;
+  date: string;
+  snippet: string;
+  seen: boolean;
+  hasAttachments: boolean;
 };
 
 export type Account = {

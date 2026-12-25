@@ -61,6 +61,44 @@ curl -fsSL https://damail.app/install.sh | DAMAIL_PUBLIC_URL=https://mail.exampl
 
 The [quick start guide](https://damail.app/docs/quick-start/) covers installer options, manual setup with Docker Compose, HTTPS and reverse proxies. No Docker on your server? See [Install without Docker](https://damail.app/docs/manual-install/).
 
+## Minimalist Inbox Mode (LAN Deployment)
+
+This fork streamlines the web UI into a temp-mail-style minimalist inbox (`/` shows the active full email address with a one-click Copy button supporting HTTP fallback, account switcher tabs plus an "All" merged view, clean message list/detail with selectable body, and auto-refresh). UI entries for AI, rules, subscriptions, compose, notification channels, MCP/OAuth, and stats are hidden while backend APIs and the database schema remain intact.
+
+### Environment variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DAMAIL_NO_AUTH` | `false` | When `true`, web visitors bypass the login screen as the existing admin user (if no admin exists yet, the normal setup flow still runs first). **Trusted LAN only: anyone on your LAN can view all mailboxes. Never expose to the public internet.** Turning it off immediately invalidates auto-issued no-auth cookies. MCP, REST API key, and OAuth auth remain unchanged. |
+| `POLL_INTERVAL_SEC` | `300` | Default poll interval in seconds (minimum lowered to `5` seconds). Individual accounts can pick `5s / 10s / 30s` and more under Account Management; IMAP IDLE push stays enabled, and the web list auto-refreshes at the configured interval. |
+
+### Build from source & deploy on LAN
+
+```bash
+git clone https://github.com/violet27chen/damail.git && cd damail
+docker build -t ghcr.io/gopkg-dev/damail:minimal .
+```
+
+Create `.env` alongside `docker-compose.yml` (keep your existing `MASTER_KEY` and `POSTGRES_PASSWORD` when upgrading):
+
+```env
+MASTER_KEY=<generated with openssl rand -hex 32; keep existing value on upgrade>
+POSTGRES_PASSWORD=<database password; keep existing value on upgrade>
+PUBLIC_URL=http://172.18.27.24:8787
+COOKIE_SECURE=false
+DAMAIL_BIND=0.0.0.0
+DAMAIL_PORT=8787
+DAMAIL_VERSION=minimal
+DAMAIL_NO_AUTH=true
+UPDATE_CHECK=false
+```
+
+```bash
+docker compose up -d
+```
+
+Service names (`db`, `app`), volume names (`db-data`, `app-data`), and port (`8787`) are unchanged so existing data is preserved.
+
 ## Connect an AI agent
 
 1. In DaMail, go to **Settings → API keys** and create a key.

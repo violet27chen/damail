@@ -211,8 +211,9 @@ export class AccountWorker {
         backoff = 0;
         this.retryNow = false;
         this.requestSync('all');
-        this.pollTimer = setInterval(() => this.requestSync('all'), pollIntervalMsOf(account));
-        this.junkTimer = setInterval(() => void this.pollJunk(), JUNK_POLL_MS);
+        const pollMs = pollIntervalMsOf(account);
+        this.pollTimer = setInterval(() => this.requestSync('all'), pollMs);
+        if (pollMs > JUNK_POLL_MS) this.junkTimer = setInterval(() => void this.pollJunk(), JUNK_POLL_MS);
         await closed;
         this.clearTimers();
         if (!this.abort.signal.aborted) await this.setStatus('connecting', L('连接已断开，正在重连', 'Connection lost; reconnecting'));

@@ -1,7 +1,8 @@
 import { eq, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { clearSession, issueSession, readSession, requireSession, revokeSessions, type AppEnv } from '../auth/index.js';
+import { clearSession, findNoAuthAdmin, issueNoAuthSession, issueSession, readSession, requireSession, revokeSessions, type AppEnv } from '../auth/index.js';
+import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { users } from '../db/schema.js';
 import { audit, requestIp } from '../lib/audit.js';
@@ -98,8 +99,12 @@ export const authRoutes = new Hono<AppEnv>()
   .get('/status', async (c) => {
     const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(users);
     const uid = await readSession(c);
-    const user = uid ? await db.query.users.findFirst({ where: eq(users.id, uid) }) : null;
-    return c.json({ needsSetup: count === 0, user: user ? publicUser(user) : null });
+    let user = uid ? await db.query.users.findFirst({ where: eq(users.id, uid) }) : null;
+    if (!user && config.noAuth && count > 0) {
+      const admin = await findNoAuthAdmin();
+      if (admin && (await issueNoAuthSession(c, admin))) user = admin;
+    }
+    return c.json({ needsSetup: count === 0, user: user ? publicUser(user) : null, noAuth: config.noAuth });
   })
   .post('/setup', async (c) => {
     const body = credentials.safeParse(await c.req.json().catch(() => ({})));
@@ -190,10 +195,12 @@ export const authRoutes = new Hono<AppEnv>()
   .post('/logout', async (c) => {
     // 和其他写请求一样要求 x-damail 头：退出会让所有设备下线，不能被同站的其他页面伪造请求触发
     if (c.req.header('x-damail') !== '1') return c.json({ error: 'missing x-damail header' }, 403);
-    const uid = await readSession(c);
-    if (uid) {
-      await revokeSessions(uid);
-      audit(`user:${uid}`, 'auth.logout');
+    if (!config.noAuth) {
+      const uid = await readSession(c);
+      if (uid) {
+        await revokeSessions(uid);
+        audit(`user:${uid}`, 'auth.logout');
+      }
     }
     clearSession(c);
     return c.json({ ok: true });

@@ -32,15 +32,20 @@ type Values = {
   proxyId: number | null;
 };
 
-// 同步间隔可选值（秒）；最短 1 分钟，太频繁容易被邮件服务商限流
-const POLL_OPTIONS = [60, 120, 300, 600, 900, 1800, 3600];
-/** 同步间隔的文字：整小时显示小时，其余显示分钟 */
-export const minutes = (sec: number) => (sec % 3600 === 0 ? t.accountForm.hours(sec / 3600) : t.accountForm.minutes(Math.round(sec / 60)));
+// 同步间隔可选值（秒）；最小 5 秒
+const POLL_OPTIONS = [5, 10, 30, 60, 120, 300, 600, 900, 1800, 3600];
+/** 同步间隔的文字：小于 60 秒显示秒，整小时显示小时，整分钟显示分钟 */
+export const minutes = (sec: number) => {
+  if (sec < 60) return t.accountForm.seconds(sec);
+  if (sec % 3600 === 0) return t.accountForm.hours(sec / 3600);
+  if (sec % 60 === 0) return t.accountForm.minutes(sec / 60);
+  return t.accountForm.seconds(sec);
+};
 
 type Mode = 'direct' | 'oauth';
 
 // 放在「高级设置」里的字段：校验没通过时自动展开，免得错误提示藏在折叠里
-const ADVANCED_FIELDS = ['username', 'imapHost', 'imapPort', 'smtpHost', 'smtpPort', 'syncSinceDays', 'pollIntervalSec'];
+const ADVANCED_FIELDS = ['username', 'imapHost', 'imapPort', 'smtpHost', 'smtpPort', 'syncSinceDays'];
 const hitsAdvanced = (err: unknown) =>
   !!(err as { errorFields?: Array<{ name: (string | number)[] }> })?.errorFields?.some((f) => ADVANCED_FIELDS.includes(String(f.name[0])));
 
@@ -522,6 +527,15 @@ export function AccountForm({
 
           <ProxyField help={t.accountForm.proxyHelp} />
 
+          <Form.Item name="pollIntervalSec" label={t.accountForm.pollInterval} tooltip={tip(isGraph ? t.accountForm.pollTipGraph : t.accountForm.pollTip)}>
+            <Select
+              options={[
+                { value: 0, label: defaultPoll ? t.accountForm.defaultEvery(minutes(defaultPoll)) : t.accountForm.default },
+                ...POLL_OPTIONS.map((v) => ({ value: v, label: t.accountForm.every(minutes(v)) })),
+              ]}
+            />
+          </Form.Item>
+
           <button type="button" className="form-advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
             <RightOutlined className="form-advanced-caret" />
             {t.accountForm.advanced}
@@ -564,17 +578,9 @@ export function AccountForm({
                 </Form.Item>
               </Flex>
             </Form.Item>
-            <div className="form-row" ref={historyRef}>
+            <div ref={historyRef}>
               <Form.Item name="syncSinceDays" label={t.accountForm.firstSync} tooltip={tip(t.accountForm.firstSyncTip)}>
                 <HistoryRange />
-              </Form.Item>
-              <Form.Item name="pollIntervalSec" label={t.accountForm.pollInterval} tooltip={tip(isGraph ? t.accountForm.pollTipGraph : t.accountForm.pollTip)}>
-                <Select
-                  options={[
-                    { value: 0, label: defaultPoll ? t.accountForm.defaultEvery(minutes(defaultPoll)) : t.accountForm.default },
-                    ...POLL_OPTIONS.map((v) => ({ value: v, label: t.accountForm.every(minutes(v)) })),
-                  ]}
-                />
               </Form.Item>
             </div>
           </div>

@@ -31,7 +31,7 @@ const SESSION_SCOPES = ['read', 'organize', 'draft', 'send', 'automation', 'admi
 const SESSION_TTL = 30 * 24 * 3600;
 
 // pv 是密码哈希和会话纪元的指纹：改密码或退出登录后，旧会话（包括其他设备上、被复制走的）全部失效
-type SessionPayload = { uid: number; exp: number; pv: string };
+type SessionPayload = { uid: number; exp: number; pv: string; noAuth?: true };
 // 改密码和退出登录都会让纪元加一，所以纪元相同就意味着密码哈希也相同
 type SessionState = { passwordHash: string; sessionEpoch: number };
 
@@ -64,12 +64,18 @@ async function currentVersion(userId: number) {
  * 校验密码期间可能已经退出登录（纪元加一），用旧数据签发会让撤销失效。
  * 密码哈希必须仍是校验过的那个：校验期间密码被改了，就不能用没校验过的新密码签发，返回 false。
  */
-export async function issueSession(c: Context, verified: { id: number; passwordHash: string }): Promise<boolean> {
+export async function issueSession(c: Context, verified: { id: number; passwordHash: string }, opts: { noAuth?: boolean } = {}): Promise<boolean> {
   const userId = verified.id;
   const user = await loadSessionState(userId);
   if (!user || user.passwordHash !== verified.passwordHash) return false;
   remember(userId, user);
-  const token = signSession({ uid: userId, exp: Math.floor(Date.now() / 1000) + SESSION_TTL, pv: sessionVersion(user) } satisfies SessionPayload);
+  const payload: SessionPayload = {
+    uid: userId,
+    exp: Math.floor(Date.now() / 1000) + SESSION_TTL,
+    pv: sessionVersion(user),
+    ...(opts.noAuth ? { noAuth: true as const } : {}),
+  };
+  const token = signSession(payload);
   setCookie(c, COOKIE, token, {
     httpOnly: true,
     sameSite: 'Lax',
@@ -78,6 +84,17 @@ export async function issueSession(c: Context, verified: { id: number; passwordH
     maxAge: SESSION_TTL,
   });
   return true;
+}
+
+/** 免登录模式开启时，查找最早创建的管理员账号（实时读取 config.noAuth） */
+export async function findNoAuthAdmin() {
+  if (!config.noAuth) return null;
+  return (await db.query.users.findFirst({ orderBy: (u, { asc }) => [asc(u.id)] })) ?? null;
+}
+
+/** 签发带 noAuth 标记的管理员会话（关闭 DAMAIL_NO_AUTH 后立即失效） */
+export async function issueNoAuthSession(c: Context, user: { id: number; passwordHash: string }): Promise<boolean> {
+  return issueSession(c, user, { noAuth: true });
 }
 
 export function clearSession(c: Context) {
@@ -95,13 +112,25 @@ export async function revokeSessions(userId: number) {
   else versions.delete(userId);
 }
 
-export async function readSession(c: Context): Promise<number | null> {
+export async function readSession(c: Context, opts: { allowNoAuth?: boolean } = {}): Promise<number | null> {
+  const allowNoAuth = opts.allowNoAuth ?? true;
   const token = getCookie(c, COOKIE);
   if (!token) return null;
   const payload = verifySession<SessionPayload>(token);
   if (!payload || payload.exp < Date.now() / 1000) return null;
+  if (payload.noAuth && (!config.noAuth || !allowNoAuth)) return null;
   if (!payload.pv || payload.pv !== (await currentVersion(payload.uid))) return null;
   return payload.uid;
+}
+
+async function resolveWebSession(c: Context, autoIssue: boolean): Promise<number | null> {
+  const uid = await readSession(c, { allowNoAuth: true });
+  if (uid) return uid;
+  if (!autoIssue || !config.noAuth) return null;
+  const admin = await findNoAuthAdmin();
+  if (!admin) return null;
+  await issueNoAuthSession(c, admin);
+  return admin.id;
 }
 
 async function resolveApiKey(token: string): Promise<AuthContext | null> {
@@ -132,6 +161,7 @@ const oauthScopeFor = (internal: string) =>
  * - 只要带了 Authorization 头，就只按 Bearer 令牌认证；格式不对或令牌无效直接 401，不回退到 Cookie
  * - dm_ 开头是 API Key；其他令牌只有 opts.oauth（/mcp）且启用了 MCP OAuth 时才按 OAuth access token 校验
  * - 没有 Authorization 头时才使用网页会话；不同凭证不会合并权限
+ * - /mcp（opts.oauth === true）绝不接受或自动签发免登录会话；普通 /api/v1/* 仅在网页请求带 x-damail: 1 或已有免登录 cookie 时放行
  */
 export function requireAuth(scope?: string, opts: { oauth?: boolean } = {}): MiddlewareHandler<AppEnv> {
   const oauthEnabled = () => Boolean(opts.oauth && config.mcpOAuth.enabled);
@@ -150,7 +180,9 @@ export function requireAuth(scope?: string, opts: { oauth?: boolean } = {}): Mid
       else if (oauthEnabled()) auth = await resolveOAuthToken(token);
       if (!auth) return deny(c, { code: 'invalid_token', description: 'The access token is invalid, expired or revoked' });
     } else {
-      const uid = await readSession(c);
+      const uid = opts.oauth
+        ? await readSession(c, { allowNoAuth: false })
+        : await resolveWebSession(c, c.req.header('x-damail') === '1');
       if (uid) auth = { kind: 'session', userId: uid, scopes: SESSION_SCOPES, scope: { accountIds: null } };
     }
     if (!auth) return deny(c);
@@ -175,7 +207,7 @@ export function requireAuth(scope?: string, opts: { oauth?: boolean } = {}): Mid
 /** 仅允许网页登录态（账户管理、API Key 管理） */
 export function requireSession(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    const uid = await readSession(c);
+    const uid = await resolveWebSession(c, true);
     if (!uid) return c.json({ error: 'unauthorized' }, 401);
     await adoptUserLocale(uid);
     if (c.req.method !== 'GET' && c.req.header('x-damail') !== '1') {

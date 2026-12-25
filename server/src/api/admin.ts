@@ -52,11 +52,11 @@ const accountInput = z.object({
   secret: z.string().min(1, { error: () => L('请填写授权码 / 密码', 'Enter the authorization code / password') }),
   // 0 表示全部历史；显式天数仍保留合理上限。
   syncSinceDays: z.coerce.number().int().min(0).max(36500).default(90),
-  // 轮询间隔（秒），null 用默认；最短 1 分钟，避免频繁连接被邮件服务商限流
+  // 轮询间隔（秒），null 用默认；最短 5 秒
   pollIntervalSec: z
     .number()
     .int()
-    .min(60, { error: () => L('同步间隔至少 1 分钟', 'The sync interval must be at least 1 minute') })
+    .min(5, { error: () => L('同步间隔至少 5 秒', 'The sync interval must be at least 5 seconds') })
     .max(86_400)
     .nullish(),
   proxyId: z.number().int().positive().nullish(),

@@ -19,6 +19,7 @@ import './styles/mobile-mail.css';
 import './styles/mobile-compose.css';
 import './styles/mobile-core-pages.css';
 import './styles/mobile-settings.css';
+import './styles/minimal.css';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 10_000 } },

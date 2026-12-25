@@ -31,6 +31,9 @@ await loadMcpOAuthSettings();
 
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
   console.log(`[http] DaMail 已启动: http://localhost:${info.port}  (MCP: ${config.publicUrl}/mcp)`);
+  if (config.noAuth) {
+    console.warn('[auth] 警告：免登录已开启（DAMAIL_NO_AUTH=true），局域网内任何人都能查看全部邮箱，仅限可信局域网使用，切勿暴露公网！');
+  }
 });
 
 await syncEngine.start();

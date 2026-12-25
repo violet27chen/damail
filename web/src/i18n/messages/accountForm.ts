@@ -1,6 +1,7 @@
 const zh = {
   hours: (n: number) => `${n} 小时`,
   minutes: (n: number) => `${n} 分钟`,
+  seconds: (n: number) => `${n} 秒`,
   loginAuthorize: '登录并授权',
   appConfigured: (console: string) => `已配置 ${console} 应用`,
   editConfig: '修改配置',
@@ -83,6 +84,7 @@ const zh = {
 const en: typeof zh = {
   hours: (n: number) => `${n} ${n === 1 ? 'hour' : 'hours'}`,
   minutes: (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`,
+  seconds: (n: number) => `${n} ${n === 1 ? 'second' : 'seconds'}`,
   loginAuthorize: 'Sign in and authorize',
   appConfigured: (console: string) => `${console} app configured`,
   editConfig: 'Edit',

@@ -133,7 +133,7 @@ type Keep = { scopes: string[]; mailboxes: 'all' | 'selected'; accounts: number[
 async function renderInteraction(p: Provider, c: C, details: Details, error?: string, username?: string, keep?: Keep) {
   const client = await clientInfo(p, String(details.params.client_id));
   const csrf = newCsrf(c);
-  const uid = await readSession(c);
+  const uid = await readSession(c, { allowNoAuth: false });
   const user = uid ? await db.query.users.findFirst({ where: eq(users.id, uid), columns: { id: true, username: true } }) : undefined;
   if (!user) return html(c, loginPage({ uid: details.uid, csrf, client, error, username }));
   const { scopes } = requestedScopes(details);
@@ -249,7 +249,7 @@ export const oauthRoutes = new Hono<Env>()
     if (!csrfOk(c, form)) return html(c, errorPage(L('请求无效', 'Invalid request'), L('页面已过期，请返回重新打开授权页面。', 'This page has expired. Go back and open the authorization page again.')), 403);
     const details = await loadInteraction(p, c);
     if (!details || details.result) return expired(c);
-    const uid = await readSession(c);
+    const uid = await readSession(c, { allowNoAuth: false });
     audit(uid ? `user:${uid}` : 'anonymous', 'mcp_oauth.deny', { detail: { clientId: details.params.client_id } });
     return finish(p, c, { error: 'access_denied', error_description: 'The user denied the request' });
   })
@@ -261,7 +261,7 @@ export const oauthRoutes = new Hono<Env>()
     const details = await loadInteraction(p, c);
     // 已经提交过（重复点击 / 重放表单）不再签发第二个授权
     if (!details || details.result || inFlight.has(details.uid)) return expired(c);
-    const userId = await readSession(c);
+    const userId = await readSession(c, { allowNoAuth: false });
     if (!userId) return c.redirect(`${INTERACTION_PATH}/${details.uid}`, 303);
     const requested = requestedScopes(details);
     if (requested.unknown.length || !requested.scopes.length || !resourceOk(details)) return expired(c);

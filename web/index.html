@@ -16,10 +16,10 @@
         try {
           mode = localStorage.getItem('damail.theme');
         } catch (e) {}
-        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var dark = mode === 'dark';
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-        var themeColor = dark ? '#1A1D24' : '#F0F4FA';
+        var themeColor = dark ? '#1A1D24' : '#f7f8fa';
         document.documentElement.style.backgroundColor = themeColor;
         // 启动画面对齐系统启动图用，见下面的 #splash
         if (navigator.standalone) document.documentElement.style.setProperty('--splash-screen', screen.height + 'px');
@@ -36,8 +36,8 @@
           document.documentElement.lang = locale === 'en' || locale === 'zh-CN' ? locale : /^zh/i.test(navigator.language) ? 'zh-CN' : 'en';
           var size = localStorage.getItem('damail.size');
           document.documentElement.dataset.size = size === 'small' || size === 'large' ? size : 'middle';
-          document.documentElement.dataset.glass = localStorage.getItem('damail.glass') === 'off' ? 'off' : 'on';
-          document.documentElement.dataset.motion = localStorage.getItem('damail.motion') === 'off' ? 'off' : 'on';
+          document.documentElement.dataset.glass = localStorage.getItem('damail.glass') === 'on' ? 'on' : 'off';
+          document.documentElement.dataset.motion = localStorage.getItem('damail.motion') === 'on' ? 'on' : 'off';
         } catch (e) {}
       })();
     </script>

@@ -19,9 +19,9 @@ const listeners = new Set<() => void>();
 function readMode(): ThemeMode {
   try {
     const v = localStorage.getItem(KEY);
-    return v === 'light' || v === 'dark' ? v : 'system';
+    return v === 'light' || v === 'dark' || v === 'system' ? v : 'light';
   } catch {
-    return 'system';
+    return 'light';
   }
 }
 
@@ -29,7 +29,7 @@ let mode = readMode();
 
 const isDark = () => mode === 'dark' || (mode === 'system' && darkQuery.matches);
 
-export const THEME_COLORS = { light: '#F0F4FA', dark: '#1A1D24' } as const;
+export const THEME_COLORS = { light: '#f7f8fa', dark: '#1A1D24' } as const;
 
 function syncThemeColor(dark: boolean) {
   const color = dark ? THEME_COLORS.dark : THEME_COLORS.light;
@@ -200,14 +200,14 @@ export const useComponentSize = sizePref.use;
 // ---- 玻璃效果、动画 ----
 
 /** 玻璃效果：关掉后面板改成实心底色、外壳去掉彩色光斑，不再做背景模糊（老机器上更省电） */
-const glassPref = createPref<'on' | 'off'>('damail.glass', ['on', 'off'], 'on', (v) => {
+const glassPref = createPref<'on' | 'off'>('damail.glass', ['on', 'off'], 'off', (v) => {
   document.documentElement.dataset.glass = v;
 });
 export const setGlass = (on: boolean) => glassPref.set(on ? 'on' : 'off');
 export const useGlass = () => glassPref.use() === 'on';
 
 /** 动画：关掉后页面切换、面板展开、弹窗等都不做过渡；系统设置了「减少动态效果」时本来就不做 */
-const motionPref = createPref<'on' | 'off'>('damail.motion', ['on', 'off'], 'on', (v) => {
+const motionPref = createPref<'on' | 'off'>('damail.motion', ['on', 'off'], 'off', (v) => {
   document.documentElement.dataset.motion = v;
 });
 export const setMotion = (on: boolean) => motionPref.set(on ? 'on' : 'off');

@@ -61,6 +61,44 @@ curl -fsSL https://damail.app/install.sh | DAMAIL_PUBLIC_URL=https://mail.exampl
 
 安装选项、用 Docker Compose 手动安装、HTTPS 和反向代理见[快速开始](https://damail.app/zh/docs/quick-start/)。服务器上不能用 Docker 时，见[不用 Docker 部署](https://damail.app/zh/docs/manual-install/)。
 
+## 极简收件箱模式（局域网部署）
+
+本分支将前端界面精简为类似临时邮箱网站的极简收件箱（打开 `/` 即显示大字邮箱地址、一键复制按钮、账号切换标签与「全部」合并视图、简洁邮件列表/详情与自动刷新），并隐藏了 AI、规则、订阅、写信、通知渠道、MCP/OAuth 与统计面板的界面入口（后端接口和数据库结构均保持不变）。
+
+### 环境变量说明
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DAMAIL_NO_AUTH` | `false` | 设为 `true` 时，网页免登录并以已有管理员账号身份直接进入收件箱；还没有管理员账号时仍走首次创建流程。**仅适合可信局域网，开启后局域网内任何人都能查看全部邮箱，切勿暴露公网！** 关闭后先前签发的免登录会话立即失效。MCP、REST API Key 与 OAuth 的鉴权不受影响。 |
+| `POLL_INTERVAL_SEC` | `300` | 全局默认同步间隔（秒），最小值放宽到 `5` 秒；也可在右上角设置图标「账号管理」里为单个邮箱选择 `5 秒 / 10 秒 / 30 秒` 等间隔（IMAP IDLE 实时推送保持不变），前端列表自动刷新会跟随该间隔。 |
+
+### 源码构建与局域网部署
+
+```bash
+git clone https://github.com/violet27chen/damail.git && cd damail
+docker build -t ghcr.io/gopkg-dev/damail:minimal .
+```
+
+在与 `docker-compose.yml` 同目录下准备 `.env`（已有部署直接沿用原有 `MASTER_KEY` 和 `POSTGRES_PASSWORD`，数据不会丢失）：
+
+```env
+MASTER_KEY=<用 openssl rand -hex 32 生成，已有部署请保留原值>
+POSTGRES_PASSWORD=<数据库密码，已有部署请保留原值>
+PUBLIC_URL=http://172.18.27.24:8787
+COOKIE_SECURE=false
+DAMAIL_BIND=0.0.0.0
+DAMAIL_PORT=8787
+DAMAIL_VERSION=minimal
+DAMAIL_NO_AUTH=true
+UPDATE_CHECK=false
+```
+
+```bash
+docker compose up -d
+```
+
+服务名（`db`、`app`）、卷名（`db-data`、`app-data`）和端口（`8787`）均与原版一致，直接覆盖部署即可保留原有账号、加密凭据与邮件数据。
+
 ## 接入 AI Agent
 
 1. 在 DaMail 的「设置 → API Key」创建一个 Key。

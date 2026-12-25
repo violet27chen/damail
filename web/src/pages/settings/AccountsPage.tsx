@@ -181,7 +181,7 @@ function FoldersDrawer({ account, onClose }: { account: Account | null; onClose:
   );
 }
 
-export function AccountsPage() {
+export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const isMobile = useIsMobile();
@@ -240,6 +240,159 @@ export function AccountsPage() {
       message.error((e as Error).message);
     }
   };
+
+  const renderDesktopTable = (y?: number) => (
+    <Table<Account>
+      rowKey="id"
+      bordered
+      loading={accounts.isPending}
+      dataSource={accounts.data}
+      pagination={false}
+      scroll={y ? { x: 1028, y } : { x: 960 }}
+      columns={[
+        {
+          title: t.accounts.account,
+          minWidth: 170,
+          render: (_, a) => (
+            <Flex vertical>
+              <Typography.Text strong>{a.name}</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {a.email}
+                {a.authType === 'oauth2' && (
+                  <Tag color="blue" style={{ marginInlineStart: 6, fontSize: 11 }}>
+                    OAuth
+                  </Tag>
+                )}
+                {a.aliases?.length > 0 && (
+                  <Tooltip
+                    title={
+                      <span style={{ whiteSpace: 'pre-line' }}>
+                        {a.aliases.map((x) => (x.name ? `${x.name} <${x.email}>` : x.email)).join('\n')}
+                      </span>
+                    }
+                  >
+                    <Tag style={{ marginInlineStart: 6, fontSize: 11 }}>{t.accounts.aliasCount(a.aliases.length)}</Tag>
+                  </Tooltip>
+                )}
+              </Typography.Text>
+            </Flex>
+          ),
+        },
+        {
+          title: t.accounts.server,
+          dataIndex: 'imapHost',
+          width: minimal ? 170 : 180,
+          render: (h, a) => (a.protocol === 'graph' ? 'Microsoft Graph API' : `${h}:${a.imapPort}`),
+          ellipsis: true,
+          responsive: ['lg'],
+        },
+        {
+          title: t.accounts.status,
+          width: minimal ? 96 : 100,
+          render: (_, a) => {
+            const s = statusOf(a.id);
+            const status = s?.status ?? a.status;
+            const tag = (
+              <Tag color={STATUS_COLOR[status]} icon={s?.status === 'syncing' ? <SyncOutlined spin /> : undefined}>
+                {t.layout.accountStatus[status]}
+              </Tag>
+            );
+            const err = s?.lastError ?? a.lastError;
+            return err ? <Tooltip title={err}>{tag}</Tooltip> : tag;
+          },
+        },
+        { title: t.accounts.messageCount, width: minimal ? 76 : 90, onHeaderCell: noWrap, render: (_, a) => statusOf(a.id)?.messageCount ?? '—' },
+        { title: t.accounts.lastSync, width: minimal ? 96 : 110, onHeaderCell: noWrap, render: (_, a) => fromNow(statusOf(a.id)?.lastSyncAt ?? a.lastSyncAt) },
+        {
+          title: t.accounts.pollInterval,
+          width: minimal ? 96 : 100,
+          render: (_, a) => {
+            // 没单独设置就用服务器默认值；收件箱实时推送（Graph 每分钟检查），这个间隔管其他文件夹
+            const sec = a.pollIntervalSec ?? defaultPoll;
+            if (!sec) return '—';
+            return (
+              <Tooltip title={a.protocol === 'graph' ? t.accountForm.pollTipGraph : t.accountForm.pollTip}>
+                <Flex vertical>
+                  <span>{minutes(sec)}</span>
+                  {!a.pollIntervalSec && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {t.accounts.pollDefault}
+                    </Typography.Text>
+                  )}
+                </Flex>
+              </Tooltip>
+            );
+          },
+        },
+        {
+          title: t.accounts.enabled,
+          width: minimal ? 64 : 70,
+          render: (_, a) => (
+            <Switch
+              size="small"
+              checked={a.enabled}
+              onChange={(enabled) => run(() => api(`/api/admin/accounts/${a.id}`, { method: 'PATCH', body: { enabled } }))}
+            />
+          ),
+        },
+        {
+          title: t.accounts.actions,
+          // OAuth 邮箱多一个「重新授权」，6 个按钮；极简模式去掉签名按钮
+          width: minimal ? 176 : 208,
+          fixed: !minimal && !isMobile ? 'end' : undefined,
+          render: (_, a) => (
+            <Space size={0}>
+              <Tooltip title={t.accounts.syncNow}>
+                <Button
+                  type="text"
+                  icon={<SyncOutlined />}
+                  disabled={!a.enabled}
+                  onClick={() => run(() => api(`/api/admin/accounts/${a.id}/sync`, { method: 'POST' }), t.accounts.syncStarted)}
+                />
+              </Tooltip>
+              {a.authType === 'oauth2' && (
+                <Tooltip title={t.accounts.reauthorize}>
+                  <Button type="text" icon={<KeyOutlined />} onClick={() => startOAuth(oauthProviderOf(a), a.id)} aria-label={t.accounts.reauthorize} />
+                </Tooltip>
+              )}
+              <Tooltip title={t.accounts.syncFolders}>
+                <Button type="text" icon={<FolderOutlined />} onClick={() => setFoldersOf(a)} />
+              </Tooltip>
+              {!minimal && (
+                <Tooltip title={a.signatureHtml ? t.compose.editSignature : t.compose.addSignature}>
+                  <Button
+                    type="text"
+                    icon={<SignatureOutlined />}
+                    aria-label={a.signatureHtml ? t.compose.editSignature : t.compose.addSignature}
+                    onClick={() => setSignatureOf(a)}
+                  />
+                </Tooltip>
+              )}
+              <Tooltip title={t.common.edit}>
+                <Button
+                  type="text"
+                  icon={<EditOutlined />}
+                  onClick={() => {
+                    setEditing(a);
+                    setFormOpen(true);
+                  }}
+                />
+              </Tooltip>
+              <Popconfirm
+                title={t.accounts.deleteTitle}
+                description={t.accounts.deleteDesc}
+                okText={t.common.delete}
+                okButtonProps={{ danger: true }}
+                onConfirm={() => run(() => api(`/api/admin/accounts/${a.id}`, { method: 'DELETE' }), t.common.deleted)}
+              >
+                <Button type="text" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </Space>
+          ),
+        },
+      ]}
+    />
+  );
 
   return (
     <div className="page-pad settings-flex-page">
@@ -354,9 +507,11 @@ export function AccountsPage() {
                     <Button icon={<FolderOutlined />} onClick={() => setFoldersOf(a)}>
                       {t.accounts.syncFolders}
                     </Button>
-                    <Button icon={<SignatureOutlined />} onClick={() => setSignatureOf(a)}>
-                      {sigLabel}
-                    </Button>
+                    {!minimal && (
+                      <Button icon={<SignatureOutlined />} onClick={() => setSignatureOf(a)}>
+                        {sigLabel}
+                      </Button>
+                    )}
                     <Button
                       icon={<EditOutlined />}
                       onClick={() => {
@@ -383,159 +538,10 @@ export function AccountsPage() {
             })}
           </div>
         )
+      ) : minimal ? (
+        renderDesktopTable()
       ) : (
-        <TableFill>
-          {(y) => (
-            <Table<Account>
-              rowKey="id"
-              bordered
-              loading={accounts.isPending}
-              dataSource={accounts.data}
-              pagination={false}
-              scroll={{ x: 1028, y }}
-              columns={[
-                {
-                  title: t.accounts.account,
-                  minWidth: 170,
-                  render: (_, a) => (
-                    <Flex vertical>
-                      <Typography.Text strong>{a.name}</Typography.Text>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {a.email}
-                        {a.authType === 'oauth2' && (
-                          <Tag color="blue" style={{ marginInlineStart: 6, fontSize: 11 }}>
-                            OAuth
-                          </Tag>
-                        )}
-                        {a.aliases?.length > 0 && (
-                          <Tooltip
-                            title={
-                              <span style={{ whiteSpace: 'pre-line' }}>
-                                {a.aliases.map((x) => (x.name ? `${x.name} <${x.email}>` : x.email)).join('\n')}
-                              </span>
-                            }
-                          >
-                            <Tag style={{ marginInlineStart: 6, fontSize: 11 }}>{t.accounts.aliasCount(a.aliases.length)}</Tag>
-                          </Tooltip>
-                        )}
-                      </Typography.Text>
-                    </Flex>
-                  ),
-                },
-                {
-                  title: t.accounts.server,
-                  dataIndex: 'imapHost',
-                  width: 180,
-                  render: (h, a) => (a.protocol === 'graph' ? 'Microsoft Graph API' : `${h}:${a.imapPort}`),
-                  ellipsis: true,
-                  responsive: ['lg'],
-                },
-                {
-                  title: t.accounts.status,
-                  width: 100,
-                  render: (_, a) => {
-                    const s = statusOf(a.id);
-                    const status = s?.status ?? a.status;
-                    const tag = (
-                      <Tag color={STATUS_COLOR[status]} icon={s?.status === 'syncing' ? <SyncOutlined spin /> : undefined}>
-                        {t.layout.accountStatus[status]}
-                      </Tag>
-                    );
-                    const err = s?.lastError ?? a.lastError;
-                    return err ? <Tooltip title={err}>{tag}</Tooltip> : tag;
-                  },
-                },
-                { title: t.accounts.messageCount, width: 90, onHeaderCell: noWrap, render: (_, a) => statusOf(a.id)?.messageCount ?? '—' },
-                { title: t.accounts.lastSync, width: 110, onHeaderCell: noWrap, render: (_, a) => fromNow(statusOf(a.id)?.lastSyncAt ?? a.lastSyncAt) },
-                {
-                  title: t.accounts.pollInterval,
-                  width: 100,
-                  render: (_, a) => {
-                    // 没单独设置就用服务器默认值；收件箱实时推送（Graph 每分钟检查），这个间隔管其他文件夹
-                    const sec = a.pollIntervalSec ?? defaultPoll;
-                    if (!sec) return '—';
-                    return (
-                      <Tooltip title={a.protocol === 'graph' ? t.accountForm.pollTipGraph : t.accountForm.pollTip}>
-                        <Flex vertical>
-                          <span>{minutes(sec)}</span>
-                          {!a.pollIntervalSec && (
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                              {t.accounts.pollDefault}
-                            </Typography.Text>
-                          )}
-                        </Flex>
-                      </Tooltip>
-                    );
-                  },
-                },
-                {
-                  title: t.accounts.enabled,
-                  width: 70,
-                  render: (_, a) => (
-                    <Switch
-                      size="small"
-                      checked={a.enabled}
-                      onChange={(enabled) => run(() => api(`/api/admin/accounts/${a.id}`, { method: 'PATCH', body: { enabled } }))}
-                    />
-                  ),
-                },
-                {
-                  title: t.accounts.actions,
-                  // OAuth 邮箱多一个「重新授权」，6 个按钮
-                  width: 208,
-                  fixed: isMobile ? undefined : 'end',
-                  render: (_, a) => (
-                    <Space size={0}>
-                      <Tooltip title={t.accounts.syncNow}>
-                        <Button
-                          type="text"
-                          icon={<SyncOutlined />}
-                          disabled={!a.enabled}
-                          onClick={() => run(() => api(`/api/admin/accounts/${a.id}/sync`, { method: 'POST' }), t.accounts.syncStarted)}
-                        />
-                      </Tooltip>
-                      {a.authType === 'oauth2' && (
-                        <Tooltip title={t.accounts.reauthorize}>
-                          <Button type="text" icon={<KeyOutlined />} onClick={() => startOAuth(oauthProviderOf(a), a.id)} aria-label={t.accounts.reauthorize} />
-                        </Tooltip>
-                      )}
-                      <Tooltip title={t.accounts.syncFolders}>
-                        <Button type="text" icon={<FolderOutlined />} onClick={() => setFoldersOf(a)} />
-                      </Tooltip>
-                      <Tooltip title={a.signatureHtml ? t.compose.editSignature : t.compose.addSignature}>
-                        <Button
-                          type="text"
-                          icon={<SignatureOutlined />}
-                          aria-label={a.signatureHtml ? t.compose.editSignature : t.compose.addSignature}
-                          onClick={() => setSignatureOf(a)}
-                        />
-                      </Tooltip>
-                      <Tooltip title={t.common.edit}>
-                        <Button
-                          type="text"
-                          icon={<EditOutlined />}
-                          onClick={() => {
-                            setEditing(a);
-                            setFormOpen(true);
-                          }}
-                        />
-                      </Tooltip>
-                      <Popconfirm
-                        title={t.accounts.deleteTitle}
-                        description={t.accounts.deleteDesc}
-                        okText={t.common.delete}
-                        okButtonProps={{ danger: true }}
-                        onConfirm={() => run(() => api(`/api/admin/accounts/${a.id}`, { method: 'DELETE' }), t.common.deleted)}
-                      >
-                        <Button type="text" danger icon={<DeleteOutlined />} />
-                      </Popconfirm>
-                    </Space>
-                  ),
-                },
-              ]}
-            />
-          )}
-        </TableFill>
+        <TableFill>{(y) => renderDesktopTable(y)}</TableFill>
       )}
       <AccountForm
         open={formOpen}
