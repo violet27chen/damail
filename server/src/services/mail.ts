@@ -16,6 +16,7 @@ import { L } from '../i18n/index.js';
 import { completeMessage } from './message-source.js';
 import { accountOrder } from './account-order.js';
 import { runSearch } from './search-timeout.js';
+import { extractVerificationCode } from '../lib/verification-code.js';
 
 /** 访问范围：API Key 可以限定只能看某些账户，null 表示全部 */
 export type Scope = { accountIds: number[] | null };
@@ -503,7 +504,7 @@ async function listIndividualMessages(opts: ListOptions) {
   return { items, nextCursor };
 }
 
-export type SearchInclude = 'attachments' | 'text';
+export type SearchInclude = 'attachments' | 'text' | 'code';
 type Copy = { id: number; accountId: number; folder: string; phishing: MessageInsight['phishing'] };
 
 // 扁平搜索只读入库的预览，批量导出时不用逐封回源。
@@ -535,6 +536,7 @@ export async function searchMessages(opts: ListOptions & { dedupe?: boolean; inc
         phishing: messageInsights.phishing,
         attachments: include.has('attachments') ? messages.attachments : sql<null>`NULL`,
         text: include.has('text') ? messages.textBody : sql<null>`NULL`,
+        codeBody: include.has('code') ? sql<string | null>`left(${messages.textBody}, 6000)` : sql<null>`NULL`,
         truncated: messages.truncated,
       })
       .from(messages)
@@ -590,7 +592,7 @@ export async function searchMessages(opts: ListOptions & { dedupe?: boolean; inc
   }
 
   const risks = await risksFor(rows.flatMap((r) => [r, ...(r.copies ?? [])]));
-  const items = rows.map(({ phishing: _p, copies, attachments, text, truncated, ...r }) => {
+  const items = rows.map(({ phishing: _p, copies, attachments, text, codeBody, truncated, ...r }) => {
     // 各邮箱收到的同一封邮件可能有不同的风险，保留最严重的等级。
     const levels = [risks.get(r.id), ...(copies ?? []).map((c) => risks.get(c.id))];
     const risk = levels.includes('dangerous') ? 'dangerous' : levels.find(Boolean);
@@ -601,7 +603,8 @@ export async function searchMessages(opts: ListOptions & { dedupe?: boolean; inc
       ...(risk ? { risk } : {}),
       ...(include.has('attachments') ? { attachments } : {}),
       ...(include.has('text') ? { text } : {}),
-      ...(include.size ? { truncated } : {}),
+      ...(include.has('code') ? { verificationCode: extractVerificationCode(r.subject, codeBody ?? r.snippet) } : {}),
+      ...(include.has('attachments') || include.has('text') ? { truncated } : {}),
     };
   });
   const last = items.at(-1);
@@ -665,6 +668,7 @@ function toDetail(m: Message, extra: { accountEmail: string; folderPath: string;
     truncated: m.truncated,
     size: m.size,
     insight: fullInsight(extra.insight),
+    verificationCode: extractVerificationCode(m.subject, m.textBody ?? m.snippet),
   };
 }
 

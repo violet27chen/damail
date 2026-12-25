@@ -320,6 +320,15 @@
   box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1);
 }
 
+.minimal-account-card.is-error:not(.is-active) {
+  border-color: #fca5a5;
+  background: #fffafa;
+}
+
+.minimal-account-card.is-error:not(.is-active):hover {
+  border-color: #f87171;
+}
+
 .minimal-account-select {
   appearance: none;
   border: none;
@@ -370,6 +379,56 @@
 .minimal-account-unread.has-unread {
   color: #1d4ed8;
   font-weight: 500;
+}
+
+.minimal-account-error-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #dc2626;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.minimal-account-error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+}
+
+.minimal-account-error-text {
+  font-size: 12.5px;
+  color: #b91c1c;
+  line-height: 1.4;
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.minimal-account-error-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.minimal-account-error-actions .ant-btn {
+  padding-inline: 6px;
+  height: 24px;
+  font-size: 12px;
 }
 
 .minimal-account-active-tag {
@@ -454,6 +513,7 @@
 .minimal-mail-row {
   appearance: none;
   width: 100%;
+  box-sizing: border-box;
   border: none;
   border-bottom: 1px solid #f1f5f9;
   background: #ffffff;
@@ -465,6 +525,11 @@
   gap: 5px;
   color: inherit;
   font-family: inherit;
+}
+
+.minimal-mail-row:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: -2px;
 }
 
 .minimal-mail-row:last-child {
@@ -538,13 +603,70 @@
   flex: none;
 }
 
+.minimal-mail-row-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
 .minimal-mail-line {
+  flex: 1;
+  min-width: 0;
   font-size: 15px;
   line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #111827;
+}
+
+.minimal-mail-code-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.minimal-mail-code-btn:hover {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+}
+
+.minimal-mail-code-btn.is-copied {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.minimal-mail-code-label {
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.minimal-mail-code-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.minimal-mail-code-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
 }
 
 .minimal-mail-row.is-unread .minimal-mail-subject {
@@ -622,6 +744,33 @@
   word-break: break-word;
 }
 
+.minimal-detail-code-bar {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #065f46;
+}
+
+.minimal-detail-code-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.minimal-detail-code-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
+  user-select: all;
+}
+
 .minimal-detail-attachments {
   padding: 12px 24px;
   border-bottom: 1px solid #f1f5f9;
@@ -687,6 +836,16 @@
     font-size: 14px;
   }
 
+  .minimal-account-error-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .minimal-account-error-actions {
+    justify-content: flex-end;
+  }
+
   .minimal-search {
     max-width: none;
   }
@@ -698,6 +857,16 @@
 
   .minimal-mail-row {
     padding: 14px 14px;
+  }
+
+  .minimal-mail-row-body {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .minimal-mail-line {
+    width: 100%;
   }
 
   .minimal-mail-account-badge {

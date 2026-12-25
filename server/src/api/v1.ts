@@ -181,7 +181,7 @@ export const v1Routes = new Hono<AppEnv>()
       await searchMessages({
         scope: c.var.auth.scope,
         dedupe: c.req.query('dedupe') === '1',
-        include: c.req.query('include')?.split(',').filter((x): x is SearchInclude => x === 'attachments' || x === 'text'),
+        include: c.req.query('include')?.split(',').filter((x): x is SearchInclude => x === 'attachments' || x === 'text' || x === 'code'),
         view: view && VIEWS.has(view) ? view : undefined,
         accountId: num(c.req.query('account')),
         folderId: num(c.req.query('folder')),

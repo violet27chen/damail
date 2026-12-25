@@ -48,6 +48,7 @@ export type MinimalMessageItem = {
   snippet: string;
   seen: boolean;
   hasAttachments: boolean;
+  verificationCode?: string | null;
 };
 
 export type Account = {
@@ -329,6 +330,7 @@ export type MessageDetail = {
   translation?: Translation | null;
   // 钓鱼与安全检测结果
   security?: MessageSecurity | null;
+  verificationCode?: string | null;
 };
 
 // html 是只替换了文字的原邮件 HTML，纯文本邮件为 null

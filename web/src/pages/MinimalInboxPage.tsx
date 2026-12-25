@@ -3,12 +3,14 @@ import {
   CheckOutlined,
   CopyOutlined,
   DownloadOutlined,
+  ExclamationCircleOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
   PaperClipOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Flex, Input, Spin, Tag } from 'antd';
@@ -75,7 +77,7 @@ export function MinimalInboxPage() {
     setSearchInput(qParam);
   }, [qParam]);
 
-  // 区分不同复制按钮的临时对勾反馈：email:<addr> | totp:<id> | pwd:<id>
+  // 区分不同复制按钮的临时对勾反馈：email:<addr> | totp:<id> | pwd:<id> | mailcode:<msgId>
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
@@ -86,6 +88,7 @@ export function MinimalInboxPage() {
   const [copyingPasswordId, setCopyingPasswordId] = useState<number | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
+  const [retryingAccountId, setRetryingAccountId] = useState<number | null>(null);
   const [markingRead, setMarkingRead] = useState(false);
   const markedReadRef = useRef(new Set<number>());
 
@@ -146,6 +149,7 @@ export function MinimalInboxPage() {
     queryFn: ({ pageParam }) => {
       const sp = new URLSearchParams();
       sp.set('limit', '30');
+      sp.set('include', 'code');
       if (!isAll && activeAccount) sp.set('account', String(activeAccount.id));
       if (trimmedQ) sp.set('q', trimmedQ);
       else sp.set('view', 'inbox');
@@ -232,6 +236,35 @@ export function MinimalInboxPage() {
       markCopied(`totp:${accountId}`);
     } else {
       message.error(zh ? '复制失败，请手动复制验证码' : 'Copy failed; please copy the code manually');
+    }
+  };
+
+  const onCopyMailCode = async (messageId: number, code: string) => {
+    const ok = await copyText(code);
+    if (ok) {
+      message.success(zh ? `已复制验证码 ${code}` : `Copied code ${code}`);
+      markCopied(`mailcode:${messageId}`);
+    } else {
+      message.error(zh ? '复制失败，请手动复制验证码' : 'Copy failed; please copy the code manually');
+    }
+  };
+
+  const onRetryAccountSync = async (accountId: number) => {
+    if (retryingAccountId !== null) return;
+    setRetryingAccountId(accountId);
+    try {
+      try {
+        await api(`/api/admin/accounts/${accountId}/sync`, { method: 'POST' });
+        message.success(zh ? '已发起重新同步' : 'Sync triggered');
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 409)) throw err;
+        message.warning(zh ? '同步功能已关闭' : 'Sync is disabled');
+      }
+      await qc.invalidateQueries({ queryKey: ['accounts'] });
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setRetryingAccountId(null);
     }
   };
 
@@ -420,6 +453,20 @@ export function MinimalInboxPage() {
                 <span className="minimal-detail-meta-label">{zh ? '时间' : 'Date'}</span>
                 <span className="minimal-detail-meta-val">{fullDate(detail.date)}</span>
               </div>
+              {detail.verificationCode && (
+                <div className="minimal-detail-code-bar">
+                  <span className="minimal-detail-code-label">{zh ? '验证码' : 'Code'}</span>
+                  <span className="minimal-detail-code-val">{detail.verificationCode}</span>
+                  <Button
+                    size="small"
+                    type={copiedKey === `mailcode:${detail.id}` ? 'primary' : 'default'}
+                    icon={copiedKey === `mailcode:${detail.id}` ? <CheckOutlined /> : <CopyOutlined />}
+                    onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!)}
+                  >
+                    {copiedKey === `mailcode:${detail.id}` ? (zh ? '已复制' : 'Copied') : zh ? '一键复制' : 'Copy code'}
+                  </Button>
+                </div>
+              )}
             </div>
             {detail.attachments.filter((a) => !a.inline).length > 0 && (
               <div className="minimal-detail-attachments">
@@ -496,9 +543,10 @@ export function MinimalInboxPage() {
             const totpCopied = copiedKey === `totp:${a.id}`;
             const pwdVisible = a.id in revealedPasswords;
             const pwdCopied = copiedKey === `pwd:${a.id}`;
+            const syncError = a.enabled && a.status === 'error';
 
             return (
-              <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}`}>
+              <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}${syncError ? ' is-error' : ''}`}>
                 <div className="minimal-account-card-top">
                   <button
                     type="button"
@@ -521,6 +569,12 @@ export function MinimalInboxPage() {
                             ? '暂无未读'
                             : 'All read'}
                       </span>
+                      {syncError && (
+                        <span className="minimal-account-error-tag">
+                          <ExclamationCircleOutlined />
+                          {zh ? '同步异常' : 'Sync error'}
+                        </span>
+                      )}
                       {active && (
                         <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
                       )}
@@ -540,6 +594,35 @@ export function MinimalInboxPage() {
                     {copied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
                   </Button>
                 </div>
+
+                {syncError && (
+                  <div className="minimal-account-error-bar" role="alert" onClick={(e) => e.stopPropagation()}>
+                    <span className="minimal-account-error-text" title={a.lastError || undefined}>
+                      {a.lastError ||
+                        (zh
+                          ? '无法连接邮箱服务器，请检查授权码或网络'
+                          : 'Cannot connect to mail server; check credentials or network')}
+                    </span>
+                    <span className="minimal-account-error-actions">
+                      <Button
+                        type="link"
+                        size="small"
+                        loading={retryingAccountId === a.id}
+                        onClick={() => void onRetryAccountSync(a.id)}
+                      >
+                        {zh ? '重试' : 'Retry'}
+                      </Button>
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<SettingOutlined />}
+                        onClick={() => navigate('/settings/accounts')}
+                      >
+                        {zh ? '去设置' : 'Settings'}
+                      </Button>
+                    </span>
+                  </div>
+                )}
 
                 {(totp || vaultEntry?.hasPassword) && (
                   <div className="minimal-account-extras" onClick={(e) => e.stopPropagation()}>
@@ -679,12 +762,21 @@ export function MinimalInboxPage() {
               const sender = item.fromName || item.fromAddress || (zh ? '(未知发件人)' : '(Unknown sender)');
               const subject = item.subject || (zh ? '(无主题)' : '(No subject)');
               const snippet = item.snippet?.trim();
+              const code = item.verificationCode?.trim() || null;
+              const codeCopied = code ? copiedKey === `mailcode:${item.id}` : false;
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   className={`minimal-mail-row${!item.seen ? ' is-unread' : ''}`}
                   onClick={() => openMessage(item.id)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      openMessage(item.id);
+                    }
+                  }}
                 >
                   <div className="minimal-mail-row-top">
                     <div className="minimal-mail-sender-group">
@@ -698,11 +790,29 @@ export function MinimalInboxPage() {
                     </div>
                     <span className="minimal-mail-time">{shortDate(item.date)}</span>
                   </div>
-                  <div className="minimal-mail-line">
-                    <span className="minimal-mail-subject">{subject}</span>
-                    {snippet && <span className="minimal-mail-snippet"> — {snippet}</span>}
+                  <div className="minimal-mail-row-body">
+                    <div className="minimal-mail-line">
+                      <span className="minimal-mail-subject">{subject}</span>
+                      {snippet && <span className="minimal-mail-snippet"> — {snippet}</span>}
+                    </div>
+                    {code && (
+                      <button
+                        type="button"
+                        className={`minimal-mail-code-btn${codeCopied ? ' is-copied' : ''}`}
+                        aria-label={zh ? `复制验证码 ${code}` : `Copy verification code ${code}`}
+                        title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void onCopyMailCode(item.id, code);
+                        }}
+                      >
+                        <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
+                        <span className="minimal-mail-code-val">{code}</span>
+                        <span className="minimal-mail-code-icon">{codeCopied ? <CheckOutlined /> : <CopyOutlined />}</span>
+                      </button>
+                    )}
                   </div>
-                </button>
+                </div>
               );
             })}
             {messagesQuery.hasNextPage && (
