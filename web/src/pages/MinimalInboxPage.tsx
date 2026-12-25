@@ -60,7 +60,7 @@ export function MinimalInboxPage() {
   const defaultPollSec = syncDefaults.data?.pollIntervalSec ?? 300;
 
   const accounts = useAccounts((data) => {
-    if (parsedMessageId !== null || !data?.length) return false;
+    if (!data?.length) return false;
     const matched = accountParam && accountParam !== 'all' ? data.find((a) => String(a.id) === accountParam) ?? null : null;
     return resolveRefreshIntervalMs(data, matched ? matched.id : null, defaultPollSec);
   });
@@ -71,6 +71,8 @@ export function MinimalInboxPage() {
     accountParam && accountParam !== 'all' ? accountList.find((a) => String(a.id) === accountParam) ?? null : null;
   const isAll = !matchedAccount;
   const activeAccount = matchedAccount;
+
+  const [accountsCollapsed, setAccountsCollapsed] = useState(false);
 
   const [searchInput, setSearchInput] = useState(qParam);
   useEffect(() => {
@@ -100,7 +102,7 @@ export function MinimalInboxPage() {
 
   const vaultQuery = useQuery({
     queryKey: ['account-vault'],
-    enabled: listEnabled && parsedMessageId === null,
+    enabled: listEnabled,
     queryFn: () => api<AccountVaultResponse>('/api/admin/accounts/vault'),
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -122,15 +124,15 @@ export function MinimalInboxPage() {
   );
 
   useEffect(() => {
-    if (!hasAnyTotp || parsedMessageId !== null) return;
+    if (!hasAnyTotp) return;
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [hasAnyTotp, parsedMessageId]);
+  }, [hasAnyTotp]);
 
   // 任意 TOTP 窗口到期后自动拉取新一轮动态验证码
   useEffect(() => {
     const data = vaultQuery.data;
-    if (!data || parsedMessageId !== null || vaultQuery.isFetching) return;
+    if (!data || vaultQuery.isFetching) return;
     const serverNow = nowMs + clockOffsetRef.current;
     const expired = Object.entries(data.accounts)
       .filter(([, entry]) => entry.totp && serverNow >= entry.totp.expiresAt + 250)
@@ -140,7 +142,7 @@ export function MinimalInboxPage() {
     if (rolledExpiryRef.current === key) return;
     rolledExpiryRef.current = key;
     void vaultQuery.refetch();
-  }, [nowMs, vaultQuery, parsedMessageId]);
+  }, [nowMs, vaultQuery]);
 
   const messagesQuery = useInfiniteQuery({
     queryKey: ['minimal-messages', { account: activeAccount ? activeAccount.id : 'all', q: trimmedQ }],
@@ -334,7 +336,8 @@ export function MinimalInboxPage() {
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['accounts'] }),
-        parsedMessageId !== null ? detailQuery.refetch() : Promise.all([messagesQuery.refetch(), vaultQuery.refetch()]),
+        vaultQuery.refetch(),
+        parsedMessageId !== null ? detailQuery.refetch() : messagesQuery.refetch(),
       ]);
     } catch (err) {
       message.error((err as Error).message);
@@ -406,135 +409,62 @@ export function MinimalInboxPage() {
     );
   }
 
-  // 详情页：专注阅读正文与快速复制收件邮箱
-  if (parsedMessageId !== null) {
-    const detail = detailQuery.data;
-    const detailCopied = detail ? copiedKey === `email:${detail.accountEmail}` : false;
-    return (
-      <div>
-        <div className="minimal-detail-bar">
-          <Button size="large" icon={<ArrowLeftOutlined />} onClick={backToList}>
-            {zh ? '返回列表' : 'Back to list'}
-          </Button>
-          <Button icon={<ReloadOutlined spin={refreshing} />} onClick={() => void onRefresh()}>
-            {zh ? '刷新' : 'Refresh'}
-          </Button>
-        </div>
-
-        {detailQuery.isPending ? (
-          <div className="minimal-empty">
-            <Spin />
-          </div>
-        ) : detailQuery.isError ? (
-          <Alert type="error" showIcon title={detailQuery.error.message} />
-        ) : detail ? (
-          <article className="minimal-detail-card">
-            <div className="minimal-detail-head">
-              <h1 className="minimal-detail-subject">{detail.subject || (zh ? '(无主题)' : '(No subject)')}</h1>
-              <div className="minimal-detail-meta">
-                <span className="minimal-detail-meta-label">{zh ? '发件人' : 'From'}</span>
-                <span className="minimal-detail-meta-val">
-                  {formatAddress({ name: detail.from.name ?? undefined, address: detail.from.address ?? undefined }) ||
-                    (zh ? '(未知发件人)' : '(Unknown)')}
-                </span>
-                <span className="minimal-detail-meta-label">{zh ? '收件邮箱' : 'Mailbox'}</span>
-                <span className="minimal-detail-meta-val minimal-detail-mailbox">
-                  <span>{detail.accountEmail}</span>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={detailCopied ? <CheckOutlined /> : <CopyOutlined />}
-                    aria-label={zh ? `复制 ${detail.accountEmail}` : `Copy ${detail.accountEmail}`}
-                    onClick={() => void onCopyEmail(detail.accountEmail)}
-                  >
-                    {detailCopied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
-                  </Button>
-                </span>
-                <span className="minimal-detail-meta-label">{zh ? '时间' : 'Date'}</span>
-                <span className="minimal-detail-meta-val">{fullDate(detail.date)}</span>
-              </div>
-              {detail.verificationCode && (
-                <div className="minimal-detail-code-bar">
-                  <span className="minimal-detail-code-label">{zh ? '验证码' : 'Code'}</span>
-                  <span className="minimal-detail-code-val">{detail.verificationCode}</span>
-                  <Button
-                    size="small"
-                    type={copiedKey === `mailcode:${detail.id}` ? 'primary' : 'default'}
-                    icon={copiedKey === `mailcode:${detail.id}` ? <CheckOutlined /> : <CopyOutlined />}
-                    onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!)}
-                  >
-                    {copiedKey === `mailcode:${detail.id}` ? (zh ? '已复制' : 'Copied') : zh ? '一键复制' : 'Copy code'}
-                  </Button>
-                </div>
-              )}
-            </div>
-            {detail.attachments.filter((a) => !a.inline).length > 0 && (
-              <div className="minimal-detail-attachments">
-                <PaperClipOutlined style={{ color: '#6b7280' }} />
-                {detail.attachments
-                  .filter((a) => !a.inline)
-                  .map((att) => (
-                    <a
-                      key={att.index}
-                      href={attachmentUrl(detail.id, att.index, false)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ textDecoration: 'none' }}
-                    >
-                      <Tag icon={<DownloadOutlined />} style={{ cursor: 'pointer', marginInlineEnd: 0 }}>
-                        {att.filename || `attachment-${att.index + 1}`} ({formatSize(att.size)})
-                      </Tag>
-                    </a>
-                  ))}
-              </div>
-            )}
-            <div className="minimal-detail-body">
-              <EmailBody message={detail} />
-            </div>
-          </article>
-        ) : null}
-      </div>
-    );
-  }
-
   const serverNow = nowMs + clockOffsetRef.current;
+  const detail = parsedMessageId !== null ? detailQuery.data : undefined;
+  const detailCopied = detail ? copiedKey === `email:${detail.accountEmail}` : false;
 
   return (
-    <div>
-      {/* 宽敞的邮箱卡片网格：完整显示所有邮箱地址 + 独立复制按钮 + 实时 TOTP 验证码 + 可选密码显示 */}
-      <section className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
+    <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
+      {/* 左侧（窄屏顶部）邮箱面板：完整显示邮箱地址 + 复制按钮 + 实时 TOTP + 可选密码 */}
+      <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
             <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
             <span className="minimal-accounts-sub">
-              {zh
-                ? multipleAccounts
-                  ? `共 ${accountList.length} 个 · 点击邮箱可单独查看`
-                  : '点击右侧按钮可一键复制完整地址'
-                : multipleAccounts
-                  ? `${accountList.length} accounts · click a mailbox to filter`
-                  : 'Click Copy to copy the full address'}
+              {zh ? `共 ${accountList.length} 个` : `${accountList.length}`}
             </span>
           </div>
-          {multipleAccounts && (
-            <Button
-              type={isAll ? 'primary' : 'default'}
-              size="middle"
-              className="minimal-all-btn"
-              aria-pressed={isAll}
-              onClick={() => setAccount('all')}
-            >
-              {zh ? '全部收件箱' : 'All inboxes'}
-              {totalUnread > 0 && <span className="minimal-all-count">{totalUnread > 99 ? '99+' : totalUnread}</span>}
-            </Button>
-          )}
+          <div className="minimal-accounts-head-actions">
+            {accountList.length > 2 && (
+              <Button
+                type="text"
+                size="small"
+                className="minimal-accounts-collapse-btn"
+                aria-expanded={!accountsCollapsed}
+                onClick={() => setAccountsCollapsed((v) => !v)}
+              >
+                {accountsCollapsed
+                  ? zh
+                    ? `展开全部 (${accountList.length})`
+                    : `Expand (${accountList.length})`
+                  : zh
+                    ? '收起'
+                    : 'Collapse'}
+              </Button>
+            )}
+            {multipleAccounts && (
+              <Button
+                type={isAll ? 'primary' : 'default'}
+                size="small"
+                className="minimal-all-btn"
+                aria-pressed={isAll}
+                onClick={() => setAccount('all')}
+              >
+                {zh ? '全部收件箱' : 'All inboxes'}
+                {totalUnread > 0 && <span className="minimal-all-count">{totalUnread > 99 ? '99+' : totalUnread}</span>}
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}`}>
+        <div className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${accountsCollapsed ? ' is-collapsed' : ''}`}>
           {accountList.map((a) => {
             const active = activeAccount?.id === a.id;
             const copied = copiedKey === `email:${a.email}`;
-            const showName = Boolean(a.name && a.name.toLowerCase() !== a.email.toLowerCase());
+            const localPart = a.email.split('@')[0]?.toLowerCase() ?? '';
+            const showName = Boolean(
+              a.name && a.name.toLowerCase() !== a.email.toLowerCase() && a.name.toLowerCase() !== localPart,
+            );
             const vaultEntry = vaultQuery.data?.accounts[String(a.id)];
             const totp = vaultEntry?.totp ?? null;
             const remainingSec = totp ? Math.max(0, Math.ceil((totp.expiresAt - serverNow) / 1000)) : 0;
@@ -581,7 +511,7 @@ export function MinimalInboxPage() {
                     </div>
                   </button>
                   <Button
-                    size="middle"
+                    size="small"
                     type={active ? 'primary' : 'default'}
                     className="minimal-account-copy"
                     icon={copied ? <CheckOutlined /> : <CopyOutlined />}
@@ -648,7 +578,7 @@ export function MinimalInboxPage() {
                       <div className="minimal-pwd-box">
                         <span className="minimal-pwd-label">{zh ? '密码' : 'Pwd'}</span>
                         <span className={`minimal-pwd-value${pwdVisible ? ' is-revealed' : ''}`}>
-                          {pwdVisible ? revealedPasswords[a.id] : '••••••••'}
+                          {pwdVisible ? revealedPasswords[a.id] : '••••••'}
                         </span>
                         <Button
                           type="text"
@@ -656,7 +586,15 @@ export function MinimalInboxPage() {
                           className="minimal-pwd-action"
                           loading={loadingPasswordId === a.id}
                           icon={pwdVisible ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-                          aria-label={pwdVisible ? (zh ? `隐藏 ${a.email} 的密码` : `Hide password for ${a.email}`) : zh ? `显示 ${a.email} 的密码` : `Show password for ${a.email}`}
+                          aria-label={
+                            pwdVisible
+                              ? zh
+                                ? `隐藏 ${a.email} 的密码`
+                                : `Hide password for ${a.email}`
+                              : zh
+                                ? `显示 ${a.email} 的密码`
+                                : `Show password for ${a.email}`
+                          }
                           onClick={() => void togglePassword(a.id)}
                         >
                           {pwdVisible ? (zh ? '隐藏' : 'Hide') : zh ? '显示' : 'Show'}
@@ -680,149 +618,240 @@ export function MinimalInboxPage() {
             );
           })}
         </div>
-      </section>
+      </aside>
 
-      {/* 收件箱列表区 */}
-      <section aria-label={zh ? '邮件列表' : 'Messages'}>
-        <div className="minimal-inbox-head">
-          <div className="minimal-inbox-title-wrap">
-            <h2 className="minimal-inbox-title">
-              {isAll || !activeAccount
-                ? zh
-                  ? '全部收件箱'
-                  : 'All inboxes'
-                : zh
-                  ? `${activeAccount.email} 的收件箱`
-                  : activeAccount.email}
-            </h2>
-            {!isAll && multipleAccounts && (
-              <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
-                {zh ? '查看全部' : 'Show all'}
+      {/* 右侧收件箱列表或邮件详情 */}
+      <section
+        className="minimal-inbox-section"
+        aria-label={parsedMessageId !== null ? (zh ? '邮件详情' : 'Message detail') : zh ? '邮件列表' : 'Messages'}
+      >
+        {parsedMessageId !== null ? (
+          <div>
+            <div className="minimal-detail-bar">
+              <Button size="middle" icon={<ArrowLeftOutlined />} onClick={backToList}>
+                {zh ? '返回列表' : 'Back to list'}
               </Button>
-            )}
-          </div>
-          <div className="minimal-toolbar-right">
-            <span className="minimal-refresh-hint">
-              {zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新` : `Auto-refresh every ${formatIntervalLabel(refreshSec, 'en')}`}
-            </span>
-            <Button
-              size="middle"
-              icon={<CheckOutlined />}
-              loading={markingRead}
-              disabled={!canMarkRead}
-              onClick={() => void onMarkAllRead()}
-            >
-              {zh ? '一键已读' : 'Mark all read'}
-            </Button>
-            <Button size="middle" icon={<ReloadOutlined spin={refreshing || messagesQuery.isFetching} />} onClick={() => void onRefresh()}>
-              {zh ? '刷新' : 'Refresh'}
-            </Button>
-          </div>
-        </div>
+              <Button size="middle" icon={<ReloadOutlined spin={refreshing} />} onClick={() => void onRefresh()}>
+                {zh ? '刷新' : 'Refresh'}
+              </Button>
+            </div>
 
-        <div className="minimal-toolbar">
-          <Input
-            allowClear
-            className="minimal-search"
-            size="large"
-            prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
-            placeholder={zh ? '搜索发件人、主题或内容…' : 'Search sender, subject, or content...'}
-            value={searchInput}
-            onChange={(e) => {
-              setSearchInput(e.target.value);
-              if (e.target.value === '' && trimmedQ) submitSearch('');
-            }}
-            onPressEnter={(e) => submitSearch((e.target as HTMLInputElement).value)}
-          />
-        </div>
-
-        {messagesQuery.isPending ? (
-          <div className="minimal-empty">
-            <Spin />
-          </div>
-        ) : messagesQuery.isError ? (
-          <Alert type="error" showIcon title={messagesQuery.error.message} />
-        ) : items.length === 0 ? (
-          <div className="minimal-empty">
-            <Empty
-              description={
-                trimmedQ
-                  ? zh
-                    ? '没有找到匹配的邮件'
-                    : 'No matching emails'
-                  : zh
-                    ? '暂无邮件，新邮件会自动显示'
-                    : 'No emails yet. New mail appears automatically.'
-              }
-            />
+            {detailQuery.isPending ? (
+              <div className="minimal-empty">
+                <Spin />
+              </div>
+            ) : detailQuery.isError ? (
+              <Alert type="error" showIcon title={detailQuery.error.message} />
+            ) : detail ? (
+              <article className="minimal-detail-card">
+                <div className="minimal-detail-head">
+                  <h1 className="minimal-detail-subject">{detail.subject || (zh ? '(无主题)' : '(No subject)')}</h1>
+                  <div className="minimal-detail-meta">
+                    <span className="minimal-detail-meta-label">{zh ? '发件人' : 'From'}</span>
+                    <span className="minimal-detail-meta-val">
+                      {formatAddress({ name: detail.from.name ?? undefined, address: detail.from.address ?? undefined }) ||
+                        (zh ? '(未知发件人)' : '(Unknown)')}
+                    </span>
+                    <span className="minimal-detail-meta-label">{zh ? '收件邮箱' : 'Mailbox'}</span>
+                    <span className="minimal-detail-meta-val minimal-detail-mailbox">
+                      <span>{detail.accountEmail}</span>
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={detailCopied ? <CheckOutlined /> : <CopyOutlined />}
+                        aria-label={zh ? `复制 ${detail.accountEmail}` : `Copy ${detail.accountEmail}`}
+                        onClick={() => void onCopyEmail(detail.accountEmail)}
+                      >
+                        {detailCopied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
+                      </Button>
+                    </span>
+                    <span className="minimal-detail-meta-label">{zh ? '时间' : 'Date'}</span>
+                    <span className="minimal-detail-meta-val">{fullDate(detail.date)}</span>
+                  </div>
+                  {detail.verificationCode && (
+                    <div className="minimal-detail-code-bar">
+                      <span className="minimal-detail-code-label">{zh ? '验证码' : 'Code'}</span>
+                      <span className="minimal-detail-code-val">{detail.verificationCode}</span>
+                      <Button
+                        size="small"
+                        type={copiedKey === `mailcode:${detail.id}` ? 'primary' : 'default'}
+                        icon={copiedKey === `mailcode:${detail.id}` ? <CheckOutlined /> : <CopyOutlined />}
+                        onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!)}
+                      >
+                        {copiedKey === `mailcode:${detail.id}` ? (zh ? '已复制' : 'Copied') : zh ? '一键复制' : 'Copy code'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {detail.attachments.filter((a) => !a.inline).length > 0 && (
+                  <div className="minimal-detail-attachments">
+                    <PaperClipOutlined style={{ color: '#6b7280' }} />
+                    {detail.attachments
+                      .filter((a) => !a.inline)
+                      .map((att) => (
+                        <a
+                          key={att.index}
+                          href={attachmentUrl(detail.id, att.index, false)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          <Tag icon={<DownloadOutlined />} style={{ cursor: 'pointer', marginInlineEnd: 0 }}>
+                            {att.filename || `attachment-${att.index + 1}`} ({formatSize(att.size)})
+                          </Tag>
+                        </a>
+                      ))}
+                  </div>
+                )}
+                <div className="minimal-detail-body">
+                  <EmailBody message={detail} />
+                </div>
+              </article>
+            ) : null}
           </div>
         ) : (
-          <div className="minimal-list-card">
-            {items.map((item) => {
-              const sender = item.fromName || item.fromAddress || (zh ? '(未知发件人)' : '(Unknown sender)');
-              const subject = item.subject || (zh ? '(无主题)' : '(No subject)');
-              const snippet = item.snippet?.trim();
-              const code = item.verificationCode?.trim() || null;
-              const codeCopied = code ? copiedKey === `mailcode:${item.id}` : false;
-              return (
-                <div
-                  key={item.id}
-                  role="button"
-                  tabIndex={0}
-                  className={`minimal-mail-row${!item.seen ? ' is-unread' : ''}`}
-                  onClick={() => openMessage(item.id)}
-                  onKeyDown={(e) => {
-                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      openMessage(item.id);
-                    }
-                  }}
+          <>
+            <div className="minimal-inbox-head">
+              <div className="minimal-inbox-title-wrap">
+                <h2 className="minimal-inbox-title">
+                  {isAll || !activeAccount
+                    ? zh
+                      ? '全部收件箱'
+                      : 'All inboxes'
+                    : zh
+                      ? `${activeAccount.email} 的收件箱`
+                      : activeAccount.email}
+                </h2>
+                {!isAll && multipleAccounts && (
+                  <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
+                    {zh ? '查看全部' : 'Show all'}
+                  </Button>
+                )}
+              </div>
+              <div className="minimal-toolbar-right">
+                <span className="minimal-refresh-hint">
+                  {zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新` : `Auto-refresh every ${formatIntervalLabel(refreshSec, 'en')}`}
+                </span>
+                <Button
+                  size="middle"
+                  icon={<CheckOutlined />}
+                  loading={markingRead}
+                  disabled={!canMarkRead}
+                  onClick={() => void onMarkAllRead()}
                 >
-                  <div className="minimal-mail-row-top">
-                    <div className="minimal-mail-sender-group">
-                      {!item.seen && <span className="minimal-unread-dot" aria-hidden="true" />}
-                      <span className="minimal-mail-sender">{sender}</span>
-                      {isAll && multipleAccounts && (
-                        <span className="minimal-mail-account-badge" title={item.accountEmail}>
-                          {item.accountEmail}
-                        </span>
-                      )}
-                    </div>
-                    <span className="minimal-mail-time">{shortDate(item.date)}</span>
-                  </div>
-                  <div className="minimal-mail-row-body">
-                    <div className="minimal-mail-line">
-                      <span className="minimal-mail-subject">{subject}</span>
-                      {snippet && <span className="minimal-mail-snippet"> — {snippet}</span>}
-                    </div>
-                    {code && (
-                      <button
-                        type="button"
-                        className={`minimal-mail-code-btn${codeCopied ? ' is-copied' : ''}`}
-                        aria-label={zh ? `复制验证码 ${code}` : `Copy verification code ${code}`}
-                        title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void onCopyMailCode(item.id, code);
-                        }}
-                      >
-                        <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
-                        <span className="minimal-mail-code-val">{code}</span>
-                        <span className="minimal-mail-code-icon">{codeCopied ? <CheckOutlined /> : <CopyOutlined />}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            {messagesQuery.hasNextPage && (
-              <div className="minimal-list-footer">
-                <Button loading={messagesQuery.isFetchingNextPage} onClick={() => void messagesQuery.fetchNextPage()}>
-                  {zh ? '加载更多' : 'Load more'}
+                  {zh ? '一键已读' : 'Mark all read'}
+                </Button>
+                <Button size="middle" icon={<ReloadOutlined spin={refreshing || messagesQuery.isFetching} />} onClick={() => void onRefresh()}>
+                  {zh ? '刷新' : 'Refresh'}
                 </Button>
               </div>
+            </div>
+
+            <div className="minimal-toolbar">
+              <Input
+                allowClear
+                className="minimal-search"
+                size="middle"
+                prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
+                placeholder={zh ? '搜索发件人、主题或内容…' : 'Search sender, subject, or content...'}
+                value={searchInput}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  if (e.target.value === '' && trimmedQ) submitSearch('');
+                }}
+                onPressEnter={(e) => submitSearch((e.target as HTMLInputElement).value)}
+              />
+            </div>
+
+            {messagesQuery.isPending ? (
+              <div className="minimal-empty">
+                <Spin />
+              </div>
+            ) : messagesQuery.isError ? (
+              <Alert type="error" showIcon title={messagesQuery.error.message} />
+            ) : items.length === 0 ? (
+              <div className="minimal-empty">
+                <Empty
+                  description={
+                    trimmedQ
+                      ? zh
+                        ? '没有找到匹配的邮件'
+                        : 'No matching emails'
+                      : zh
+                        ? '暂无邮件，新邮件会自动显示'
+                        : 'No emails yet. New mail appears automatically.'
+                  }
+                />
+              </div>
+            ) : (
+              <div className="minimal-list-card">
+                {items.map((item) => {
+                  const sender = item.fromName || item.fromAddress || (zh ? '(未知发件人)' : '(Unknown sender)');
+                  const subject = item.subject || (zh ? '(无主题)' : '(No subject)');
+                  const snippet = item.snippet?.trim();
+                  const code = item.verificationCode?.trim() || null;
+                  const codeCopied = code ? copiedKey === `mailcode:${item.id}` : false;
+                  return (
+                    <div
+                      key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      className={`minimal-mail-row${!item.seen ? ' is-unread' : ''}`}
+                      onClick={() => openMessage(item.id)}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          openMessage(item.id);
+                        }
+                      }}
+                    >
+                      <div className="minimal-mail-row-top">
+                        <div className="minimal-mail-sender-group">
+                          {!item.seen && <span className="minimal-unread-dot" aria-hidden="true" />}
+                          <span className="minimal-mail-sender">{sender}</span>
+                          {isAll && multipleAccounts && (
+                            <span className="minimal-mail-account-badge" title={item.accountEmail}>
+                              {item.accountEmail}
+                            </span>
+                          )}
+                        </div>
+                        <span className="minimal-mail-time">{shortDate(item.date)}</span>
+                      </div>
+                      <div className="minimal-mail-row-body">
+                        <div className="minimal-mail-line">
+                          <span className="minimal-mail-subject">{subject}</span>
+                          {snippet && <span className="minimal-mail-snippet"> — {snippet}</span>}
+                        </div>
+                        {code && (
+                          <button
+                            type="button"
+                            className={`minimal-mail-code-btn${codeCopied ? ' is-copied' : ''}`}
+                            aria-label={zh ? `复制验证码 ${code}` : `Copy verification code ${code}`}
+                            title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onCopyMailCode(item.id, code);
+                            }}
+                          >
+                            <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
+                            <span className="minimal-mail-code-val">{code}</span>
+                            <span className="minimal-mail-code-icon">{codeCopied ? <CheckOutlined /> : <CopyOutlined />}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {messagesQuery.hasNextPage && (
+                  <div className="minimal-list-footer">
+                    <Button loading={messagesQuery.isFetchingNextPage} onClick={() => void messagesQuery.fetchNextPage()}>
+                      {zh ? '加载更多' : 'Load more'}
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
-          </div>
+          </>
         )}
       </section>
     </div>
