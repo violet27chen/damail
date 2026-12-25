@@ -1,5 +1,5 @@
 import { CompressOutlined, ExclamationCircleOutlined, ExpandOutlined, PictureOutlined } from '@ant-design/icons';
-import { App, Button, Typography, theme } from 'antd';
+import { App, Button, Spin, Typography, theme } from 'antd';
 import DOMPurify from 'dompurify';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { attachmentUrl, type MessageDetail } from '../api';
@@ -13,6 +13,7 @@ import scrollbarStyles from '../scrollbars.css?inline';
 const REMOTE_PATTERN = /(?:src|background|srcset)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i;
 const MIN_SCALE = 0.45;
 const OVERFLOW_THRESHOLD = 8;
+const READY_TIMEOUT_MS = 5000;
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -37,6 +38,7 @@ function buildSrcDoc(message: MessageDetail, allowRemote: boolean, isMobile: boo
     FORCE_BODY: true,
     WHOLE_DOCUMENT: false,
     FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select'],
+    FORBID_ATTR: ['loading'],
   });
   const remote = allowRemote ? ' https: http:' : '';
   const csp = `default-src 'none'; img-src 'self' data:${remote}; style-src 'unsafe-inline'${remote}; font-src data:${remote}; media-src 'self'${remote}`;
@@ -84,6 +86,11 @@ export function EmailBody({ message, defaultAllowRemote = false }: { message: Me
 
   const hasRemote = useMemo(() => Boolean(message.html && REMOTE_PATTERN.test(message.html)), [message.html]);
   const srcDoc = useMemo(() => buildSrcDoc(message, allowRemote, isMobile), [message, allowRemote, isMobile]);
+  const srcDocRef = useRef(srcDoc);
+  srcDocRef.current = srcDoc;
+  const [loadedSrcDoc, setLoadedSrcDoc] = useState<string | null>(null);
+  const ready = loadedSrcDoc === srcDoc;
+  const readyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setFitMode(true);
@@ -99,6 +106,10 @@ export function EmailBody({ message, defaultAllowRemote = false }: { message: Me
 
   useEffect(
     () => () => {
+      if (readyTimerRef.current !== null) {
+        window.clearTimeout(readyTimerRef.current);
+        readyTimerRef.current = null;
+      }
       rootRoRef.current?.disconnect();
       wrapRoRef.current?.disconnect();
       docCleanupRef.current?.();
@@ -127,7 +138,8 @@ export function EmailBody({ message, defaultAllowRemote = false }: { message: Me
         root.style.transform = '';
         root.style.transformOrigin = '';
         frame.style.width = '100%';
-        const nextHeight = Math.max(60, Math.ceil(doc.documentElement.scrollHeight));
+        frame.style.height = '1px';
+        const nextHeight = Math.max(60, Math.ceil(Math.max(root.scrollHeight, doc.documentElement.scrollHeight)));
         frame.style.height = `${nextHeight}px`;
         layoutRef.current = { containerWidth, naturalWidth: containerWidth, appliedRootHeight: nextHeight, scale: 1 };
         setIsWide((prev) => (prev ? false : prev));
@@ -214,153 +226,181 @@ export function EmailBody({ message, defaultAllowRemote = false }: { message: Me
   }, [fitMode, isMobile, applyLayout]);
 
   // allow-same-origin 让父页面能读取高度、监听链接点击并携带登录态加载内嵌图片；不开 allow-scripts，邮件内容无法执行任何脚本
-  const onLoad = () => {
-    const doc = frameRef.current?.contentDocument;
-    const root = doc?.getElementById('dm-root');
-    if (!doc || !root) return;
-
-    layoutRef.current = { containerWidth: 0, naturalWidth: 0, appliedRootHeight: 0, scale: 1 };
-    applyLayout(true);
-
-    // 只观察 #dm-root 和外层容器，绝不观察 doc.body；rootRo 仅更新高度不改宽度，杜绝任何 ResizeObserver 循环
-    rootRoRef.current?.disconnect();
-    rootRoRef.current = new ResizeObserver(() => {
-      if (measuringRef.current) return;
-      const curDoc = frameRef.current?.contentDocument;
-      const curRoot = curDoc?.getElementById('dm-root');
-      if (!curDoc || !curRoot) return;
-      const last = layoutRef.current;
-      const curH = Math.ceil(isMobileRef.current ? curRoot.scrollHeight : curDoc.documentElement.scrollHeight);
-      if (curH === last.appliedRootHeight) return;
-      last.appliedRootHeight = curH;
-      const nextHeight = Math.max(60, Math.ceil(curH * last.scale));
-      if (frameRef.current) frameRef.current.style.height = `${nextHeight}px`;
-      setHeight((prev) => (Math.abs(prev - nextHeight) <= 1 ? prev : nextHeight));
-    });
-    rootRoRef.current.observe(root);
-
-    wrapRoRef.current?.disconnect();
-    if (wrapRef.current) {
-      wrapRoRef.current = new ResizeObserver(() => {
-        if (measuringRef.current || !wrapRef.current) return;
-        const w = Math.floor(wrapRef.current.clientWidth);
-        if (w > 0 && Math.abs(w - layoutRef.current.containerWidth) >= 2) {
-          applyLayout(true);
-        }
-      });
-      wrapRoRef.current.observe(wrapRef.current);
-    }
-
-    docCleanupRef.current?.();
-    const renderHighlightedUrl = (href: string) => {
-      const parts = splitUrlHighlight(href);
-      return (
-        <div
-          style={{
-            padding: '8px 10px',
-            borderRadius: token.borderRadius,
-            background: token.colorFillTertiary,
-            fontFamily: token.fontFamilyCode,
-            fontSize: 12,
-            wordBreak: 'break-all',
-            marginBottom: 10,
-          }}
-        >
-          <span>{parts.before}</span>
-          <span>{parts.sub}</span>
-          <strong
-            style={{
-              color: token.colorError,
-              background: token.colorErrorBg,
-              padding: '0 3px',
-              borderRadius: 3,
-            }}
-          >
-            {parts.main}
-          </strong>
-          <span>{parts.after}</span>
-        </div>
-      );
-    };
-
-    const handleLink = (e: MouseEvent) => {
-      // 跨 iframe 边界不能用 instanceof Element，按 nodeType 判断元素节点
-      const rawTarget = e.target as Node | null;
-      const el = rawTarget?.nodeType === 1 ? (rawTarget as Element) : (rawTarget?.parentElement ?? null);
-      const anchor = el?.closest('a[href], area[href]');
-      if (!anchor) return;
-      const rawHref = anchor.getAttribute('href')?.trim() ?? '';
-      if (!rawHref) return;
-      const linkText = anchor.tagName.toLowerCase() === 'area' ? (anchor.getAttribute('alt') ?? '') : (anchor.textContent ?? '');
-
-      const info = checkLinkClick(rawHref, linkText, securityRef.current);
-      if (!info) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      const reasons: string[] = [];
-      if (info.isDangerousMail) reasons.push(t.security.linkConfirmDangerous);
-      for (const flag of info.flags) {
-        if (flag === 'mismatch') reasons.push(t.security.linkFlags.mismatch(info.shownHost ?? '', info.host));
-        else reasons.push(t.security.linkFlags[flag]);
+  const finalizeFrame = useCallback(
+    (targetSrcDoc: string) => {
+      if (srcDocRef.current !== targetSrcDoc) return;
+      if (readyTimerRef.current !== null) {
+        window.clearTimeout(readyTimerRef.current);
+        readyTimerRef.current = null;
       }
+      const doc = frameRef.current?.contentDocument;
+      const root = doc?.getElementById('dm-root');
+      if (doc && root) {
+        layoutRef.current = { containerWidth: 0, naturalWidth: 0, appliedRootHeight: 0, scale: 1 };
+        applyLayout(true);
 
-      modal.confirm({
-        title: t.security.linkConfirmTitle,
-        icon: <ExclamationCircleOutlined style={{ color: token.colorError }} />,
-        okText: t.security.linkConfirmOk,
-        cancelText: t.security.linkConfirmCancel,
-        okButtonProps: { danger: true },
-        content: (
-          <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
-              {t.security.linkConfirmUrl}
-            </Typography.Text>
-            {renderHighlightedUrl(info.href)}
-            {info.target && (
-              <>
+        // 只观察 #dm-root 和外层容器，绝不观察 doc.body；rootRo 仅更新高度不改宽度，杜绝任何 ResizeObserver 循环
+        rootRoRef.current?.disconnect();
+        rootRoRef.current = new ResizeObserver(() => {
+          if (measuringRef.current) return;
+          const curDoc = frameRef.current?.contentDocument;
+          const curRoot = curDoc?.getElementById('dm-root');
+          if (!curDoc || !curRoot) return;
+          const last = layoutRef.current;
+          const curH = Math.ceil(curRoot.scrollHeight);
+          if (curH === last.appliedRootHeight) return;
+          last.appliedRootHeight = curH;
+          const nextHeight = Math.max(60, Math.ceil(curH * last.scale));
+          if (frameRef.current) frameRef.current.style.height = `${nextHeight}px`;
+          setHeight((prev) => (Math.abs(prev - nextHeight) <= 1 ? prev : nextHeight));
+        });
+        rootRoRef.current.observe(root);
+
+        wrapRoRef.current?.disconnect();
+        if (wrapRef.current) {
+          wrapRoRef.current = new ResizeObserver(() => {
+            if (measuringRef.current || !wrapRef.current) return;
+            const w = Math.floor(wrapRef.current.clientWidth);
+            if (w > 0 && Math.abs(w - layoutRef.current.containerWidth) >= 2) {
+              applyLayout(true);
+            }
+          });
+          wrapRoRef.current.observe(wrapRef.current);
+        }
+
+        docCleanupRef.current?.();
+        const renderHighlightedUrl = (href: string) => {
+          const parts = splitUrlHighlight(href);
+          return (
+            <div
+              style={{
+                padding: '8px 10px',
+                borderRadius: token.borderRadius,
+                background: token.colorFillTertiary,
+                fontFamily: token.fontFamilyCode,
+                fontSize: 12,
+                wordBreak: 'break-all',
+                marginBottom: 10,
+              }}
+            >
+              <span>{parts.before}</span>
+              <span>{parts.sub}</span>
+              <strong
+                style={{
+                  color: token.colorError,
+                  background: token.colorErrorBg,
+                  padding: '0 3px',
+                  borderRadius: 3,
+                }}
+              >
+                {parts.main}
+              </strong>
+              <span>{parts.after}</span>
+            </div>
+          );
+        };
+
+        const handleLink = (e: MouseEvent) => {
+          // 跨 iframe 边界不能用 instanceof Element，按 nodeType 判断元素节点
+          const rawTarget = e.target as Node | null;
+          const el = rawTarget?.nodeType === 1 ? (rawTarget as Element) : (rawTarget?.parentElement ?? null);
+          const anchor = el?.closest('a[href], area[href]');
+          if (!anchor) return;
+          const rawHref = anchor.getAttribute('href')?.trim() ?? '';
+          if (!rawHref) return;
+          const linkText = anchor.tagName.toLowerCase() === 'area' ? (anchor.getAttribute('alt') ?? '') : (anchor.textContent ?? '');
+
+          const info = checkLinkClick(rawHref, linkText, securityRef.current);
+          if (!info) return;
+
+          e.preventDefault();
+          e.stopPropagation();
+
+          const reasons: string[] = [];
+          if (info.isDangerousMail) reasons.push(t.security.linkConfirmDangerous);
+          for (const flag of info.flags) {
+            if (flag === 'mismatch') reasons.push(t.security.linkFlags.mismatch(info.shownHost ?? '', info.host));
+            else reasons.push(t.security.linkFlags[flag]);
+          }
+
+          modal.confirm({
+            title: t.security.linkConfirmTitle,
+            icon: <ExclamationCircleOutlined style={{ color: token.colorError }} />,
+            okText: t.security.linkConfirmOk,
+            cancelText: t.security.linkConfirmCancel,
+            okButtonProps: { danger: true },
+            content: (
+              <div>
                 <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
-                  {t.security.linkConfirmTarget}
+                  {t.security.linkConfirmUrl}
                 </Typography.Text>
-                {renderHighlightedUrl(info.target)}
-              </>
-            )}
-            {reasons.length > 0 && (
-              <>
-                <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
-                  {t.security.linkConfirmReasons}
-                </Typography.Text>
-                <ul style={{ margin: 0, paddingInlineStart: 18 }}>
-                  {reasons.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        ),
-        onOk: () => {
-          window.open(info.href, '_blank', 'noopener,noreferrer');
-        },
-      });
+                {renderHighlightedUrl(info.href)}
+                {info.target && (
+                  <>
+                    <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                      {t.security.linkConfirmTarget}
+                    </Typography.Text>
+                    {renderHighlightedUrl(info.target)}
+                  </>
+                )}
+                {reasons.length > 0 && (
+                  <>
+                    <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                      {t.security.linkConfirmReasons}
+                    </Typography.Text>
+                    <ul style={{ margin: 0, paddingInlineStart: 18 }}>
+                      {reasons.map((r) => (
+                        <li key={r}>{r}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            ),
+            onOk: () => {
+              window.open(info.href, '_blank', 'noopener,noreferrer');
+            },
+          });
+        };
+        // 中键点击（auxclick button === 1）同样需要拦截确认
+        const onAuxClick = (e: MouseEvent) => {
+          if (e.button === 1) handleLink(e);
+        };
+        const onMediaLoad = () => {
+          if (!measuringRef.current) applyLayout(true);
+        };
+        doc.addEventListener('click', handleLink, true);
+        doc.addEventListener('auxclick', onAuxClick, true);
+        doc.addEventListener('load', onMediaLoad, true);
+        docCleanupRef.current = () => {
+          doc.removeEventListener('click', handleLink, true);
+          doc.removeEventListener('auxclick', onAuxClick, true);
+          doc.removeEventListener('load', onMediaLoad, true);
+        };
+      }
+      setLoadedSrcDoc(targetSrcDoc);
+    },
+    [applyLayout, modal, token],
+  );
+
+  // 兜底定时器：防止个别失效或被墙的远程图片一直卡住加载状态
+  useEffect(() => {
+    if (readyTimerRef.current !== null) {
+      window.clearTimeout(readyTimerRef.current);
+      readyTimerRef.current = null;
+    }
+    const current = srcDoc;
+    readyTimerRef.current = window.setTimeout(() => {
+      readyTimerRef.current = null;
+      finalizeFrame(current);
+    }, READY_TIMEOUT_MS);
+    return () => {
+      if (readyTimerRef.current !== null) {
+        window.clearTimeout(readyTimerRef.current);
+        readyTimerRef.current = null;
+      }
     };
-    // 中键点击（auxclick button === 1）同样需要拦截确认
-    const onAuxClick = (e: MouseEvent) => {
-      if (e.button === 1) handleLink(e);
-    };
-    const onMediaLoad = () => {
-      if (!measuringRef.current) applyLayout(true);
-    };
-    doc.addEventListener('click', handleLink, true);
-    doc.addEventListener('auxclick', onAuxClick, true);
-    doc.addEventListener('load', onMediaLoad, true);
-    docCleanupRef.current = () => {
-      doc.removeEventListener('click', handleLink, true);
-      doc.removeEventListener('auxclick', onAuxClick, true);
-      doc.removeEventListener('load', onMediaLoad, true);
-    };
-  };
+  }, [srcDoc, finalizeFrame]);
 
   const onShowImages = () => {
     if (message.security?.verdict === 'dangerous') {
@@ -389,7 +429,7 @@ export function EmailBody({ message, defaultAllowRemote = false }: { message: Me
           </Button>
         </div>
       )}
-      {isMobile && isWide && (
+      {ready && isMobile && isWide && (
         <div className="email-scale-bar">
           <Button
             size="small"
@@ -402,15 +442,24 @@ export function EmailBody({ message, defaultAllowRemote = false }: { message: Me
           </Button>
         </div>
       )}
-      <div ref={wrapRef} className={`email-frame-wrap${isMobile && isWide && (!fitMode || Boolean(frameWidth)) ? ' is-scrollable' : ''}`}>
+      {!ready && (
+        <div className="email-body-loading" role="status" aria-live="polite">
+          <Spin />
+          <span>{t.editor.loadingBody}</span>
+        </div>
+      )}
+      <div
+        ref={wrapRef}
+        className={`email-frame-wrap${!ready ? ' is-loading' : ''}${isMobile && isWide && (!fitMode || Boolean(frameWidth)) ? ' is-scrollable' : ''}`}
+      >
         <iframe
           ref={frameRef}
           title={`message-${message.id}`}
           className="email-frame"
           sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           srcDoc={srcDoc}
-          onLoad={onLoad}
-          style={{ height, width: isMobile ? (frameWidth ?? '100%') : '100%' }}
+          onLoad={() => finalizeFrame(srcDocRef.current)}
+          style={{ height: ready ? height : 220, width: isMobile ? (frameWidth ?? '100%') : '100%' }}
         />
       </div>
     </div>

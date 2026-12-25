@@ -50,6 +50,7 @@ const zh = {
   toThem: '发给 TA 的邮件',
   imagesBlocked: '已阻止远程图片，防止发件人追踪你的打开行为',
   showImages: '显示图片',
+  loadingBody: '正在加载邮件内容…',
 };
 
 const en: typeof zh = {
@@ -103,6 +104,7 @@ const en: typeof zh = {
   toThem: 'Mail to them',
   imagesBlocked: 'Remote images blocked so the sender cannot track when you open this email',
   showImages: 'Show images',
+  loadingBody: 'Loading email content…',
 };
 
 export default { zh, en };

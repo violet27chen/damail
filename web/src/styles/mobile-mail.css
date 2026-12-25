@@ -29,6 +29,7 @@
 /* ---- HTML 邮件安全缩放与横滑容器 ---- */
 
 .email-body-root {
+  position: relative;
   min-width: 0;
   max-width: 100%;
 }
@@ -74,6 +75,29 @@
 .email-frame-wrap.is-scrollable {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.email-body-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  padding: 36px 16px;
+  color: var(--ant-color-text-secondary);
+  font-size: 13.5px;
+}
+
+.email-frame-wrap.is-loading {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 220px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* ---- 阅读区单封邮件更多菜单按钮 ---- */
