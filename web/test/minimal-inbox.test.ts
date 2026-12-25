@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { copyText } from '../src/lib/clipboard.ts';
-import { formatIntervalLabel, resolveRefreshIntervalMs } from '../src/lib/minimalRefresh.ts';
+import { SENDER_AVATAR_TONES, formatIntervalLabel, resolveRefreshIntervalMs, senderAvatarInfo } from '../src/lib/minimalRefresh.ts';
 
 test('copyText 在安全上下文优先调用 navigator.clipboard.writeText', async () => {
   const prevWindow = globalThis.window;
@@ -111,4 +111,22 @@ test('resolveRefreshIntervalMs 支持单账号、全部模式及最小值 5 秒�
   assert.equal(formatIntervalLabel(10, 'en'), '10s');
   assert.equal(formatIntervalLabel(300, 'zh-CN'), '5 分钟');
   assert.equal(formatIntervalLabel(3600, 'zh-CN'), '1 小时');
+});
+
+test('senderAvatarInfo 提取首字符并稳定分配配色', () => {
+  const google = senderAvatarInfo('Google', 'no-reply@accounts.google.com');
+  assert.equal(google.initial, 'G');
+  assert.ok(SENDER_AVATAR_TONES.includes(google.tone));
+  assert.deepEqual(google, senderAvatarInfo('Google', 'NO-REPLY@accounts.google.com'));
+
+  const cjk = senderAvatarInfo('“阿里云”通知', 'notice@aliyun.com');
+  assert.equal(cjk.initial, '阿');
+  assert.ok(SENDER_AVATAR_TONES.includes(cjk.tone));
+
+  const addrOnly = senderAvatarInfo('', 'overleaf@example.com');
+  assert.equal(addrOnly.initial, 'O');
+
+  const empty = senderAvatarInfo('   ', null);
+  assert.equal(empty.initial, '?');
+  assert.ok(SENDER_AVATAR_TONES.includes(empty.tone));
 });

@@ -42,3 +42,24 @@ export function formatIntervalLabel(sec: number, locale: 'zh-CN' | 'en'): string
   }
   return locale === 'zh-CN' ? `${s} 秒` : `${s}s`;
 }
+
+export type AvatarTone = { bg: string; fg: string };
+
+export const SENDER_AVATAR_TONES: readonly AvatarTone[] = [
+  { bg: '#e8f1ff', fg: '#1d4ed8' },
+  { bg: '#ecfdf5', fg: '#047857' },
+  { bg: '#f5f3ff', fg: '#6d28d9' },
+  { bg: '#fff7ed', fg: '#c2410c' },
+  { bg: '#f0fdfa', fg: '#0f766e' },
+  { bg: '#fdf2f8', fg: '#be185d' },
+];
+
+export function senderAvatarInfo(name: string | null | undefined, address: string | null | undefined): { initial: string; tone: AvatarTone } {
+  const source = name?.trim() || address?.trim() || '?';
+  const match = source.match(/[A-Za-z0-9\u4e00-\u9fff]/);
+  const initial = (match ? match[0] : source[0] || '?').toUpperCase();
+  const key = (address?.trim() || source).toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return { initial, tone: SENDER_AVATAR_TONES[hash % SENDER_AVATAR_TONES.length]! };
+}

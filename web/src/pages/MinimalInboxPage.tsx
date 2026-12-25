@@ -11,6 +11,7 @@ import {
   SafetyCertificateOutlined,
   SearchOutlined,
   SettingOutlined,
+  TagOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Flex, Input, Spin, Tag } from 'antd';
@@ -32,7 +33,7 @@ import { useAccounts } from '../hooks/data';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
 import { formatAddress, formatSize, fullDate, shortDate } from '../lib/format';
-import { formatIntervalLabel, resolveRefreshIntervalMs } from '../lib/minimalRefresh';
+import { formatIntervalLabel, resolveRefreshIntervalMs, senderAvatarInfo } from '../lib/minimalRefresh';
 import { useSyncDefaults } from './settings/AccountForm';
 
 type MessagePage = { items: MinimalMessageItem[]; nextCursor: string | null };
@@ -421,9 +422,7 @@ export function MinimalInboxPage() {
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
             <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
-            <span className="minimal-accounts-sub">
-              {zh ? `共 ${accountList.length} 个` : `${accountList.length}`}
-            </span>
+            <span className="minimal-accounts-count">{accountList.length}</span>
           </div>
           <div className="minimal-accounts-head-actions">
             {accountList.length > 2 && (
@@ -475,6 +474,7 @@ export function MinimalInboxPage() {
             const pwdVisible = a.id in revealedPasswords;
             const pwdCopied = copiedKey === `pwd:${a.id}`;
             const syncError = a.enabled && a.status === 'error';
+            const hasMeta = Boolean(vaultEntry?.region || showName || a.inboxUnread > 0 || syncError || active);
 
             return (
               <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}${syncError ? ' is-error' : ''}`}>
@@ -488,29 +488,27 @@ export function MinimalInboxPage() {
                     <div className="minimal-account-email" title={a.email}>
                       {a.email}
                     </div>
-                    <div className="minimal-account-meta">
-                      {vaultEntry?.region && <RegionBadge region={vaultEntry.region} locale={locale} className="minimal-account-region" />}
-                      {showName && <span className="minimal-account-name">{a.name}</span>}
-                      <span className={`minimal-account-unread${a.inboxUnread > 0 ? ' has-unread' : ''}`}>
-                        {a.inboxUnread > 0 && <span className="minimal-unread-dot" aria-hidden="true" />}
-                        {a.inboxUnread > 0
-                          ? zh
-                            ? `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} 封未读`
-                            : `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} unread`
-                          : zh
-                            ? '暂无未读'
-                            : 'All read'}
-                      </span>
-                      {syncError && (
-                        <span className="minimal-account-error-tag">
-                          <ExclamationCircleOutlined />
-                          {zh ? '同步异常' : 'Sync error'}
-                        </span>
-                      )}
-                      {active && (
-                        <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
-                      )}
-                    </div>
+                    {hasMeta && (
+                      <div className="minimal-account-meta">
+                        {vaultEntry?.region && <RegionBadge region={vaultEntry.region} locale={locale} className="minimal-account-region" />}
+                        {showName && <span className="minimal-account-name">{a.name}</span>}
+                        {a.inboxUnread > 0 && (
+                          <span className="minimal-account-unread has-unread">
+                            <span className="minimal-unread-dot" aria-hidden="true" />
+                            {zh ? `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} 未读` : `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} unread`}
+                          </span>
+                        )}
+                        {syncError && (
+                          <span className="minimal-account-error-tag">
+                            <ExclamationCircleOutlined />
+                            {zh ? '同步异常' : 'Sync error'}
+                          </span>
+                        )}
+                        {active && (
+                          <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
+                        )}
+                      </div>
+                    )}
                   </button>
                   <Button
                     size="small"
@@ -533,7 +531,8 @@ export function MinimalInboxPage() {
                     title={vaultEntry.description}
                     onClick={() => setAccount(a.id)}
                   >
-                    {vaultEntry.description}
+                    <TagOutlined className="minimal-account-desc-icon" aria-hidden="true" />
+                    <span className="minimal-account-desc-text">{vaultEntry.description}</span>
                   </div>
                 )}
 
@@ -796,13 +795,14 @@ export function MinimalInboxPage() {
                 />
               </div>
             ) : (
-              <div className="minimal-list-card">
+              <div className="minimal-mail-list">
                 {items.map((item) => {
                   const sender = item.fromName || item.fromAddress || (zh ? '(未知发件人)' : '(Unknown sender)');
                   const subject = item.subject || (zh ? '(无主题)' : '(No subject)');
                   const snippet = item.snippet?.trim();
                   const code = item.verificationCode?.trim() || null;
                   const codeCopied = code ? copiedKey === `mailcode:${item.id}` : false;
+                  const avatar = senderAvatarInfo(item.fromName, item.fromAddress);
                   return (
                     <div
                       key={item.id}
@@ -817,39 +817,48 @@ export function MinimalInboxPage() {
                         }
                       }}
                     >
-                      <div className="minimal-mail-row-top">
-                        <div className="minimal-mail-sender-group">
-                          {!item.seen && <span className="minimal-unread-dot" aria-hidden="true" />}
-                          <span className="minimal-mail-sender">{sender}</span>
-                          {isAll && multipleAccounts && (
-                            <span className="minimal-mail-account-badge" title={item.accountEmail}>
-                              {item.accountEmail}
-                            </span>
+                      <div
+                        className="minimal-mail-avatar"
+                        style={{ background: avatar.tone.bg, color: avatar.tone.fg }}
+                        aria-hidden="true"
+                      >
+                        {avatar.initial}
+                      </div>
+                      <div className="minimal-mail-content">
+                        <div className="minimal-mail-row-top">
+                          <div className="minimal-mail-sender-group">
+                            {!item.seen && <span className="minimal-unread-dot" aria-hidden="true" />}
+                            <span className="minimal-mail-sender">{sender}</span>
+                            {isAll && multipleAccounts && (
+                              <span className="minimal-mail-account-badge" title={item.accountEmail}>
+                                {item.accountEmail}
+                              </span>
+                            )}
+                          </div>
+                          <span className="minimal-mail-time">{shortDate(item.date)}</span>
+                        </div>
+                        <div className="minimal-mail-subject-row">
+                          <div className="minimal-mail-subject" title={subject}>
+                            {subject}
+                          </div>
+                          {code && (
+                            <button
+                              type="button"
+                              className={`minimal-mail-code-btn${codeCopied ? ' is-copied' : ''}`}
+                              aria-label={zh ? `复制验证码 ${code}` : `Copy verification code ${code}`}
+                              title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onCopyMailCode(item.id, code);
+                              }}
+                            >
+                              <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
+                              <span className="minimal-mail-code-val">{code}</span>
+                              <span className="minimal-mail-code-icon">{codeCopied ? <CheckOutlined /> : <CopyOutlined />}</span>
+                            </button>
                           )}
                         </div>
-                        <span className="minimal-mail-time">{shortDate(item.date)}</span>
-                      </div>
-                      <div className="minimal-mail-row-body">
-                        <div className="minimal-mail-line">
-                          <span className="minimal-mail-subject">{subject}</span>
-                          {snippet && <span className="minimal-mail-snippet"> — {snippet}</span>}
-                        </div>
-                        {code && (
-                          <button
-                            type="button"
-                            className={`minimal-mail-code-btn${codeCopied ? ' is-copied' : ''}`}
-                            aria-label={zh ? `复制验证码 ${code}` : `Copy verification code ${code}`}
-                            title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void onCopyMailCode(item.id, code);
-                            }}
-                          >
-                            <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
-                            <span className="minimal-mail-code-val">{code}</span>
-                            <span className="minimal-mail-code-icon">{codeCopied ? <CheckOutlined /> : <CopyOutlined />}</span>
-                          </button>
-                        )}
+                        {snippet && <div className="minimal-mail-snippet-line">{snippet}</div>}
                       </div>
                     </div>
                   );

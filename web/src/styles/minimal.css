@@ -1,9 +1,9 @@
-/* 极简收件箱样式：白底/浅灰底、大字号、少边框、无花哨动画、手机与电脑均友好 */
+/* 极简收件箱样式：主次分明、层次清晰、独立留白卡片、无花哨动画、手机与电脑均友好 */
 
 .minimal-shell {
   min-height: 100%;
-  background: #f7f8fa;
-  color: #111827;
+  background: #eef2f7;
+  color: #0f172a;
   display: flex;
   flex-direction: column;
 }
@@ -12,15 +12,16 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: #ffffff;
-  border-bottom: 1px solid #e5e7eb;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
 }
 
 .minimal-header-inner {
-  max-width: 1380px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 0 20px;
-  height: 52px;
+  padding: 0 28px;
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -31,16 +32,16 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
-  color: #111827;
+  color: #0f172a;
   text-decoration: none;
   letter-spacing: -0.01em;
   min-width: 0;
 }
 
 .minimal-brand:hover {
-  color: #1677ff;
+  color: #2563eb;
 }
 
 .minimal-brand-name {
@@ -50,10 +51,11 @@
 }
 
 .minimal-brand-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: #1677ff;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -65,33 +67,34 @@
 .minimal-settings-btn {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
-  color: #4b5563;
+  border-radius: 9px;
+  color: #475569;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 18px;
   text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .minimal-settings-btn:hover {
-  background: #f3f4f6;
-  color: #111827;
+  background: #f1f5f9;
+  color: #0f172a;
 }
 
 .minimal-main {
   flex: 1;
   width: 100%;
-  max-width: 1380px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 16px 20px 36px;
+  padding: 24px 28px 48px;
   box-sizing: border-box;
 }
 
 .minimal-workspace {
   display: grid;
-  grid-template-columns: 392px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: 404px minmax(0, 1fr);
+  gap: 28px;
   align-items: start;
 }
 
@@ -99,10 +102,11 @@
   min-width: 0;
 }
 
+/* 左侧账号栏：次级导航层 */
 .minimal-accounts-section {
   position: sticky;
-  top: 68px;
-  max-height: calc(100vh - 84px);
+  top: 78px;
+  max-height: calc(100vh - 98px);
   display: flex;
   flex-direction: column;
   margin-bottom: 0;
@@ -114,13 +118,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  min-height: 36px;
+  margin-bottom: 14px;
   flex-wrap: wrap;
 }
 
 .minimal-accounts-title-wrap {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
@@ -128,14 +133,25 @@
 
 .minimal-accounts-title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: #111827;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #475569;
+  letter-spacing: 0.02em;
 }
 
-.minimal-accounts-sub {
-  font-size: 12.5px;
-  color: #6b7280;
+.minimal-accounts-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dde3ec;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .minimal-accounts-head-actions {
@@ -149,11 +165,11 @@
   display: none;
   padding-inline: 6px;
   font-size: 12.5px;
-  color: #4b5563;
+  color: #475569;
 }
 
 .minimal-all-btn.ant-btn {
-  border-radius: 7px;
+  border-radius: 8px;
   font-weight: 500;
   flex: none;
 }
@@ -169,8 +185,8 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  background: rgba(22, 119, 255, 0.12);
-  color: #1677ff;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
 }
 
 .minimal-all-btn.ant-btn-primary .minimal-all-count {
@@ -181,10 +197,14 @@
 .minimal-account-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 8px;
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 12px;
   overflow-y: auto;
-  padding: 2px 2px 4px;
+  padding: 2px 6px 10px 2px;
   min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 
 .minimal-account-grid.is-single {
@@ -192,168 +212,42 @@
 }
 
 .minimal-account-card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  padding: 10px 10px;
+  position: relative;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 14px;
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.minimal-account-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
   min-width: 0;
-}
-
-.minimal-account-extras {
-  margin-top: 2px;
-  padding-top: 8px;
-  border-top: 1px solid #f1f5f9;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.minimal-totp-btn {
-  position: relative;
-  overflow: hidden;
-  appearance: none;
-  border: 1px solid #dbeafe;
-  background: #f8fafc;
-  color: #111827;
-  border-radius: 7px;
-  padding: 4px 7px 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 12.5px;
-  line-height: 1.2;
-  flex: none;
-}
-
-.minimal-totp-btn:hover {
-  border-color: #93c5fd;
-  background: #eff6ff;
-}
-
-.minimal-totp-icon {
-  color: #1677ff;
-  font-size: 13px;
-}
-
-.minimal-totp-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  font-variant-numeric: tabular-nums;
-  color: #111827;
-}
-
-.minimal-totp-timer {
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: #2563eb;
-  min-width: 22px;
-  text-align: right;
-}
-
-.minimal-totp-copy-icon {
-  color: #6b7280;
-  font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-}
-
-.minimal-totp-bar {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  background: #1677ff;
-}
-
-.minimal-totp-btn.is-expiring {
-  border-color: #fcd34d;
-  background: #fffbeb;
-}
-
-.minimal-totp-btn.is-expiring .minimal-totp-icon,
-.minimal-totp-btn.is-expiring .minimal-totp-timer {
-  color: #d97706;
-}
-
-.minimal-totp-btn.is-expiring .minimal-totp-bar {
-  background: #d97706;
-}
-
-.minimal-pwd-box {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 2px 4px 2px 7px;
-  border-radius: 7px;
-  border: 1px solid #e5e7eb;
-  background: #f9fafb;
-  max-width: 100%;
   box-sizing: border-box;
-}
-
-.minimal-pwd-label {
-  font-size: 11.5px;
-  color: #6b7280;
-  margin-inline-end: 1px;
-}
-
-.minimal-pwd-value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 12px;
-  color: #374151;
-  max-width: 130px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.minimal-pwd-value.is-revealed {
-  color: #111827;
-  font-weight: 600;
-  user-select: all;
-  white-space: normal;
-  word-break: break-all;
-}
-
-.minimal-pwd-action.ant-btn {
-  padding-inline: 4px;
-  height: 22px;
-  font-size: 11.5px;
-  color: #4b5563;
-}
-
-.minimal-pwd-action.ant-btn:hover {
-  color: #111827;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .minimal-account-card:hover {
-  border-color: #bfdbfe;
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.25);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
 }
 
 .minimal-account-card.is-active {
-  border-color: #1677ff;
-  background: #f0f7ff;
-  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1);
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.45);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.10);
+}
+
+.minimal-account-card.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: #2563eb;
 }
 
 .minimal-account-card.is-error:not(.is-active) {
@@ -365,11 +259,19 @@
   border-color: #f87171;
 }
 
+.minimal-account-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .minimal-account-select {
   appearance: none;
   border: none;
   background: transparent;
-  padding: 2px 0;
+  padding: 1px 0;
   margin: 0;
   flex: 1;
   min-width: 0;
@@ -381,10 +283,10 @@
 
 .minimal-account-email {
   font-size: 13.5px;
-  font-weight: 650;
-  color: #111827;
+  font-weight: 700;
+  color: #0f172a;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  line-height: 1.3;
+  line-height: 1.35;
   word-break: break-all;
 }
 
@@ -393,9 +295,9 @@
 }
 
 .minimal-account-meta {
-  margin-top: 3px;
+  margin-top: 5px;
   font-size: 12px;
-  color: #6b7280;
+  color: #64748b;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -403,37 +305,67 @@
 }
 
 .minimal-account-name {
-  color: #4b5563;
+  color: #475569;
+  font-weight: 500;
 }
 
 .minimal-account-region {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
-  color: #374151;
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.3;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
   white-space: nowrap;
 }
 
 .minimal-account-desc {
-  font-size: 12px;
-  line-height: 1.35;
-  color: #6b7280;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
   cursor: pointer;
-  margin-top: -1px;
+  margin-top: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.minimal-account-desc:hover {
+  background: #fef3c7;
+  border-color: #fcd34d;
+}
+
+.minimal-account-desc-icon {
+  flex: none;
+  margin-top: 3px;
+  font-size: 12px;
+  color: #d97706;
+}
+
+.minimal-account-desc-text {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
 }
 
 .minimal-account-card.is-active .minimal-account-desc {
-  color: #4b5563;
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #78350f;
 }
 
 .minimal-account-unread {
@@ -443,8 +375,12 @@
 }
 
 .minimal-account-unread.has-unread {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
   color: #1d4ed8;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .minimal-account-error-tag {
@@ -466,13 +402,13 @@
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid #fecaca;
   background: #fef2f2;
 }
 
 .minimal-account-error-text {
-  font-size: 12.5px;
+  font-size: 12px;
   color: #b91c1c;
   line-height: 1.4;
   flex: 1;
@@ -501,52 +437,218 @@
   font-size: 11px;
   font-weight: 600;
   color: #1d4ed8;
-  background: rgba(22, 119, 255, 0.12);
+  background: rgba(37, 99, 235, 0.1);
   padding: 1px 7px;
   border-radius: 999px;
 }
 
 .minimal-account-copy.ant-btn {
   flex: none;
-  border-radius: 7px;
+  border-radius: 8px;
   font-weight: 500;
-  padding-inline: 10px;
-  height: 30px;
-  font-size: 12.5px;
+  padding-inline: 9px;
+  height: 28px;
+  font-size: 12px;
 }
 
+.minimal-account-copy.ant-btn-default {
+  color: #475569;
+  border-color: #e2e8f0;
+  background: #f8fafc;
+}
+
+.minimal-account-copy.ant-btn-default:hover {
+  color: #0f172a;
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+/* 账号辅助工具行（TOTP + 密码去框化） */
+.minimal-account-extras {
+  margin-top: 2px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.minimal-totp-btn {
+  position: relative;
+  overflow: hidden;
+  appearance: none;
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  background: #eff6ff;
+  color: #0f172a;
+  border-radius: 8px;
+  padding: 4px 7px 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  flex: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.minimal-totp-btn:hover {
+  border-color: rgba(37, 99, 235, 0.35);
+  background: #dbeafe;
+}
+
+.minimal-totp-icon {
+  color: #2563eb;
+  font-size: 13px;
+}
+
+.minimal-totp-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+}
+
+.minimal-totp-timer {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #2563eb;
+  min-width: 20px;
+  text-align: right;
+}
+
+.minimal-totp-copy-icon {
+  color: #64748b;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.minimal-totp-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: #2563eb;
+}
+
+.minimal-totp-btn.is-expiring {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.minimal-totp-btn.is-expiring .minimal-totp-icon,
+.minimal-totp-btn.is-expiring .minimal-totp-timer {
+  color: #d97706;
+}
+
+.minimal-totp-btn.is-expiring .minimal-totp-bar {
+  background: #d97706;
+}
+
+.minimal-pwd-box {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px;
+  padding: 2px 4px 2px 7px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: #f8fafc;
+  max-width: 100%;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.minimal-pwd-box:hover {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+.minimal-pwd-label {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-inline-end: 2px;
+}
+
+.minimal-pwd-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 11.5px;
+  color: #475569;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-pwd-value.is-revealed {
+  color: #0f172a;
+  font-weight: 600;
+  user-select: all;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.minimal-pwd-action.ant-btn {
+  padding-inline: 3px;
+  height: 22px;
+  font-size: 11.5px;
+  color: #475569;
+}
+
+.minimal-pwd-action.ant-btn:hover {
+  color: #0f172a;
+}
+
+/* 右侧收件箱：主视觉舞台 */
 .minimal-inbox-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  min-height: 36px;
+  margin-bottom: 14px;
   flex-wrap: wrap;
 }
 
 .minimal-inbox-title-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   flex-wrap: wrap;
 }
 
 .minimal-inbox-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 700;
-  color: #111827;
+  color: #0f172a;
+  letter-spacing: -0.02em;
   word-break: break-all;
 }
 
 .minimal-toolbar {
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
 .minimal-search {
   width: 100%;
-  max-width: 420px;
+  max-width: none;
+}
+
+.minimal-search.ant-input-affix-wrapper {
+  height: 42px;
+  border-radius: 12px;
+  padding-inline: 14px;
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .minimal-toolbar-right {
@@ -558,8 +660,11 @@
 }
 
 .minimal-refresh-hint {
-  font-size: 13px;
-  color: #6b7280;
+  font-size: 12px;
+  color: #64748b;
+  background: rgba(15, 23, 42, 0.045);
+  padding: 4px 10px;
+  border-radius: 999px;
   white-space: nowrap;
 }
 
@@ -570,52 +675,94 @@
   flex-wrap: wrap;
 }
 
-.minimal-list-card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  overflow: hidden;
+/* 独立留白邮件卡片列表：三层信息层级 */
+.minimal-mail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .minimal-mail-row {
+  position: relative;
   appearance: none;
   width: 100%;
   box-sizing: border-box;
-  border: none;
-  border-bottom: 1px solid #f1f5f9;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
   background: #ffffff;
   text-align: left;
-  padding: 13px 18px;
+  padding: 16px 20px;
   cursor: pointer;
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
   color: inherit;
   font-family: inherit;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .minimal-mail-row:focus-visible {
-  outline: 2px solid #1677ff;
+  outline: 2px solid #2563eb;
   outline-offset: -2px;
 }
 
-.minimal-mail-row:last-child {
-  border-bottom: none;
-}
-
 .minimal-mail-row:hover {
-  background: #f9fafb;
+  border-color: rgba(37, 99, 235, 0.25);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+  background: #ffffff;
 }
 
 .minimal-mail-row.is-unread {
-  background: #fbfdff;
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.2);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.06);
 }
 
+.minimal-mail-row.is-unread::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: #2563eb;
+}
+
+.minimal-mail-row.is-unread:hover {
+  border-color: rgba(37, 99, 235, 0.34);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.10);
+}
+
+.minimal-mail-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.minimal-mail-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* 第 1 行（次级信息）：发件人、收件账号徽标、时间 */
 .minimal-mail-row-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -631,14 +778,14 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #1677ff;
+  background: #2563eb;
   flex: none;
 }
 
 .minimal-mail-sender {
-  font-size: 15px;
-  font-weight: 500;
-  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -646,16 +793,18 @@
 
 .minimal-mail-row.is-unread .minimal-mail-sender {
   font-weight: 700;
-  color: #111827;
+  color: #0f172a;
 }
 
 .minimal-mail-account-badge {
-  font-size: 12px;
-  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  color: #1e40af;
   background: #eff6ff;
-  border: 1px solid #dbeafe;
-  padding: 1px 8px;
-  border-radius: 999px;
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  padding: 2px 8px;
+  border-radius: 6px;
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -664,29 +813,48 @@
 }
 
 .minimal-mail-time {
-  font-size: 13px;
-  color: #6b7280;
+  font-size: 12px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex: none;
 }
 
-.minimal-mail-row-body {
+/* 第 2 行（主视觉核心）：邮件主题 + 验证码快捷复制 */
+.minimal-mail-subject-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
+  margin-top: 1px;
 }
 
-.minimal-mail-line {
+.minimal-mail-subject {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 600;
   line-height: 1.45;
+  color: #1e293b;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #111827;
+}
+
+.minimal-mail-row.is-unread .minimal-mail-subject {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+/* 第 3 行（三级预览）：正文摘要 */
+.minimal-mail-snippet-line {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .minimal-mail-code-btn {
@@ -736,31 +904,19 @@
   font-size: 12px;
 }
 
-.minimal-mail-row.is-unread .minimal-mail-subject {
-  font-weight: 600;
-}
-
-.minimal-mail-subject {
-  color: #111827;
-}
-
-.minimal-mail-snippet {
-  color: #6b7280;
-  font-weight: 400;
-}
-
 .minimal-list-footer {
-  padding: 14px;
+  padding: 12px 0 4px;
   text-align: center;
-  border-top: 1px solid #f1f5f9;
-  background: #ffffff;
+  border-top: none;
+  background: transparent;
 }
 
 .minimal-empty {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 48px 20px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  padding: 56px 20px;
   text-align: center;
 }
 
@@ -775,13 +931,14 @@
 
 .minimal-detail-card {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   overflow: hidden;
 }
 
 .minimal-detail-head {
-  padding: 20px 24px 16px;
+  padding: 24px 28px 20px;
   border-bottom: 1px solid #f1f5f9;
 }
 
@@ -790,7 +947,7 @@
   font-size: clamp(19px, 2.6vw, 23px);
   font-weight: 700;
   line-height: 1.35;
-  color: #111827;
+  color: #0f172a;
   word-break: break-word;
 }
 
@@ -799,11 +956,11 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 6px 12px;
   font-size: 14px;
-  color: #374151;
+  color: #334155;
 }
 
 .minimal-detail-meta-label {
-  color: #6b7280;
+  color: #64748b;
   white-space: nowrap;
 }
 
@@ -812,9 +969,9 @@
 }
 
 .minimal-detail-code-bar {
-  margin-top: 12px;
+  margin-top: 14px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid #a7f3d0;
   background: #ecfdf5;
   display: inline-flex;
@@ -839,30 +996,31 @@
 }
 
 .minimal-detail-attachments {
-  padding: 12px 24px;
+  padding: 14px 28px;
   border-bottom: 1px solid #f1f5f9;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  background: #f9fafb;
+  background: #f8fafc;
 }
 
 .minimal-detail-body {
-  padding: 8px 8px 16px;
+  padding: 12px 16px 24px;
   background: #ffffff;
 }
 
 .minimal-settings-card {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   overflow: hidden;
 }
 
 .minimal-header-inner.is-wide,
 .minimal-main.is-wide {
-  max-width: 1380px;
+  max-width: 1440px;
 }
 
 .minimal-settings-card .page-pad {
@@ -873,17 +1031,17 @@
   height: auto;
 }
 
-@media (max-width: 1220px) and (min-width: 1024px) {
+@media (max-width: 1260px) and (min-width: 1024px) {
   .minimal-workspace {
-    grid-template-columns: 368px minmax(0, 1fr);
-    gap: 16px;
+    grid-template-columns: 388px minmax(0, 1fr);
+    gap: 20px;
   }
 }
 
 @media (max-width: 1023px) {
   .minimal-workspace {
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 16px;
   }
 
   .minimal-workspace.is-detail-open .minimal-accounts-section {
@@ -902,6 +1060,7 @@
 
   .minimal-account-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
     overflow-y: visible;
     padding: 0;
   }
@@ -918,7 +1077,7 @@
 @media (max-width: 700px) {
   .minimal-account-grid {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: 10px;
   }
 }
 
@@ -934,6 +1093,10 @@
 
   .minimal-main {
     padding: 14px 12px 36px;
+  }
+
+  .minimal-inbox-title {
+    font-size: 18px;
   }
 
   .minimal-account-card {
@@ -964,18 +1127,31 @@
     justify-content: space-between;
   }
 
-  .minimal-mail-row {
-    padding: 13px 14px;
+  .minimal-mail-list {
+    gap: 10px;
   }
 
-  .minimal-mail-row-body {
+  .minimal-mail-row {
+    padding: 14px 14px;
+    gap: 11px;
+    border-radius: 12px;
+  }
+
+  .minimal-mail-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+  }
+
+  .minimal-mail-subject-row {
     flex-direction: column;
     align-items: flex-start;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .minimal-mail-line {
+  .minimal-mail-subject {
     width: 100%;
+    font-size: 15px;
   }
 
   .minimal-mail-account-badge {
