@@ -1,12 +1,14 @@
-import { ApiOutlined, CheckCircleFilled, DeleteOutlined, InfoCircleOutlined, KeyOutlined, LinkOutlined, MailOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
+import { ApiOutlined, CheckCircleFilled, DeleteOutlined, InfoCircleOutlined, KeyOutlined, LinkOutlined, MailOutlined, PlusOutlined, QrcodeOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Flex, Form, Input, InputNumber, Modal, Select, Space, Switch, Typography } from 'antd';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, App, Button, Checkbox, Flex, Form, Input, InputNumber, Modal, Select, Space, Switch, Tag, Typography } from 'antd';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { ProxyField } from '../../components/ProxyField';
 import { SenderAvatar } from '../../components/SenderAvatar';
 import { providerIconDomain } from '../../lib/format';
 import { tip } from '../../lib/form';
+import { decodeQrFromImage } from '../../lib/qrDecode';
+import { computePreviewTotp, parseQrTotpUri, type ParsedQrAccount } from '../../lib/totpMigration';
 import { api, type Account, type OAuthProvider, type Provider, type SendAlias } from '../../api';
 import { OAUTH_META, OAUTH_PROVIDERS, oauthProviderOf, startOAuth, useOAuthConfig } from './OAuth';
 import { useIsMobile } from '../../hooks/viewport';
@@ -30,6 +32,10 @@ type Values = {
   // 0 表示用默认间隔，保存时转成 null
   pollIntervalSec: number;
   proxyId: number | null;
+  accountPassword?: string;
+  clearAccountPassword?: boolean;
+  totpSecret?: string;
+  clearTotpSecret?: boolean;
 };
 
 // 同步间隔可选值（秒）；最小 5 秒
@@ -194,10 +200,15 @@ export function AccountForm({
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
+  const [qrScanning, setQrScanning] = useState(false);
+  const [qrCandidates, setQrCandidates] = useState<ParsedQrAccount[]>([]);
+  const qrInputRef = useRef<HTMLInputElement>(null);
   const providers = useQuery({ queryKey: ['providers'], queryFn: () => api<Provider[]>('/api/admin/providers') });
   const defaultPoll = useSyncDefaults().data?.pollIntervalSec;
   const providerId = Form.useWatch('provider', form);
   const email = Form.useWatch('email', form) ?? '';
+  const clearAccountPassword = Form.useWatch('clearAccountPassword', form);
+  const clearTotpSecret = Form.useWatch('clearTotpSecret', form);
   const provider = providers.data?.find((p) => p.id === providerId);
   // 直连能用的服务商；只能 OAuth 的（Outlook）放在 OAuth2 里
   const directProviders = providers.data?.filter((p) => !p.requiresOAuth) ?? [];
@@ -209,8 +220,14 @@ export function AccountForm({
   const autoFilled = useRef('');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQrCandidates([]);
+      setQrScanning(false);
+      return;
+    }
     setResult(null);
+    setQrCandidates([]);
+    setQrScanning(false);
     setMode('direct');
     setAdvanced(showHistory);
     autoFilled.current = '';
@@ -224,6 +241,10 @@ export function AccountForm({
         smtpPort: account.smtpPort ?? undefined,
         smtpSecure: account.smtpSecure ?? undefined,
         pollIntervalSec: account.pollIntervalSec ?? 0,
+        accountPassword: '',
+        clearAccountPassword: false,
+        totpSecret: '',
+        clearTotpSecret: false,
       });
   }, [open, account, showHistory, form]);
 
@@ -293,18 +314,65 @@ export function AccountForm({
       const aliases = (values.aliases ?? [])
         .filter((a) => a?.email?.trim())
         .map((a) => ({ email: a.email.trim(), ...(a.name?.trim() ? { name: a.name.trim() } : {}) }));
-      const body = { ...values, aliases, secret: values.secret || undefined, pollIntervalSec: values.pollIntervalSec || null };
+      const body = {
+        ...values,
+        aliases,
+        secret: values.secret || undefined,
+        pollIntervalSec: values.pollIntervalSec || null,
+        accountPassword: values.clearAccountPassword ? undefined : values.accountPassword || undefined,
+        clearAccountPassword: values.clearAccountPassword || undefined,
+        totpSecret: values.clearTotpSecret ? undefined : values.totpSecret?.trim() || undefined,
+        clearTotpSecret: values.clearTotpSecret || undefined,
+      };
       if (account) await api(`/api/admin/accounts/${account.id}`, { method: 'PATCH', body });
       else await api('/api/admin/accounts', { method: 'POST', body });
       message.success(account ? t.accountForm.savedReconnecting : t.accountForm.addedSyncing);
       await qc.invalidateQueries({ queryKey: ['accounts'] });
       await qc.invalidateQueries({ queryKey: ['admin-accounts'] });
+      await qc.invalidateQueries({ queryKey: ['account-vault'] });
       onClose();
     } catch (e) {
       message.error((e as Error).message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const onQrFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setQrScanning(true);
+    setQrCandidates([]);
+    try {
+      const text = await decodeQrFromImage(file);
+      const parsed = parseQrTotpUri(text);
+      const usable = parsed.accounts.filter((a) => !a.unsupportedReason && a.otpauthUri);
+      if (usable.length === 0) {
+        message.error(t.accountForm.qrNoSupportedTotp);
+        return;
+      }
+      if (usable.length === 1) {
+        form.setFieldValue('totpSecret', usable[0]!.otpauthUri);
+        form.setFieldValue('clearTotpSecret', false);
+        message.success(t.accountForm.qrLoaded);
+        return;
+      }
+      setQrCandidates(usable);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      message.error(msg === 'QR_NOT_FOUND' ? t.accountForm.qrNotFound : t.accountForm.qrInvalid(msg));
+    } finally {
+      setQrScanning(false);
+    }
+  };
+
+  const pickQrCandidate = (entry: ParsedQrAccount) => {
+    if (!entry.otpauthUri) return;
+    form.setFieldValue('totpSecret', entry.otpauthUri);
+    form.setFieldValue('clearTotpSecret', false);
+    setQrCandidates([]);
+    message.success(t.accountForm.qrLoaded);
   };
 
   const direct = account ? !isOAuth : mode === 'direct';
@@ -535,6 +603,127 @@ export function AccountForm({
               ]}
             />
           </Form.Item>
+
+          <SectionTitle>{t.accountForm.vaultSection}</SectionTitle>
+          <div className="form-row">
+            <div>
+              <Form.Item name="accountPassword" label={t.accountForm.accountPassword} tooltip={tip(t.accountForm.accountPasswordTip)}>
+                <Input.Password
+                  autoComplete="new-password"
+                  disabled={Boolean(clearAccountPassword)}
+                  placeholder={account?.hasAccountPassword ? t.accountForm.keepSaved : t.accountForm.accountPasswordPlaceholder}
+                />
+              </Form.Item>
+              {account?.hasAccountPassword && (
+                <Form.Item name="clearAccountPassword" valuePropName="checked" style={{ marginTop: -12, marginBottom: 12 }}>
+                  <Checkbox>{t.accountForm.clearAccountPassword}</Checkbox>
+                </Form.Item>
+              )}
+            </div>
+            <div>
+              <Form.Item
+                name="totpSecret"
+                label={
+                  <Flex align="center" gap={6} wrap>
+                    <span>{t.accountForm.totpSecret}</span>
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<QrcodeOutlined />}
+                      loading={qrScanning}
+                      disabled={Boolean(clearTotpSecret)}
+                      style={{ paddingInline: 0, height: 'auto', fontSize: 12 }}
+                      onClick={() => qrInputRef.current?.click()}
+                    >
+                      {t.accountForm.scanTotpQr}
+                    </Button>
+                  </Flex>
+                }
+                tooltip={tip(t.accountForm.totpSecretTip)}
+              >
+                <Input.Password
+                  autoComplete="off"
+                  disabled={Boolean(clearTotpSecret)}
+                  placeholder={account?.hasTotp ? t.accountForm.keepSaved : t.accountForm.totpSecretPlaceholder}
+                />
+              </Form.Item>
+              <input ref={qrInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => void onQrFileChange(e)} />
+              {qrCandidates.length > 1 && (
+                <div
+                  style={{
+                    marginTop: -10,
+                    marginBottom: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid #dbeafe',
+                    background: '#f8fafc',
+                  }}
+                >
+                  <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>
+                    {t.accountForm.pickQrAccountHint}
+                  </Typography.Text>
+                  <Flex vertical gap={6}>
+                    {qrCandidates.map((cand) => {
+                      const preview = computePreviewTotp({
+                        secret: cand.secret,
+                        digits: cand.digits,
+                        period: cand.period,
+                        algorithm: cand.algorithm,
+                      });
+                      return (
+                        <button
+                          key={cand.key}
+                          type="button"
+                          onClick={() => pickQrCandidate(cand)}
+                          style={{
+                            appearance: 'none',
+                            border: '1px solid #e5e7eb',
+                            borderRadius: 6,
+                            background: '#ffffff',
+                            padding: '6px 10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {cand.issuer && (
+                              <Tag color="blue" style={{ marginInlineEnd: 6, fontSize: 11 }}>
+                                {cand.issuer}
+                              </Tag>
+                            )}
+                            <span style={{ fontSize: 13, color: '#111827' }}>{cand.displayName || cand.name}</span>
+                          </span>
+                          {preview && (
+                            <span
+                              style={{
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                                fontSize: 13,
+                                fontWeight: 700,
+                                color: '#2563eb',
+                                flex: 'none',
+                              }}
+                            >
+                              {preview.code}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </Flex>
+                </div>
+              )}
+              {account?.hasTotp && (
+                <Form.Item name="clearTotpSecret" valuePropName="checked" style={{ marginTop: -12, marginBottom: 12 }}>
+                  <Checkbox>{t.accountForm.clearTotpSecret}</Checkbox>
+                </Form.Item>
+              )}
+            </div>
+          </div>
 
           <button type="button" className="form-advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
             <RightOutlined className="form-advanced-caret" />

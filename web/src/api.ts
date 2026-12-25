@@ -82,6 +82,27 @@ export type Account = {
   status: AccountSummary['status'];
   lastError: string | null;
   lastSyncAt: string | null;
+  hasAccountPassword?: boolean;
+  hasTotp?: boolean;
+};
+
+export type AccountVaultTotp = {
+  code: string;
+  digits: 6 | 8;
+  period: number;
+  remainingSec: number;
+  expiresAt: number;
+  serverTimeMs: number;
+};
+
+export type AccountVaultEntry = {
+  hasPassword: boolean;
+  totp: AccountVaultTotp | null;
+};
+
+export type AccountVaultResponse = {
+  serverTimeMs: number;
+  accounts: Record<string, AccountVaultEntry>;
 };
 
 export type Folder = {

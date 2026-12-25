@@ -1,9 +1,10 @@
-import { DeleteOutlined, EditOutlined, FolderOutlined, KeyOutlined, PlusOutlined, SignatureOutlined, SyncOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, FolderOutlined, KeyOutlined, PlusOutlined, QrcodeOutlined, SignatureOutlined, SyncOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Empty, Flex, Popconfirm, Space, Spin, Switch, Table, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { SignatureModal } from '../../components/SignatureModal';
 import { AccountOrderButton } from '../../components/AccountOrderButton';
+import { TotpQrImportModal } from '../../components/TotpQrImportModal';
 import { useSearchParams } from 'react-router';
 import { api, type Account, type AccountSummary, type Folder } from '../../api';
 import { useAccounts, useFolders } from '../../hooks/data';
@@ -194,6 +195,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
   const [showHistory, setShowHistory] = useState(false);
   const [foldersOf, setFoldersOf] = useState<Account | null>(null);
   const [signatureOf, setSignatureOf] = useState<Account | null>(null);
+  const [qrImportOpen, setQrImportOpen] = useState(false);
 
   // 授权在新标签页完成，结果页把结果传回来（详情已在结果页显示，这里只提示一下）
   useOAuthChannel({
@@ -261,6 +263,16 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                 {a.authType === 'oauth2' && (
                   <Tag color="blue" style={{ marginInlineStart: 6, fontSize: 11 }}>
                     OAuth
+                  </Tag>
+                )}
+                {a.hasAccountPassword && (
+                  <Tag color="default" style={{ marginInlineStart: 6, fontSize: 11 }}>
+                    {t.accounts.passwordTag}
+                  </Tag>
+                )}
+                {a.hasTotp && (
+                  <Tag color="green" style={{ marginInlineStart: 6, fontSize: 11 }}>
+                    2FA
                   </Tag>
                 )}
                 {a.aliases?.length > 0 && (
@@ -404,6 +416,9 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
           <Typography.Text type="secondary">{t.accounts.desc}</Typography.Text>
         </div>
         <Space wrap>
+          <Button icon={<QrcodeOutlined />} onClick={() => setQrImportOpen(true)}>
+            {t.accounts.importTotpQr}
+          </Button>
           <AccountOrderButton accounts={accounts.data ?? []} />
           <Button
             type="primary"
@@ -442,6 +457,16 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                         {a.authType === 'oauth2' && (
                           <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>
                             OAuth
+                          </Tag>
+                        )}
+                        {a.hasAccountPassword && (
+                          <Tag color="default" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                            {t.accounts.passwordTag}
+                          </Tag>
+                        )}
+                        {a.hasTotp && (
+                          <Tag color="green" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                            2FA
                           </Tag>
                         )}
                         {a.aliases?.length > 0 && (
@@ -555,6 +580,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
       {/* 开关改了以后用最新的邮箱数据 */}
       <FoldersDrawer account={foldersOf && (accounts.data?.find((a) => a.id === foldersOf.id) ?? foldersOf)} onClose={() => setFoldersOf(null)} />
       <SignatureModal account={signatureOf} open={!!signatureOf} onClose={() => setSignatureOf(null)} />
+      <TotpQrImportModal open={qrImportOpen} accounts={accounts.data ?? []} onClose={() => setQrImportOpen(false)} />
     </div>
   );
 }

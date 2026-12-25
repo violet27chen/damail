@@ -20,6 +20,15 @@ import { iconDomain, senderIcon } from '../services/sender-icons.js';
 import { L } from '../i18n/index.js';
 import { removeAccountRaw } from '../services/raw-gc.js';
 import { accountOrder, saveAccountOrder } from '../services/account-order.js';
+import {
+  deleteAccountVault,
+  getAccountPassword,
+  getAccountVaultFlags,
+  getAllAccountVaultStatus,
+  saveAccountVault,
+  type AccountVaultFlags,
+} from '../services/account-vault.js';
+import { parseTotpInput } from '../lib/totp.js';
 
 const sendAliasInput = z.object({
   email: z
@@ -61,6 +70,9 @@ const accountInput = z.object({
     .nullish(),
   proxyId: z.number().int().positive().nullish(),
   enabled: z.boolean().default(true),
+  // 网页登录凭据与验证器密钥（单独加密保存在 settings 表，不影响 IMAP secretEnc）
+  accountPassword: z.string().max(500).optional(),
+  totpSecret: z.string().max(1000).optional(),
 });
 
 // 汇总文件夹里的邮件都是其他文件夹里的副本，批量开启时跳过。
@@ -96,6 +108,8 @@ const accountUpdate = accountInput.partial().extend({
   syncSinceDays: accountInput.shape.syncSinceDays.unwrap().optional(),
   enabled: accountInput.shape.enabled.unwrap().optional(),
   secret: z.string().optional(),
+  clearAccountPassword: z.boolean().optional(),
+  clearTotpSecret: z.boolean().optional(),
 });
 
 function normalizeAliases(
@@ -120,9 +134,13 @@ function normalizeAliases(
   return { ok: true, aliases: out };
 }
 
-function publicAccount(a: typeof accounts.$inferSelect) {
+function publicAccount(a: typeof accounts.$inferSelect, flags?: AccountVaultFlags) {
   const { secretEnc: _secret, ...rest } = a;
-  return rest;
+  return {
+    ...rest,
+    hasAccountPassword: flags?.hasAccountPassword ?? false,
+    hasTotp: flags?.hasTotp ?? false,
+  };
 }
 
 function badRequest(err: z.ZodError) {
@@ -151,7 +169,23 @@ export const adminRoutes = new Hono<AppEnv>()
 
   .get('/accounts', async (c) => {
     const rows = await db.select().from(accounts).orderBy(...accountOrder(c.var.auth.userId));
-    return c.json(rows.map(publicAccount));
+    const flags = await getAccountVaultFlags(rows.map((r) => r.id));
+    return c.json(rows.map((r) => publicAccount(r, flags.get(r.id))));
+  })
+  // 批量获取账号保险箱状态与实时 TOTP 验证码（仅限网页会话，禁止缓存）
+  .get('/accounts/vault', async (c) => {
+    const rows = await db.select({ id: accounts.id }).from(accounts).orderBy(...accountOrder(c.var.auth.userId));
+    c.header('Cache-Control', 'no-store');
+    return c.json(await getAllAccountVaultStatus(rows.map((r) => r.id)));
+  })
+  // 按需解密单个账号的网页登录密码（仅限网页会话，禁止缓存）
+  .get('/accounts/:id/password', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true } });
+    if (!existing) return c.json({ error: 'not found' }, 404);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ password: await getAccountPassword(id) });
   })
   .put('/accounts/order', async (c) => {
     const parsed = z.object({ ids: z.array(z.number().int().positive()) }).safeParse(await c.req.json().catch(() => ({})));
@@ -214,16 +248,27 @@ export const adminRoutes = new Hono<AppEnv>()
   .post('/accounts', async (c) => {
     const parsed = accountInput.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
-    const { secret, aliases, ...data } = parsed.data;
+    const { secret, aliases, accountPassword, totpSecret, ...data } = parsed.data;
     const primaryEmail = data.email.toLowerCase();
     const normalized = normalizeAliases(aliases, primaryEmail);
     if (!normalized.ok) return c.json({ error: normalized.error }, 400);
+    if (totpSecret?.trim()) {
+      try {
+        parseTotpInput(totpSecret);
+      } catch (err) {
+        return c.json({ error: errorMessage(err) }, 400);
+      }
+    }
     const [row] = await db
       .insert(accounts)
       .values({ ...data, email: primaryEmail, aliases: normalized.aliases, secretEnc: encryptSecret(secret) })
       .returning();
+    let flags: AccountVaultFlags = { hasAccountPassword: false, hasTotp: false };
+    if (accountPassword || totpSecret?.trim()) {
+      flags = await saveAccountVault(row!.id, { accountPassword, totpSecret });
+    }
     if (row!.enabled) syncEngine.startAccount(row!.id);
-    return c.json(publicAccount(row!), 201);
+    return c.json(publicAccount(row!, flags), 201);
   })
   .patch('/accounts/:id', async (c) => {
     const id = Number(c.req.param('id'));
@@ -231,7 +276,14 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
     const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id) });
     if (!existing) return c.json({ error: 'not found' }, 404);
-    const { secret, aliases, ...data } = parsed.data;
+    const { secret, aliases, accountPassword, clearAccountPassword, totpSecret, clearTotpSecret, ...data } = parsed.data;
+    if (!clearTotpSecret && totpSecret?.trim()) {
+      try {
+        parseTotpInput(totpSecret);
+      } catch (err) {
+        return c.json({ error: errorMessage(err) }, 400);
+      }
+    }
     const patch: Partial<typeof accounts.$inferInsert> = { ...data };
     const effectiveEmail = (data.email ?? existing.email).toLowerCase();
     if (data.email) patch.email = effectiveEmail;
@@ -244,26 +296,36 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     // 填了新密码就改回密码认证和 IMAP 收信（OAuth 账户重新授权走 /api/oauth）
     if (secret) Object.assign(patch, { secretEnc: encryptSecret(secret), authType: 'password', protocol: 'imap' });
-    const backfill =
-      data.syncSinceDays !== undefined && existing.syncSinceDays !== 0 &&
-      (data.syncSinceDays === 0 || data.syncSinceDays > existing.syncSinceDays);
-    // 等正在运行的同步退出，避免它覆盖重置后的进度。
-    if (backfill) await syncEngine.stopAccount(id);
-    const row = await db.transaction(async (tx) => {
-      const [updated] = await tx.update(accounts).set(patch).where(eq(accounts.id, id)).returning();
-      // Graph 的 lastUid 是本地 UID 分配计数器（nextUid），归零会让新导入的历史邮件撞上已有 UID，只能清 delta 游标。
-      if (backfill) {
-        const reset = updated!.protocol === 'graph' ? { deltaLink: null } : { lastUid: 0, highestModseq: null, deltaLink: null };
-        await tx.update(folders).set(reset).where(eq(folders.accountId, id));
-      }
-      return updated!;
-    }).catch((err) => {
-      if (backfill && existing.enabled) syncEngine.startAccount(id);
-      throw err;
-    });
-    if (row.enabled) await syncEngine.restartAccount(id);
-    else await syncEngine.stopAccount(id);
-    return c.json(publicAccount(row));
+
+    const hasAccountChanges = Object.keys(patch).length > 0;
+    let row = existing;
+    if (hasAccountChanges) {
+      const backfill =
+        data.syncSinceDays !== undefined && existing.syncSinceDays !== 0 &&
+        (data.syncSinceDays === 0 || data.syncSinceDays > existing.syncSinceDays);
+      // 等正在运行的同步退出，避免它覆盖重置后的进度。
+      if (backfill) await syncEngine.stopAccount(id);
+      row = await db.transaction(async (tx) => {
+        const [updated] = await tx.update(accounts).set(patch).where(eq(accounts.id, id)).returning();
+        // Graph 的 lastUid 是本地 UID 分配计数器（nextUid），归零会让新导入的历史邮件撞上已有 UID，只能清 delta 游标。
+        if (backfill) {
+          const reset = updated!.protocol === 'graph' ? { deltaLink: null } : { lastUid: 0, highestModseq: null, deltaLink: null };
+          await tx.update(folders).set(reset).where(eq(folders.accountId, id));
+        }
+        return updated!;
+      }).catch((err) => {
+        if (backfill && existing.enabled) syncEngine.startAccount(id);
+        throw err;
+      });
+      if (row.enabled) await syncEngine.restartAccount(id);
+      else await syncEngine.stopAccount(id);
+    }
+
+    const hasVaultChanges = Boolean(accountPassword || clearAccountPassword || totpSecret?.trim() || clearTotpSecret);
+    const flags = hasVaultChanges
+      ? await saveAccountVault(id, { accountPassword, clearAccountPassword, totpSecret, clearTotpSecret })
+      : (await getAccountVaultFlags([id])).get(id);
+    return c.json(publicAccount(row, flags));
   })
   // 签名单独保存：不需要重启同步
   .put('/accounts/:id/signature', async (c) => {
@@ -273,12 +335,14 @@ export const adminRoutes = new Hono<AppEnv>()
     const html = parsed.data.signatureHtml?.trim() || null;
     const [row] = await db.update(accounts).set({ signatureHtml: html }).where(eq(accounts.id, id)).returning();
     if (!row) return c.json({ error: 'not found' }, 404);
-    return c.json(publicAccount(row));
+    const flags = (await getAccountVaultFlags([id])).get(id);
+    return c.json(publicAccount(row, flags));
   })
   .delete('/accounts/:id', async (c) => {
     const id = Number(c.req.param('id'));
     await syncEngine.stopAccount(id);
     await db.delete(accounts).where(eq(accounts.id, id));
+    await deleteAccountVault(id);
     // 邮件记录随邮箱级联删除，原始邮件文件也一起删掉
     await removeAccountRaw(id).catch((err) => console.warn(`[raw] 删除邮箱 ${id} 的原始邮件失败`, err));
     return c.json({ ok: true });

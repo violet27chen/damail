@@ -1,9 +1,29 @@
-import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, DownloadOutlined, PaperClipOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined,
+  CheckOutlined,
+  CopyOutlined,
+  DownloadOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
+  PaperClipOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Flex, Input, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { api, ApiError, attachmentUrl, batchAction, type MessageDetail, type MinimalMessageItem } from '../api';
+import {
+  api,
+  ApiError,
+  attachmentUrl,
+  batchAction,
+  type AccountSummary,
+  type AccountVaultResponse,
+  type MessageDetail,
+  type MinimalMessageItem,
+} from '../api';
 import { EmailBody } from '../components/EmailBody';
 import { useAccounts } from '../hooks/data';
 import { useLocale } from '../i18n';
@@ -13,6 +33,12 @@ import { formatIntervalLabel, resolveRefreshIntervalMs } from '../lib/minimalRef
 import { useSyncDefaults } from './settings/AccountForm';
 
 type MessagePage = { items: MinimalMessageItem[]; nextCursor: string | null };
+
+function formatTotpDisplay(code: string) {
+  if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
+  if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
+  return code;
+}
 
 export function MinimalInboxPage() {
   const { message } = App.useApp();
@@ -49,11 +75,18 @@ export function MinimalInboxPage() {
     setSearchInput(qParam);
   }, [qParam]);
 
-  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+  // 区分不同复制按钮的临时对勾反馈：email:<addr> | totp:<id> | pwd:<id>
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
 
+  // 按需解密显示的账号密码仅保存在组件内存里，隐藏时删除，绝不写入 localStorage
+  const [revealedPasswords, setRevealedPasswords] = useState<Record<number, string>>({});
+  const [loadingPasswordId, setLoadingPasswordId] = useState<number | null>(null);
+  const [copyingPasswordId, setCopyingPasswordId] = useState<number | null>(null);
+
   const [refreshing, setRefreshing] = useState(false);
+  const [markingRead, setMarkingRead] = useState(false);
   const markedReadRef = useRef(new Set<number>());
 
   const refreshMs = resolveRefreshIntervalMs(accountList, activeAccount ? activeAccount.id : null, defaultPollSec);
@@ -61,6 +94,50 @@ export function MinimalInboxPage() {
   const totalUnread = accountList.reduce((sum, a) => sum + (a.inboxUnread || 0), 0);
 
   const listEnabled = accounts.isSuccess && accountList.length > 0;
+
+  const vaultQuery = useQuery({
+    queryKey: ['account-vault'],
+    enabled: listEnabled && parsedMessageId === null,
+    queryFn: () => api<AccountVaultResponse>('/api/admin/accounts/vault'),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  // 与服务端时钟对齐，确保浏览器本地时钟偏差时倒计时和自动换码依然准确
+  const clockOffsetRef = useRef(0);
+  const rolledExpiryRef = useRef<string>('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!vaultQuery.data) return;
+    clockOffsetRef.current = vaultQuery.data.serverTimeMs - Date.now();
+    setNowMs(Date.now());
+  }, [vaultQuery.data]);
+
+  const hasAnyTotp = Boolean(
+    vaultQuery.data && Object.values(vaultQuery.data.accounts).some((entry) => entry.totp !== null),
+  );
+
+  useEffect(() => {
+    if (!hasAnyTotp || parsedMessageId !== null) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasAnyTotp, parsedMessageId]);
+
+  // 任意 TOTP 窗口到期后自动拉取新一轮动态验证码
+  useEffect(() => {
+    const data = vaultQuery.data;
+    if (!data || parsedMessageId !== null || vaultQuery.isFetching) return;
+    const serverNow = nowMs + clockOffsetRef.current;
+    const expired = Object.entries(data.accounts)
+      .filter(([, entry]) => entry.totp && serverNow >= entry.totp.expiresAt + 250)
+      .map(([id, entry]) => `${id}:${entry.totp!.expiresAt}`);
+    if (!expired.length) return;
+    const key = expired.join(',');
+    if (rolledExpiryRef.current === key) return;
+    rolledExpiryRef.current = key;
+    void vaultQuery.refetch();
+  }, [nowMs, vaultQuery, parsedMessageId]);
 
   const messagesQuery = useInfiniteQuery({
     queryKey: ['minimal-messages', { account: activeAccount ? activeAccount.id : 'all', q: trimmedQ }],
@@ -132,15 +209,82 @@ export function MinimalInboxPage() {
     setParams(sp);
   };
 
-  const onCopy = async (email: string) => {
+  const markCopied = (key: string) => {
+    setCopiedKey(key);
+    window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1500);
+  };
+
+  const onCopyEmail = async (email: string) => {
     const ok = await copyText(email);
     if (ok) {
       message.success(zh ? `已复制 ${email}` : `Copied ${email}`);
-      setCopiedEmail(email);
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopiedEmail(null), 1500);
+      markCopied(`email:${email}`);
     } else {
       message.error(zh ? '复制失败，请手动选中地址复制' : 'Copy failed; please copy the address manually');
+    }
+  };
+
+  const onCopyTotp = async (accountId: number, code: string) => {
+    const ok = await copyText(code);
+    if (ok) {
+      message.success(zh ? `已复制验证码 ${code}` : `Copied code ${code}`);
+      markCopied(`totp:${accountId}`);
+    } else {
+      message.error(zh ? '复制失败，请手动复制验证码' : 'Copy failed; please copy the code manually');
+    }
+  };
+
+  const fetchPassword = async (accountId: number): Promise<string | null> => {
+    const res = await api<{ password: string | null }>(`/api/admin/accounts/${accountId}/password`);
+    return res.password;
+  };
+
+  const togglePassword = async (accountId: number) => {
+    if (accountId in revealedPasswords) {
+      setRevealedPasswords((prev) => {
+        const next = { ...prev };
+        delete next[accountId];
+        return next;
+      });
+      return;
+    }
+    if (loadingPasswordId !== null) return;
+    setLoadingPasswordId(accountId);
+    try {
+      const pwd = await fetchPassword(accountId);
+      if (!pwd) {
+        message.warning(zh ? '尚未设置该账号密码' : 'No account password saved yet');
+        return;
+      }
+      setRevealedPasswords((prev) => ({ ...prev, [accountId]: pwd }));
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setLoadingPasswordId(null);
+    }
+  };
+
+  const copyAccountPassword = async (a: AccountSummary) => {
+    if (copyingPasswordId !== null) return;
+    setCopyingPasswordId(a.id);
+    try {
+      const pwd = a.id in revealedPasswords ? revealedPasswords[a.id]! : await fetchPassword(a.id);
+      if (!pwd) {
+        message.warning(zh ? '尚未设置该账号密码' : 'No account password saved yet');
+        return;
+      }
+      const ok = await copyText(pwd);
+      if (ok) {
+        message.success(zh ? `已复制 ${a.email} 的密码` : `Copied password for ${a.email}`);
+        markCopied(`pwd:${a.id}`);
+      } else {
+        message.error(zh ? '复制失败，请点显示后手动复制' : 'Copy failed; reveal and copy manually');
+      }
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setCopyingPasswordId(null);
     }
   };
 
@@ -157,12 +301,51 @@ export function MinimalInboxPage() {
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['accounts'] }),
-        parsedMessageId !== null ? detailQuery.refetch() : messagesQuery.refetch(),
+        parsedMessageId !== null ? detailQuery.refetch() : Promise.all([messagesQuery.refetch(), vaultQuery.refetch()]),
       ]);
     } catch (err) {
       message.error((err as Error).message);
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const items = messagesQuery.data?.pages.flatMap((p) => p.items) ?? [];
+  const multipleAccounts = accountList.length > 1;
+  const canMarkRead = isAll
+    ? totalUnread > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen))
+    : (activeAccount?.inboxUnread ?? 0) > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen));
+
+  const onMarkAllRead = async () => {
+    if (markingRead) return;
+    setMarkingRead(true);
+    try {
+      const res = await api<{ updated?: number }>('/api/v1/threads/mark-read', {
+        method: 'POST',
+        body: {
+          view: trimmedQ ? 'all' : 'inbox',
+          ...(activeAccount ? { account: activeAccount.id } : {}),
+          ...(trimmedQ ? { q: trimmedQ } : {}),
+        },
+      });
+      const updated = res.updated ?? 0;
+      message.success(
+        updated > 0
+          ? zh
+            ? `已将 ${updated} 封邮件标为已读`
+            : `Marked ${updated} emails as read`
+          : zh
+            ? '当前没有未读邮件'
+            : 'No unread emails',
+      );
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['minimal-messages'] }),
+        qc.invalidateQueries({ queryKey: ['accounts'] }),
+      ]);
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setMarkingRead(false);
     }
   };
 
@@ -190,13 +373,10 @@ export function MinimalInboxPage() {
     );
   }
 
-  const items = messagesQuery.data?.pages.flatMap((p) => p.items) ?? [];
-  const multipleAccounts = accountList.length > 1;
-
   // 详情页：专注阅读正文与快速复制收件邮箱
   if (parsedMessageId !== null) {
     const detail = detailQuery.data;
-    const detailCopied = detail ? copiedEmail === detail.accountEmail : false;
+    const detailCopied = detail ? copiedKey === `email:${detail.accountEmail}` : false;
     return (
       <div>
         <div className="minimal-detail-bar">
@@ -232,7 +412,7 @@ export function MinimalInboxPage() {
                     size="small"
                     icon={detailCopied ? <CheckOutlined /> : <CopyOutlined />}
                     aria-label={zh ? `复制 ${detail.accountEmail}` : `Copy ${detail.accountEmail}`}
-                    onClick={() => void onCopy(detail.accountEmail)}
+                    onClick={() => void onCopyEmail(detail.accountEmail)}
                   >
                     {detailCopied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
                   </Button>
@@ -270,9 +450,11 @@ export function MinimalInboxPage() {
     );
   }
 
+  const serverNow = nowMs + clockOffsetRef.current;
+
   return (
     <div>
-      {/* 宽敞的邮箱卡片网格：完整显示所有邮箱地址 + 独立复制按钮，点击卡片筛选查看该邮箱 */}
+      {/* 宽敞的邮箱卡片网格：完整显示所有邮箱地址 + 独立复制按钮 + 实时 TOTP 验证码 + 可选密码显示 */}
       <section className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
@@ -304,49 +486,113 @@ export function MinimalInboxPage() {
         <div className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}`}>
           {accountList.map((a) => {
             const active = activeAccount?.id === a.id;
-            const copied = copiedEmail === a.email;
+            const copied = copiedKey === `email:${a.email}`;
             const showName = Boolean(a.name && a.name.toLowerCase() !== a.email.toLowerCase());
+            const vaultEntry = vaultQuery.data?.accounts[String(a.id)];
+            const totp = vaultEntry?.totp ?? null;
+            const remainingSec = totp ? Math.max(0, Math.ceil((totp.expiresAt - serverNow) / 1000)) : 0;
+            const totpPercent = totp ? Math.min(100, Math.max(0, (remainingSec / totp.period) * 100)) : 0;
+            const totpExpiring = totp !== null && remainingSec <= 5;
+            const totpCopied = copiedKey === `totp:${a.id}`;
+            const pwdVisible = a.id in revealedPasswords;
+            const pwdCopied = copiedKey === `pwd:${a.id}`;
+
             return (
               <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}`}>
-                <button
-                  type="button"
-                  className="minimal-account-select"
-                  aria-pressed={active}
-                  onClick={() => setAccount(a.id)}
-                >
-                  <div className="minimal-account-email" title={a.email}>
-                    {a.email}
-                  </div>
-                  <div className="minimal-account-meta">
-                    {showName && <span className="minimal-account-name">{a.name}</span>}
-                    <span className={`minimal-account-unread${a.inboxUnread > 0 ? ' has-unread' : ''}`}>
-                      {a.inboxUnread > 0 && <span className="minimal-unread-dot" aria-hidden="true" />}
-                      {a.inboxUnread > 0
-                        ? zh
-                          ? `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} 封未读`
-                          : `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} unread`
-                        : zh
-                          ? '暂无未读'
-                          : 'All read'}
-                    </span>
-                    {active && (
-                      <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
+                <div className="minimal-account-card-top">
+                  <button
+                    type="button"
+                    className="minimal-account-select"
+                    aria-pressed={active}
+                    onClick={() => setAccount(a.id)}
+                  >
+                    <div className="minimal-account-email" title={a.email}>
+                      {a.email}
+                    </div>
+                    <div className="minimal-account-meta">
+                      {showName && <span className="minimal-account-name">{a.name}</span>}
+                      <span className={`minimal-account-unread${a.inboxUnread > 0 ? ' has-unread' : ''}`}>
+                        {a.inboxUnread > 0 && <span className="minimal-unread-dot" aria-hidden="true" />}
+                        {a.inboxUnread > 0
+                          ? zh
+                            ? `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} 封未读`
+                            : `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} unread`
+                          : zh
+                            ? '暂无未读'
+                            : 'All read'}
+                      </span>
+                      {active && (
+                        <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
+                      )}
+                    </div>
+                  </button>
+                  <Button
+                    size="middle"
+                    type={active ? 'primary' : 'default'}
+                    className="minimal-account-copy"
+                    icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+                    aria-label={zh ? `复制 ${a.email}` : `Copy ${a.email}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void onCopyEmail(a.email);
+                    }}
+                  >
+                    {copied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
+                  </Button>
+                </div>
+
+                {(totp || vaultEntry?.hasPassword) && (
+                  <div className="minimal-account-extras" onClick={(e) => e.stopPropagation()}>
+                    {totp && (
+                      <button
+                        type="button"
+                        className={`minimal-totp-btn${totpExpiring ? ' is-expiring' : ''}`}
+                        aria-label={zh ? `复制 ${a.email} 的验证器验证码` : `Copy authenticator code for ${a.email}`}
+                        title={zh ? '点击复制验证码' : 'Click to copy code'}
+                        onClick={() => void onCopyTotp(a.id, totp.code)}
+                      >
+                        <SafetyCertificateOutlined className="minimal-totp-icon" />
+                        <span className="minimal-totp-code">{formatTotpDisplay(totp.code)}</span>
+                        <span className="minimal-totp-timer">{remainingSec}s</span>
+                        <span className="minimal-totp-copy-icon">
+                          {totpCopied ? <CheckOutlined /> : <CopyOutlined />}
+                        </span>
+                        <span className="minimal-totp-bar" style={{ width: `${totpPercent}%` }} aria-hidden="true" />
+                      </button>
+                    )}
+
+                    {vaultEntry?.hasPassword && (
+                      <div className="minimal-pwd-box">
+                        <span className="minimal-pwd-label">{zh ? '密码' : 'Pwd'}</span>
+                        <span className={`minimal-pwd-value${pwdVisible ? ' is-revealed' : ''}`}>
+                          {pwdVisible ? revealedPasswords[a.id] : '••••••••'}
+                        </span>
+                        <Button
+                          type="text"
+                          size="small"
+                          className="minimal-pwd-action"
+                          loading={loadingPasswordId === a.id}
+                          icon={pwdVisible ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                          aria-label={pwdVisible ? (zh ? `隐藏 ${a.email} 的密码` : `Hide password for ${a.email}`) : zh ? `显示 ${a.email} 的密码` : `Show password for ${a.email}`}
+                          onClick={() => void togglePassword(a.id)}
+                        >
+                          {pwdVisible ? (zh ? '隐藏' : 'Hide') : zh ? '显示' : 'Show'}
+                        </Button>
+                        <Button
+                          type="text"
+                          size="small"
+                          className="minimal-pwd-action"
+                          loading={copyingPasswordId === a.id}
+                          icon={pwdCopied ? <CheckOutlined /> : <CopyOutlined />}
+                          aria-label={zh ? `复制 ${a.email} 的密码` : `Copy password for ${a.email}`}
+                          onClick={() => void copyAccountPassword(a)}
+                        >
+                          {pwdCopied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
+                        </Button>
+                      </div>
                     )}
                   </div>
-                </button>
-                <Button
-                  size="middle"
-                  type={active ? 'primary' : 'default'}
-                  className="minimal-account-copy"
-                  icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-                  aria-label={zh ? `复制 ${a.email}` : `Copy ${a.email}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void onCopy(a.email);
-                  }}
-                >
-                  {copied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
-                </Button>
+                )}
               </div>
             );
           })}
@@ -376,6 +622,15 @@ export function MinimalInboxPage() {
             <span className="minimal-refresh-hint">
               {zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新` : `Auto-refresh every ${formatIntervalLabel(refreshSec, 'en')}`}
             </span>
+            <Button
+              size="middle"
+              icon={<CheckOutlined />}
+              loading={markingRead}
+              disabled={!canMarkRead}
+              onClick={() => void onMarkAllRead()}
+            >
+              {zh ? '一键已读' : 'Mark all read'}
+            </Button>
             <Button size="middle" icon={<ReloadOutlined spin={refreshing || messagesQuery.isFetching} />} onClick={() => void onRefresh()}>
               {zh ? '刷新' : 'Refresh'}
             </Button>
