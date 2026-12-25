@@ -9,8 +9,13 @@ import { useDesktopNotifications } from '../lib/theme';
 import { api, type AccountSummary, type Category, type DraftSummary, type Folder, type Label, type PromptItem, type ProxyItem } from '../api';
 import { setCategoryCatalog } from '../components/Insight';
 
-export function useAccounts() {
-  return useQuery({ queryKey: ['accounts'], queryFn: () => api<AccountSummary[]>('/api/v1/accounts') });
+export function useAccounts(refetchInterval?: number | false | ((data: AccountSummary[] | undefined) => number | false)) {
+  return useQuery({
+    queryKey: ['accounts'],
+    queryFn: () => api<AccountSummary[]>('/api/v1/accounts'),
+    refetchInterval: typeof refetchInterval === 'function' ? (q) => refetchInterval(q.state.data) : refetchInterval,
+    refetchIntervalInBackground: false,
+  });
 }
 
 export function useFolders() {

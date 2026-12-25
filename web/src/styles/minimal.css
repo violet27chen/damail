@@ -81,186 +81,205 @@
   box-sizing: border-box;
 }
 
-.minimal-hero {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 22px 24px;
-  margin-bottom: 14px;
+.minimal-accounts-section {
+  margin-bottom: 22px;
+}
+
+.minimal-accounts-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
 }
 
-.minimal-hero-info {
+.minimal-accounts-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
   min-width: 0;
-  flex: 1 1 260px;
 }
 
-.minimal-hero-label {
+.minimal-accounts-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.minimal-accounts-sub {
   font-size: 13px;
   color: #6b7280;
-  margin-bottom: 4px;
 }
 
-.minimal-hero-email {
-  font-size: clamp(20px, 3.2vw, 26px);
-  font-weight: 700;
-  color: #111827;
-  line-height: 1.3;
-  word-break: break-all;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  user-select: all;
-}
-
-.minimal-hero-title {
-  font-size: clamp(20px, 3vw, 24px);
-  font-weight: 700;
-  color: #111827;
-  line-height: 1.3;
-}
-
-.minimal-hero-sub {
-  margin-top: 4px;
-  font-size: 14px;
-  color: #6b7280;
-}
-
-.minimal-copy-btn.ant-btn {
-  height: 44px;
-  padding-inline: 22px;
-  font-size: 15px;
-  font-weight: 600;
-  border-radius: 9px;
+.minimal-all-btn.ant-btn {
+  border-radius: 8px;
+  font-weight: 500;
   flex: none;
 }
 
-.minimal-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.minimal-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 0 8px 0 12px;
-  border-radius: 999px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
-  color: #374151;
-  font-size: 14px;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-.minimal-pill.is-plain {
-  padding: 0 14px;
-  cursor: pointer;
-}
-
-.minimal-pill:hover {
-  border-color: #cbd5e1;
-  color: #111827;
-}
-
-.minimal-pill.is-active {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  color: #1d4ed8;
-  font-weight: 600;
-}
-
-.minimal-pill-select {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  padding: 6px 0;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  text-align: left;
-}
-
-.minimal-pill-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.minimal-pill-badge {
+.minimal-all-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
+  margin-inline-start: 6px;
   border-radius: 999px;
-  background: #1677ff;
-  color: #ffffff;
   font-size: 11px;
   font-weight: 600;
-  flex: none;
+  background: rgba(22, 119, 255, 0.12);
+  color: #1677ff;
 }
 
-.minimal-pill-copy {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: #6b7280;
-  cursor: pointer;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  flex: none;
-  padding: 0;
+.minimal-all-btn.ant-btn-primary .minimal-all-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
 }
 
-.minimal-pill-copy:hover {
-  background: rgba(17, 24, 39, 0.06);
-  color: #111827;
+.minimal-account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.minimal-pill.is-active .minimal-pill-copy {
-  color: #1d4ed8;
+.minimal-account-grid.is-single {
+  grid-template-columns: 1fr;
 }
 
-.minimal-pill.is-active .minimal-pill-copy:hover {
-  background: rgba(29, 78, 216, 0.12);
-}
-
-.minimal-toolbar {
+.minimal-account-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 14px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.minimal-account-card:hover {
+  border-color: #bfdbfe;
+}
+
+.minimal-account-card.is-active {
+  border-color: #1677ff;
+  background: #f0f7ff;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1);
+}
+
+.minimal-account-select {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font-family: inherit;
+}
+
+.minimal-account-email {
+  font-size: 15px;
+  font-weight: 650;
+  color: #111827;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+.minimal-account-card.is-active .minimal-account-email {
+  color: #1d4ed8;
+}
+
+.minimal-account-meta {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: #6b7280;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
+.minimal-account-name {
+  color: #4b5563;
+}
+
+.minimal-account-unread {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.minimal-account-unread.has-unread {
+  color: #1d4ed8;
+  font-weight: 500;
+}
+
+.minimal-account-active-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: rgba(22, 119, 255, 0.12);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.minimal-account-copy.ant-btn {
+  flex: none;
+  border-radius: 8px;
+  font-weight: 500;
+  padding-inline: 12px;
+  height: 36px;
+}
+
+.minimal-inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.minimal-inbox-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.minimal-inbox-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+  word-break: break-all;
+}
+
+.minimal-toolbar {
+  margin-bottom: 12px;
+}
+
 .minimal-search {
-  flex: 1 1 220px;
-  max-width: 360px;
+  width: 100%;
+  max-width: 420px;
 }
 
 .minimal-toolbar-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex: none;
 }
 
@@ -268,6 +287,13 @@
   font-size: 13px;
   color: #6b7280;
   white-space: nowrap;
+}
+
+.minimal-detail-mailbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .minimal-list-card {
@@ -483,6 +509,13 @@
   height: auto;
 }
 
+@media (max-width: 700px) {
+  .minimal-account-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
 @media (max-width: 640px) {
   .minimal-header-inner {
     padding: 0 14px;
@@ -492,22 +525,17 @@
     padding: 14px 12px 36px;
   }
 
-  .minimal-hero {
-    padding: 16px;
+  .minimal-account-card {
+    padding: 12px 14px;
+    gap: 10px;
   }
 
-  .minimal-copy-btn.ant-btn {
-    width: 100%;
-    height: 44px;
-  }
-
-  .minimal-pill {
-    min-height: 40px;
+  .minimal-account-email {
+    font-size: 14px;
   }
 
   .minimal-search {
     max-width: none;
-    flex-basis: 100%;
   }
 
   .minimal-toolbar-right {
