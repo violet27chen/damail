@@ -79,7 +79,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
       <section className="auth-side">
         <div className="auth-side-logo auth-enter" style={stagger(0)}>
           <LogoMark />
-          DaMail
+          706工坊谷歌邮箱平台
         </div>
         <EnvelopeLine style={stagger(1)} />
         <h1 className="auth-headline auth-enter" style={stagger(2)}>

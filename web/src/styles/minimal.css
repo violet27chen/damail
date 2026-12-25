@@ -36,10 +36,17 @@
   color: #111827;
   text-decoration: none;
   letter-spacing: -0.01em;
+  min-width: 0;
 }
 
 .minimal-brand:hover {
   color: #1677ff;
+}
+
+.minimal-brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .minimal-brand-icon {
@@ -660,6 +667,11 @@
 @media (max-width: 640px) {
   .minimal-header-inner {
     padding: 0 14px;
+  }
+
+  .minimal-brand {
+    font-size: 16px;
+    gap: 8px;
   }
 
   .minimal-main {

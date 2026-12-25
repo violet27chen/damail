@@ -25,7 +25,7 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
             <span className="minimal-brand-icon" aria-hidden="true">
               <MailOutlined />
             </span>
-            <span>DaMail</span>
+            <span className="minimal-brand-name">706工坊谷歌邮箱平台</span>
           </Link>
           <Tooltip title={inSettings ? backInboxLabel : settingsLabel}>
             <Link

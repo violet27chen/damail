@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "DaMail",
-  "short_name": "DaMail",
+  "name": "706工坊谷歌邮箱平台",
+  "short_name": "706工坊谷歌邮箱平台",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
