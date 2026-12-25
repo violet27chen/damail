@@ -95,6 +95,9 @@ const zh = {
   qrNoSupportedTotp: '二维码中没有可用的 TOTP 账号',
   qrNotFound: '未在图片中识别到二维码，请确保截图清晰完整',
   qrInvalid: (detail: string) => `二维码内容无法解析：${detail}`,
+  region: '国家 / 地区',
+  regionTip: '选填，可下拉选择或直接输入自定义地区，首页邮箱卡片将显示对应旗帜',
+  regionPlaceholder: '选择或输入国家 / 地区（选填）',
 };
 
 const en: typeof zh = {
@@ -199,6 +202,9 @@ const en: typeof zh = {
   qrNoSupportedTotp: 'No supported TOTP accounts found in this QR code',
   qrNotFound: 'No QR code found in the image. Make sure it is clear and complete.',
   qrInvalid: (detail: string) => `Unable to parse QR content: ${detail}`,
+  region: 'Country / Region',
+  regionTip: 'Optional. Pick from the list or type a custom region; shown with a flag on the inbox card',
+  regionPlaceholder: 'Select or type country / region (optional)',
 };
 
 export default { zh, en };

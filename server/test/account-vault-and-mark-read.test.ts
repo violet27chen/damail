@@ -98,6 +98,7 @@ describe('Account vault and mark-read integration tests', () => {
         enabled: false,
         accountPassword: webPassword,
         totpSecret: secret,
+        region: 'US',
       }),
     );
     assert.equal(createRes.status, 201);
@@ -105,6 +106,7 @@ describe('Account vault and mark-read integration tests', () => {
     const accId = created.id as number;
     assert.equal(created.hasAccountPassword, true);
     assert.equal(created.hasTotp, true);
+    assert.equal(created.region, 'US');
     assert.equal('accountPassword' in created, false);
     assert.equal('totpSecret' in created, false);
     assert.equal('secretEnc' in created, false);
@@ -116,26 +118,28 @@ describe('Account vault and mark-read integration tests', () => {
     assert.equal(rawJson.includes(webPassword), false);
     assert.equal(rawJson.includes(secret), false);
 
-    // 3. GET /api/admin/accounts exposes only boolean flags
+    // 3. GET /api/admin/accounts exposes boolean flags and region
     const listRes = await web.request('/api/admin/accounts');
     assert.equal(listRes.status, 200);
     const list = (await listRes.json()) as Array<Record<string, unknown>>;
     const found = list.find((a) => a.id === accId)!;
     assert.equal(found.hasAccountPassword, true);
     assert.equal(found.hasTotp, true);
+    assert.equal(found.region, 'US');
     assert.equal('accountPassword' in found, false);
     assert.equal('totpSecret' in found, false);
 
-    // 4. GET /api/admin/accounts/vault returns Cache-Control: no-store & matching live TOTP
+    // 4. GET /api/admin/accounts/vault returns Cache-Control: no-store, region & matching live TOTP
     const vaultRes = await web.request('/api/admin/accounts/vault');
     assert.equal(vaultRes.status, 200);
     assert.equal(vaultRes.headers.get('cache-control'), 'no-store');
     const vault = (await vaultRes.json()) as {
       serverTimeMs: number;
-      accounts: Record<string, { hasPassword: boolean; totp: { code: string; remainingSec: number } | null }>;
+      accounts: Record<string, { hasPassword: boolean; totp: { code: string; remainingSec: number } | null; region: string | null }>;
     };
     const entry = vault.accounts[String(accId)]!;
     assert.equal(entry.hasPassword, true);
+    assert.equal(entry.region, 'US');
     assert.ok(entry.totp);
     assert.equal(entry.totp.code, generateTotp(parseTotpInput(secret), vault.serverTimeMs).code);
 
@@ -151,7 +155,15 @@ describe('Account vault and mark-read integration tests', () => {
     const badPatch = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { totpSecret: 'otpauth://hotp/Bad?secret=JBSWY3DPEHPK3PXP' }));
     assert.equal(badPatch.status, 400);
 
-    // 7. PATCH vault-only updates with otpauth URI (matching QR migration importer format) & clears password while preserving TOTP
+    // 6b. PATCH region only updates region while preserving password and TOTP
+    const regionPatch = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { region: 'JP' }));
+    assert.equal(regionPatch.status, 200);
+    const regionPatched = (await regionPatch.json()) as Record<string, unknown>;
+    assert.equal(regionPatched.region, 'JP');
+    assert.equal(regionPatched.hasAccountPassword, true);
+    assert.equal(regionPatched.hasTotp, true);
+
+    // 7. PATCH vault-only updates with otpauth URI (matching QR migration importer format) & clears password while preserving TOTP & region
     const migrationUri = `otpauth://totp/DaMail%3Avault%40local.test?secret=${RFC_SECRET}&algorithm=SHA256&digits=8&period=30&issuer=DaMail`;
     const patchRes = await web.request(
       `/api/admin/accounts/${accId}`,
@@ -164,18 +176,28 @@ describe('Account vault and mark-read integration tests', () => {
     const patched = (await patchRes.json()) as Record<string, unknown>;
     assert.equal(patched.hasAccountPassword, false);
     assert.equal(patched.hasTotp, true);
+    assert.equal(patched.region, 'JP');
     assert.equal(patched.email, 'vault@local.test');
     assert.deepEqual(await (await web.request(`/api/admin/accounts/${accId}/password`)).json(), { password: null });
     const vaultAfter = (await (await web.request('/api/admin/accounts/vault')).json()) as typeof vault;
+    assert.equal(vaultAfter.accounts[String(accId)]!.region, 'JP');
     assert.match(vaultAfter.accounts[String(accId)]!.totp!.code, /^\d{8}$/);
     assert.equal(vaultAfter.accounts[String(accId)]!.totp!.code, generateTotp(parseTotpInput(migrationUri), vaultAfter.serverTimeMs).code);
 
-    // 8. Clearing both fields removes the settings row
-    const clearAll = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { clearTotpSecret: true }));
-    assert.equal(clearAll.status, 200);
-    const cleared = (await clearAll.json()) as Record<string, unknown>;
-    assert.equal(cleared.hasAccountPassword, false);
-    assert.equal(cleared.hasTotp, false);
+    // 8. Clearing TOTP preserves region row; clearing region removes the settings row
+    const clearTotp = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { clearTotpSecret: true }));
+    assert.equal(clearTotp.status, 200);
+    const afterClearTotp = (await clearTotp.json()) as Record<string, unknown>;
+    assert.equal(afterClearTotp.hasAccountPassword, false);
+    assert.equal(afterClearTotp.hasTotp, false);
+    assert.equal(afterClearTotp.region, 'JP');
+    const [regionOnlyRow] = await env.db.select().from(env.schema.settings).where(eq(env.schema.settings.key, vaultKey(accId)));
+    assert.ok(regionOnlyRow);
+
+    const clearRegion = await web.request(`/api/admin/accounts/${accId}`, jsonInit('PATCH', { region: null }));
+    assert.equal(clearRegion.status, 200);
+    const cleared = (await clearRegion.json()) as Record<string, unknown>;
+    assert.equal(cleared.region, null);
     const [afterClearRow] = await env.db.select().from(env.schema.settings).where(eq(env.schema.settings.key, vaultKey(accId)));
     assert.equal(afterClearRow, undefined);
 
@@ -226,6 +248,7 @@ describe('Account vault and mark-read integration tests', () => {
       assert.equal('secretEnc' in acc, false);
       assert.equal('hasAccountPassword' in acc, false);
       assert.equal('hasTotp' in acc, false);
+      assert.equal('region' in acc, false);
     }
   });
 

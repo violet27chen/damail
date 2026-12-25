@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { SignatureModal } from '../../components/SignatureModal';
 import { AccountOrderButton } from '../../components/AccountOrderButton';
 import { TotpQrImportModal } from '../../components/TotpQrImportModal';
+import { RegionBadge } from '../../components/RegionBadge';
 import { useSearchParams } from 'react-router';
 import { api, type Account, type AccountSummary, type Folder } from '../../api';
 import { useAccounts, useFolders } from '../../hooks/data';
@@ -15,7 +16,7 @@ import { AccountForm, minutes, useSyncDefaults } from './AccountForm';
 import { oauthProviderOf, startOAuth, useOAuthChannel } from './OAuth';
 import { FolderIcon } from '../../components/FolderIcon';
 import { TableFill } from '../../components/TableFill';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { Tooltip } from '../../components/Tooltip';
 
 const STATUS_COLOR: Record<AccountSummary['status'], string> = {
@@ -186,6 +187,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const isMobile = useIsMobile();
+  const locale = useLocale();
   const [params, setParams] = useSearchParams();
   const summaries = useAccounts();
   const accounts = useQuery({ queryKey: ['admin-accounts'], queryFn: () => api<Account[]>('/api/admin/accounts') });
@@ -260,6 +262,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
               <Typography.Text strong>{a.name}</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {a.email}
+                <RegionBadge region={a.region} locale={locale} />
                 {a.authType === 'oauth2' && (
                   <Tag color="blue" style={{ marginInlineStart: 6, fontSize: 11 }}>
                     OAuth
@@ -454,6 +457,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                     <div className="mobile-entity-identity">
                       <div className="mobile-entity-title">
                         <span>{a.name}</span>
+                        <RegionBadge region={a.region} locale={locale} />
                         {a.authType === 'oauth2' && (
                           <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>
                             OAuth

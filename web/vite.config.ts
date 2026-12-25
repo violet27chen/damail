@@ -1,12 +1,46 @@
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 // 版本号（git 标签）和更新日志（标签附注），见 scripts/release-info.mjs
 import { releaseInfo } from './scripts/release-info.mjs';
+
+const require = createRequire(import.meta.url);
+const flagIconsDir = path.join(path.dirname(require.resolve('flag-icons/package.json')), 'flags', '4x3');
+
+function flagIconsPlugin(): Plugin {
+  return {
+    name: 'damail-flag-icons',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const urlPath = (req.url ?? '').split('?')[0];
+        const m = /^\/flags\/([a-z]{2})\.svg$/.exec(urlPath);
+        if (!m || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
+        const file = path.join(flagIconsDir, `${m[1]}.svg`);
+        if (!existsSync(file)) return next();
+        res.setHeader('Content-Type', 'image/svg+xml');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        if (req.method === 'HEAD') return res.end();
+        createReadStream(file).pipe(res);
+      });
+    },
+    writeBundle(options) {
+      const outDir = path.resolve(options.dir ?? 'dist', 'flags');
+      mkdirSync(outDir, { recursive: true });
+      for (const name of readdirSync(flagIconsDir)) {
+        if (/^[a-z]{2}\.svg$/.test(name)) {
+          copyFileSync(path.join(flagIconsDir, name), path.join(outDir, name));
+        }
+      }
+    },
+  };
+}
 
 const release = releaseInfo();
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), flagIconsPlugin()],
   define: { __APP_RELEASE__: JSON.stringify(release) },
   build: {
     rolldownOptions: {

@@ -70,9 +70,10 @@ const accountInput = z.object({
     .nullish(),
   proxyId: z.number().int().positive().nullish(),
   enabled: z.boolean().default(true),
-  // 网页登录凭据与验证器密钥（单独加密保存在 settings 表，不影响 IMAP secretEnc）
+  // 网页登录凭据、验证器密钥与国家/地区（单独保存在 settings 表，不影响 IMAP secretEnc）
   accountPassword: z.string().max(500).optional(),
   totpSecret: z.string().max(1000).optional(),
+  region: z.string().trim().max(40).nullish(),
 });
 
 // 汇总文件夹里的邮件都是其他文件夹里的副本，批量开启时跳过。
@@ -140,6 +141,7 @@ function publicAccount(a: typeof accounts.$inferSelect, flags?: AccountVaultFlag
     ...rest,
     hasAccountPassword: flags?.hasAccountPassword ?? false,
     hasTotp: flags?.hasTotp ?? false,
+    region: flags?.region ?? null,
   };
 }
 
@@ -248,7 +250,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .post('/accounts', async (c) => {
     const parsed = accountInput.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
-    const { secret, aliases, accountPassword, totpSecret, ...data } = parsed.data;
+    const { secret, aliases, accountPassword, totpSecret, region, ...data } = parsed.data;
     const primaryEmail = data.email.toLowerCase();
     const normalized = normalizeAliases(aliases, primaryEmail);
     if (!normalized.ok) return c.json({ error: normalized.error }, 400);
@@ -263,9 +265,9 @@ export const adminRoutes = new Hono<AppEnv>()
       .insert(accounts)
       .values({ ...data, email: primaryEmail, aliases: normalized.aliases, secretEnc: encryptSecret(secret) })
       .returning();
-    let flags: AccountVaultFlags = { hasAccountPassword: false, hasTotp: false };
-    if (accountPassword || totpSecret?.trim()) {
-      flags = await saveAccountVault(row!.id, { accountPassword, totpSecret });
+    let flags: AccountVaultFlags = { hasAccountPassword: false, hasTotp: false, region: null };
+    if (accountPassword || totpSecret?.trim() || region?.trim()) {
+      flags = await saveAccountVault(row!.id, { accountPassword, totpSecret, region });
     }
     if (row!.enabled) syncEngine.startAccount(row!.id);
     return c.json(publicAccount(row!, flags), 201);
@@ -276,7 +278,7 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
     const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id) });
     if (!existing) return c.json({ error: 'not found' }, 404);
-    const { secret, aliases, accountPassword, clearAccountPassword, totpSecret, clearTotpSecret, ...data } = parsed.data;
+    const { secret, aliases, accountPassword, clearAccountPassword, totpSecret, clearTotpSecret, region, ...data } = parsed.data;
     if (!clearTotpSecret && totpSecret?.trim()) {
       try {
         parseTotpInput(totpSecret);
@@ -321,9 +323,9 @@ export const adminRoutes = new Hono<AppEnv>()
       else await syncEngine.stopAccount(id);
     }
 
-    const hasVaultChanges = Boolean(accountPassword || clearAccountPassword || totpSecret?.trim() || clearTotpSecret);
+    const hasVaultChanges = Boolean(accountPassword || clearAccountPassword || totpSecret?.trim() || clearTotpSecret || region !== undefined);
     const flags = hasVaultChanges
-      ? await saveAccountVault(id, { accountPassword, clearAccountPassword, totpSecret, clearTotpSecret })
+      ? await saveAccountVault(id, { accountPassword, clearAccountPassword, totpSecret, clearTotpSecret, region })
       : (await getAccountVaultFlags([id])).get(id);
     return c.json(publicAccount(row, flags));
   })

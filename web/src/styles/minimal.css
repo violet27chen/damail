@@ -406,6 +406,21 @@
   color: #4b5563;
 }
 
+.minimal-account-region {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  color: #374151;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
 .minimal-account-unread {
   display: inline-flex;
   align-items: center;

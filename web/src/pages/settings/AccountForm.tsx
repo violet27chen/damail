@@ -4,6 +4,7 @@ import { Alert, App, Button, Checkbox, Flex, Form, Input, InputNumber, Modal, Se
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { ProxyField } from '../../components/ProxyField';
+import { RegionSelect } from '../../components/RegionBadge';
 import { SenderAvatar } from '../../components/SenderAvatar';
 import { providerIconDomain } from '../../lib/format';
 import { tip } from '../../lib/form';
@@ -12,7 +13,7 @@ import { computePreviewTotp, parseQrTotpUri, type ParsedQrAccount } from '../../
 import { api, type Account, type OAuthProvider, type Provider, type SendAlias } from '../../api';
 import { OAUTH_META, OAUTH_PROVIDERS, oauthProviderOf, startOAuth, useOAuthConfig } from './OAuth';
 import { useIsMobile } from '../../hooks/viewport';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 type Values = {
   name: string;
@@ -32,6 +33,7 @@ type Values = {
   // 0 表示用默认间隔，保存时转成 null
   pollIntervalSec: number;
   proxyId: number | null;
+  region?: string | null;
   accountPassword?: string;
   clearAccountPassword?: boolean;
   totpSecret?: string;
@@ -193,6 +195,7 @@ export function AccountForm({
   const { message } = App.useApp();
   const qc = useQueryClient();
   const isMobile = useIsMobile();
+  const locale = useLocale();
   const navigate = useNavigate();
   const [form] = Form.useForm<Values>();
   const [mode, setMode] = useState<Mode>('direct');
@@ -241,6 +244,7 @@ export function AccountForm({
         smtpPort: account.smtpPort ?? undefined,
         smtpSecure: account.smtpSecure ?? undefined,
         pollIntervalSec: account.pollIntervalSec ?? 0,
+        region: account.region ?? undefined,
         accountPassword: '',
         clearAccountPassword: false,
         totpSecret: '',
@@ -319,6 +323,7 @@ export function AccountForm({
         aliases,
         secret: values.secret || undefined,
         pollIntervalSec: values.pollIntervalSec || null,
+        region: account ? (values.region?.trim() || null) : (values.region?.trim() || undefined),
         accountPassword: values.clearAccountPassword ? undefined : values.accountPassword || undefined,
         clearAccountPassword: values.clearAccountPassword || undefined,
         totpSecret: values.clearTotpSecret ? undefined : values.totpSecret?.trim() || undefined,
@@ -595,14 +600,19 @@ export function AccountForm({
 
           <ProxyField help={t.accountForm.proxyHelp} />
 
-          <Form.Item name="pollIntervalSec" label={t.accountForm.pollInterval} tooltip={tip(isGraph ? t.accountForm.pollTipGraph : t.accountForm.pollTip)}>
-            <Select
-              options={[
-                { value: 0, label: defaultPoll ? t.accountForm.defaultEvery(minutes(defaultPoll)) : t.accountForm.default },
-                ...POLL_OPTIONS.map((v) => ({ value: v, label: t.accountForm.every(minutes(v)) })),
-              ]}
-            />
-          </Form.Item>
+          <div className="form-row">
+            <Form.Item name="pollIntervalSec" label={t.accountForm.pollInterval} tooltip={tip(isGraph ? t.accountForm.pollTipGraph : t.accountForm.pollTip)}>
+              <Select
+                options={[
+                  { value: 0, label: defaultPoll ? t.accountForm.defaultEvery(minutes(defaultPoll)) : t.accountForm.default },
+                  ...POLL_OPTIONS.map((v) => ({ value: v, label: t.accountForm.every(minutes(v)) })),
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="region" label={t.accountForm.region} tooltip={tip(t.accountForm.regionTip)}>
+              <RegionSelect locale={locale} placeholder={t.accountForm.regionPlaceholder} />
+            </Form.Item>
+          </div>
 
           <SectionTitle>{t.accountForm.vaultSection}</SectionTitle>
           <div className="form-row">

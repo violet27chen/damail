@@ -27,6 +27,7 @@ import {
   type MinimalMessageItem,
 } from '../api';
 import { EmailBody } from '../components/EmailBody';
+import { RegionBadge } from '../components/RegionBadge';
 import { useAccounts } from '../hooks/data';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
@@ -488,6 +489,7 @@ export function MinimalInboxPage() {
                       {a.email}
                     </div>
                     <div className="minimal-account-meta">
+                      {vaultEntry?.region && <RegionBadge region={vaultEntry.region} locale={locale} className="minimal-account-region" />}
                       {showName && <span className="minimal-account-name">{a.name}</span>}
                       <span className={`minimal-account-unread${a.inboxUnread > 0 ? ' has-unread' : ''}`}>
                         {a.inboxUnread > 0 && <span className="minimal-unread-dot" aria-hidden="true" />}
