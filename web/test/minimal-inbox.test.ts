@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { copyText } from '../src/lib/clipboard.ts';
-import { SENDER_AVATAR_TONES, formatIntervalLabel, resolveRefreshIntervalMs, senderAvatarInfo } from '../src/lib/minimalRefresh.ts';
+import {
+  SENDER_AVATAR_TONES,
+  formatIntervalLabel,
+  resolveRefreshIntervalMs,
+  senderAvatarInfo,
+  shouldAutoLoadRemoteImages,
+} from '../src/lib/minimalRefresh.ts';
 
 test('copyText 在安全上下文优先调用 navigator.clipboard.writeText', async () => {
   const prevWindow = globalThis.window;
@@ -129,4 +135,18 @@ test('senderAvatarInfo 提取首字符并稳定分配配色', () => {
   const empty = senderAvatarInfo('   ', null);
   assert.equal(empty.initial, '?');
   assert.ok(SENDER_AVATAR_TONES.includes(empty.tone));
+});
+
+test('shouldAutoLoadRemoteImages 仅在开启且非高危钓鱼邮件时默认放行远程图片', () => {
+  assert.equal(shouldAutoLoadRemoteImages(false, undefined), false);
+  assert.equal(shouldAutoLoadRemoteImages(false, null), false);
+  assert.equal(shouldAutoLoadRemoteImages(false, 'safe'), false);
+  assert.equal(shouldAutoLoadRemoteImages(false, 'suspicious'), false);
+  assert.equal(shouldAutoLoadRemoteImages(false, 'dangerous'), false);
+
+  assert.equal(shouldAutoLoadRemoteImages(true, undefined), true);
+  assert.equal(shouldAutoLoadRemoteImages(true, null), true);
+  assert.equal(shouldAutoLoadRemoteImages(true, 'safe'), true);
+  assert.equal(shouldAutoLoadRemoteImages(true, 'suspicious'), true);
+  assert.equal(shouldAutoLoadRemoteImages(true, 'dangerous'), false);
 });

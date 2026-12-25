@@ -715,7 +715,7 @@ export function MinimalInboxPage() {
                   </div>
                 )}
                 <div className="minimal-detail-body">
-                  <EmailBody message={detail} />
+                  <EmailBody key={detail.id} message={detail} defaultAllowRemote />
                 </div>
               </article>
             ) : null}

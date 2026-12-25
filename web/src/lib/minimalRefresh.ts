@@ -63,3 +63,7 @@ export function senderAvatarInfo(name: string | null | undefined, address: strin
   for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
   return { initial, tone: SENDER_AVATAR_TONES[hash % SENDER_AVATAR_TONES.length]! };
 }
+
+export function shouldAutoLoadRemoteImages(defaultAllowRemote: boolean, verdict?: string | null): boolean {
+  return Boolean(defaultAllowRemote && verdict !== 'dangerous');
+}

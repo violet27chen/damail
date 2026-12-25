@@ -7,6 +7,7 @@ import { useIsMobile } from '../hooks/viewport';
 import { t } from '../i18n';
 import { rewriteCids } from '../lib/cid';
 import { checkLinkClick, splitUrlHighlight } from '../lib/securityLink';
+import { shouldAutoLoadRemoteImages } from '../lib/minimalRefresh';
 import scrollbarStyles from '../scrollbars.css?inline';
 
 const REMOTE_PATTERN = /(?:src|background|srcset)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i;
@@ -27,7 +28,7 @@ function textToHtml(text: string) {
  * 构建 iframe srcdoc：
  * - DOMPurify 清洗（去脚本、事件属性等）
  * - cid: 内嵌图片改写为同源附件地址
- * - 用 CSP 拦截远程资源（追踪像素），用户点击后才放行
+ * - 用 CSP 拦截远程资源（追踪像素），用户点击或默认放行后才加载
  * - iframe 不给 allow-scripts，即使清洗遗漏也无法执行脚本
  */
 function buildSrcDoc(message: MessageDetail, allowRemote: boolean, isMobile: boolean) {
@@ -43,6 +44,7 @@ function buildSrcDoc(message: MessageDetail, allowRemote: boolean, isMobile: boo
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="referrer" content="no-referrer">
 <base target="_blank">
 <style>
   ${scrollbarStyles}
@@ -57,13 +59,13 @@ function buildSrcDoc(message: MessageDetail, allowRemote: boolean, isMobile: boo
 </style></head><body><div id="dm-root">${clean}</div></body></html>`;
 }
 
-export function EmailBody({ message }: { message: MessageDetail }) {
+export function EmailBody({ message, defaultAllowRemote = false }: { message: MessageDetail; defaultAllowRemote?: boolean }) {
   const { modal } = App.useApp();
   const { token } = theme.useToken();
   const isMobile = useIsMobile();
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
-  const [allowRemote, setAllowRemote] = useState(false);
+  const [allowRemote, setAllowRemote] = useState(() => shouldAutoLoadRemoteImages(defaultAllowRemote, message.security?.verdict));
   const [fitMode, setFitMode] = useState(true);
   const [isWide, setIsWide] = useState(false);
   const [height, setHeight] = useState(120);
@@ -85,7 +87,8 @@ export function EmailBody({ message }: { message: MessageDetail }) {
 
   useEffect(() => {
     setFitMode(true);
-  }, [message.id]);
+    setAllowRemote(shouldAutoLoadRemoteImages(defaultAllowRemote, message.security?.verdict));
+  }, [message.id, defaultAllowRemote, message.security?.verdict]);
 
   useEffect(() => {
     if (!isMobile) {
