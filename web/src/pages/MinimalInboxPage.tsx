@@ -1004,6 +1004,7 @@ export function MinimalInboxPage() {
                           <div className="minimal-mail-sender-group">
                             {!item.seen && <span className="minimal-unread-dot" aria-hidden="true" />}
                             <span className="minimal-mail-sender">{sender}</span>
+                            {!item.seen && <span className="minimal-unread-tag">{zh ? '未读' : 'Unread'}</span>}
                             {isAll && multipleAccounts && (
                               <span className="minimal-mail-account-badge" title={item.accountEmail}>
                                 {item.accountEmail}

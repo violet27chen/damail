@@ -1,13 +1,15 @@
 import { publishIdentity } from './lib/liveSession';
 import { useQuery } from '@tanstack/react-query';
 import { Flex, Spin } from 'antd';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { api, type CurrentUser } from './api';
 import { getLocale, isLocale, setLocale } from './i18n';
 import { hideSplash } from './lib/splash';
+import { isServerDown, subscribeServerDown } from './lib/serverDown';
 import { MinimalLayout } from './components/MinimalLayout';
 import { LoadBoundary } from './components/LoadBoundary';
+import { UpdatingPage } from './components/UpdatingPage';
 import { AuthPage } from './pages/AuthPage';
 import { MinimalInboxPage } from './pages/MinimalInboxPage';
 
@@ -26,6 +28,7 @@ async function fetchAuthStatus() {
 
 export function App() {
   const status = useQuery({ queryKey: ['auth'], queryFn: fetchAuthStatus });
+  const serverDown = useSyncExternalStore(subscribeServerDown, isServerDown, isServerDown);
   const userId = status.data?.user?.id;
   useEffect(() => {
     if (userId !== undefined) publishIdentity(userId);
@@ -58,6 +61,9 @@ export function App() {
       </Flex>
     );
   }
+  // 后端连不上（重新部署、容器重启中）时不要退回登录页或报「连不上服务器」，
+  // 而是提示正在更新系统并自动探测恢复
+  if (serverDown || status.isError) return <UpdatingPage />;
   if (!status.data?.user) return <AuthPage mode={status.data?.needsSetup ? 'setup' : 'login'} />;
 
   const noAuth = Boolean(status.data.noAuth);

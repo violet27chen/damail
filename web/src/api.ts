@@ -1,4 +1,5 @@
 import { budgetFetch } from './lib/budgetFetch';
+import { notifyServerDown } from './lib/serverDown';
 import { getLocale, t, type I18n, type Locale } from './i18n';
 export type Address = { name?: string; address?: string; /** 通讯录里的备注名，只用于显示 */ alias?: string };
 
@@ -683,15 +684,24 @@ export const fetchWithBudget = (path: RequestInfo | URL, init: RequestInit) =>
   budgetFetch(path, init, () => window.confirm(t.aiUsage.budget.confirm));
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetchWithBudget(path, {
-    method: init.method ?? 'GET',
-    headers: {
-      ...baseHeaders(),
-      ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
-    },
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-    credentials: 'same-origin',
-  });
+  let res: Response;
+  try {
+    res = await fetchWithBudget(path, {
+      method: init.method ?? 'GET',
+      headers: {
+        ...baseHeaders(),
+        ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      credentials: 'same-origin',
+    });
+  } catch (err) {
+    // 后端重启 / 部署期间连不上：让界面切到「正在更新系统中」
+    notifyServerDown();
+    throw err;
+  }
+  // 网关在后端还没就绪时返回 502/503/504，同样按更新中处理
+  if (res.status === 502 || res.status === 503 || res.status === 504) notifyServerDown();
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error ?? t.common.requestFailed(res.status), res.status);
   return data as T;

@@ -32,6 +32,12 @@ const zh = {
   operationFailed: '操作失败',
   requestFailed: (status: number) => `请求失败（${status}）`,
   uploadFailed: (status: number) => `上传失败（${status}）`,
+  // 后端重启 / 重新部署期间的提示
+  updating: {
+    title: '正在更新系统中',
+    desc: '服务正在重启或升级，请稍候。恢复后页面会自动刷新，也可以手动刷新页面。',
+    refresh: '刷新页面',
+  },
   // 日期
   date: {
     yesterdayAt: (time: string) => `昨天 ${time}`,
@@ -94,6 +100,11 @@ const en: typeof zh = {
   operationFailed: 'Something went wrong',
   requestFailed: (status: number) => `Request failed (${status})`,
   uploadFailed: (status: number) => `Upload failed (${status})`,
+  updating: {
+    title: 'Updating the system',
+    desc: 'The service is restarting or upgrading. This page refreshes automatically once it is back, or you can refresh it manually.',
+    refresh: 'Refresh page',
+  },
   date: {
     yesterdayAt: (time: string) => `Yesterday ${time}`,
     today: 'Today',
