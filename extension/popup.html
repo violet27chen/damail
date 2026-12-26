@@ -2,120 +2,128 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>邮箱助手</title>
+    <title>谷歌邮箱助手</title>
     <style>
       * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; height: 588px; overflow: hidden; }
       body {
-        width: 360px;
-        margin: 0;
-        padding: 12px;
+        width: 384px;
+        display: flex; flex-direction: column;
         font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-        background: #f8fafc;
-        color: #1e293b;
+        background: #f8fafc; color: #1e293b;
       }
+      .top-wrap { flex: none; padding: 10px 12px 0; background: #f8fafc; z-index: 5; }
       .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-      .title { font-size: 15px; font-weight: 800; color: #0f172a; }
+      .title { font-size: 15px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 6px; }
+      .ver { font-size: 10.5px; font-weight: 600; color: #94a3b8; }
       .refresh {
         border: 1px solid #cbd5e1; background: #fff; color: #334155;
         border-radius: 7px; padding: 3px 10px; font-size: 12px; cursor: pointer;
       }
-      .refresh:hover { border-color: #2563eb; color: #2563eb; }
-      .tabs { display: flex; gap: 4px; background: #e2e8f0; padding: 3px; border-radius: 8px; margin-bottom: 8px; }
+
+      /* 账号信息详情面板：固定在弹窗上方，不随列表滚动 */
+      .detail {
+        background: #ffffff; border-radius: 12px; border: 1px solid #dbeafe;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.07); padding: 10px 11px; margin-bottom: 8px;
+      }
+      .detail.is-vip {
+        border-color: rgba(217, 119, 6, 0.45);
+        background: linear-gradient(135deg, #fffbeb, #ffffff 60%);
+      }
+      .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+      .detail-email { font-size: 13.5px; font-weight: 800; color: #0f172a; word-break: break-all; flex: 1; min-width: 0; }
+      .vip-badge { display: inline-block; font-size: 10px; font-weight: 800; color: #92400e; background: #fde68a; border-radius: 4px; padding: 1px 5px; flex: none; }
+      .unread-badge { display: inline-block; font-size: 10px; font-weight: 700; color: #b91c1c; background: #fee2e2; border-radius: 999px; padding: 1px 6px; flex: none; }
+      .info-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.45; min-height: 21px; }
+      .info-label { color: #64748b; flex: none; width: 46px; white-space: nowrap; }
+      .info-val { flex: 1; min-width: 0; text-align: right; color: #0f172a; font-weight: 600; word-break: break-all; }
+      .pwd-mask { font-family: ui-monospace, Consolas, monospace; letter-spacing: 1px; }
+      .mini-btn {
+        flex: none; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+        border-radius: 6px; padding: 1px 7px; font-size: 11px; cursor: pointer; font-family: inherit;
+      }
+      .mini-btn:hover { border-color: #2563eb; color: #2563eb; }
+      .totp-pill {
+        display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(217, 119, 6, 0.32);
+        background: #fffbeb; border-radius: 7px; padding: 1px 8px; cursor: pointer;
+      }
+      .totp-code { font-family: ui-monospace, Consolas, monospace; font-size: 15px; font-weight: 800; color: #b45309; letter-spacing: 1px; }
+      .totp-timer { font-size: 11px; color: #64748b; }
+      .detail-actions { display: flex; gap: 8px; margin-top: 8px; }
+      .act-main {
+        flex: 1; border: none; border-radius: 8px; height: 32px; cursor: pointer;
+        background: #2563eb; color: #fff; font-size: 12.5px; font-weight: 700; font-family: inherit;
+      }
+      .act-main.gold { background: linear-gradient(135deg, #fcd34d, #f59e0b); color: #451a03; }
+      .act-mail {
+        flex: 1; border: 1px solid #93c5fd; border-radius: 8px; height: 32px; cursor: pointer;
+        background: #eff6ff; color: #1d4ed8; font-size: 12.5px; font-weight: 700; font-family: inherit;
+      }
+
+      .tabs { display: flex; gap: 4px; background: #e2e8f0; padding: 3px; border-radius: 8px; margin-bottom: 6px; }
       .tabs button {
         flex: 1; border: none; background: transparent; color: #475569;
         font-size: 12px; font-weight: 600; padding: 4px 0; border-radius: 6px; cursor: pointer;
       }
       .tabs button.active { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
       .tabs button[data-tab="vip"].active { background: #fef3c7; color: #92400e; }
-      .server { display: flex; gap: 6px; margin-bottom: 8px; }
+      .server { margin-bottom: 6px; }
       .server input, .search {
         width: 100%; min-width: 0; border: 1px solid #cbd5e1; border-radius: 7px;
-        padding: 5px 8px; font-size: 12px; color: #475569; background: #fff;
+        padding: 5px 8px; font-size: 12px; color: #475569; background: #fff; font-family: inherit;
       }
-      .search { margin-bottom: 8px; }
-      .status { font-size: 12px; color: #64748b; padding: 2px; line-height: 1.4; }
+      .search { margin-bottom: 6px; }
+      .status { font-size: 11.5px; color: #64748b; padding: 1px 2px 4px; line-height: 1.35; }
       .status:empty { display: none; }
-      .status.error { color: #b91c1c; padding: 4px 2px; }
-      .status.ok { color: #15803d; padding: 4px 2px; }
-      .list { display: flex; flex-direction: column; gap: 6px; max-height: 440px; overflow-y: auto; }
-      .group-head {
-        font-size: 11.5px; font-weight: 700; color: #64748b; margin: 4px 2px 0;
-        display: flex; align-items: center; gap: 6px;
-      }
-      .group-head.is-vip { color: #b45309; }
+      .status.error { color: #b91c1c; padding: 2px; }
+      .status.ok { color: #15803d; }
+
+      /* 底部账号列表：唯一的滚动区域 */
+      .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px; display: flex; flex-direction: column; gap: 5px; }
       .card {
-        padding: 8px 10px; border-radius: 10px;
-        border: 1px solid #e2e8f0;
-        background: #ffffff;
+        padding: 7px 9px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; cursor: pointer;
       }
-      .card.is-vip {
-        border-color: rgba(217, 119, 6, 0.38);
-        background: linear-gradient(135deg, #fffbeb, #ffffff 70%);
+      .card:hover { border-color: #93c5fd; }
+      .card.is-selected { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16); }
+      .card.is-vip { border-color: rgba(217, 119, 6, 0.32); background: #fffdf7; }
+      .card.is-vip.is-selected { border-color: #d97706; box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22); }
+      .card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+      .card-email { font-size: 12px; font-weight: 700; color: #0f172a; word-break: break-all; min-width: 0; }
+      .card-actions { display: flex; gap: 4px; flex: none; }
+      .row-btn {
+        border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+        border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
       }
-      .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .meta { min-width: 0; flex: 1; }
-      .email-row { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-      .email { font-size: 12.5px; font-weight: 700; color: #0f172a; word-break: break-all; }
-      .email-row:hover .email { color: #2563eb; }
-      .copy-email-tag { font-size: 10px; color: #94a3b8; flex: none; }
-      .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
-      .card.is-vip .sub { color: #92400e; }
-      .vip-badge {
-        display: inline-block; font-size: 10px; font-weight: 800; color: #92400e;
-        background: #fde68a; border-radius: 4px; padding: 0 4px; line-height: 16px; flex: none;
-      }
-      .btn {
-        flex: none; border: none;
-        background: linear-gradient(135deg, #fcd34d, #f59e0b);
-        color: #451a03; font-weight: 700; font-size: 12px;
-        border-radius: 8px; padding: 6px 10px; cursor: pointer;
-      }
-      .btn:hover { filter: brightness(0.97); }
-      .btn.normal {
-        background: #2563eb; color: #ffffff;
-      }
-      .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-      .totp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; }
-      .totp-pill {
-        display: inline-flex; align-items: center; gap: 8px; padding: 3px 9px;
-        border-radius: 8px; border: 1px solid rgba(217, 119, 6, 0.28);
-        background: rgba(255, 251, 235, 0.9); cursor: pointer;
-      }
-      .totp-pill:hover { border-color: #f59e0b; }
-      .totp-code {
-        font-family: ui-monospace, Consolas, monospace; font-size: 15px;
-        font-weight: 800; color: #b45309; letter-spacing: 1px;
-      }
-      .totp-timer { font-size: 11px; color: #64748b; }
-      .no-totp { font-size: 11px; color: #94a3b8; }
-      .tip { margin-top: 8px; font-size: 11px; color: #64748b; line-height: 1.5; }
-      .toast {
-        position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
-        background: rgba(15, 23, 42, 0.92); color: #fff; font-size: 12px;
-        padding: 5px 12px; border-radius: 999px; pointer-events: none;
-        opacity: 0; transition: opacity 0.15s ease; white-space: nowrap; z-index: 50;
-      }
-      .toast.show { opacity: 1; }
+      .row-btn.login { background: #2563eb; border-color: #2563eb; color: #fff; }
+      .card.is-vip .row-btn.login { background: linear-gradient(135deg, #fcd34d, #f59e0b); border-color: #f59e0b; color: #451a03; }
+      .card-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 11px; color: #64748b; }
+      .card-totp { font-family: ui-monospace, Consolas, monospace; font-weight: 700; color: #b45309; cursor: pointer; }
+      .foot { flex: none; padding: 6px 12px 8px; font-size: 10.5px; color: #64748b; background: #f8fafc; border-top: 1px solid #e2e8f0; line-height: 1.4; }
     </style>
   </head>
   <body>
-    <div class="head">
-      <div class="title">谷歌邮箱助手</div>
-      <button class="refresh" id="refresh" type="button">刷新</button>
+    <div class="top-wrap">
+      <div class="head">
+        <div class="title">谷歌邮箱助手 <span class="ver" id="verLabel"></span></div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="refresh" id="serverToggle" type="button">服务器</button>
+          <button class="refresh" id="refresh" type="button">刷新</button>
+        </div>
+      </div>
+      <div id="detailPanel"></div>
+      <div class="tabs" role="tablist">
+        <button type="button" data-tab="all" class="active">全部</button>
+        <button type="button" data-tab="vip">VIP</button>
+        <button type="button" data-tab="normal">普通</button>
+      </div>
+      <div class="server" id="serverWrap" style="display:none">
+        <input id="serverUrl" type="text" spellcheck="false" placeholder="http://172.18.27.24:8787" />
+      </div>
+      <input id="searchInput" class="search" type="text" placeholder="搜索邮箱、备注、地区…" />
+      <div id="status" class="status"></div>
     </div>
-    <div class="tabs" role="tablist">
-      <button type="button" data-tab="all" class="active">全部</button>
-      <button type="button" data-tab="vip">VIP</button>
-      <button type="button" data-tab="normal">普通</button>
-    </div>
-    <div class="server">
-      <input id="serverUrl" type="text" spellcheck="false" placeholder="http://172.18.27.24:8787" />
-    </div>
-    <input id="searchInput" class="search" type="text" placeholder="搜索邮箱地址…" />
-    <div id="status" class="status"></div>
     <div id="list" class="list"></div>
-    <div class="tip">也可以直接打开谷歌登录页，点页面右下角悬浮卡片的「开始登录」选一个账号，全程自动登录。也可在此点「自动登录」或单独复制动态验证码、邮箱。VIP 密码在平台网页隐藏不回显。</div>
-    <div id="toast" class="toast"></div>
+    <div class="foot">点列表行 → 上方固定区看完整信息；「邮件」直接打开该邮箱邮件列表；「登录」全自动登录进账号。</div>
     <script src="popup.js"></script>
   </body>
 </html>
