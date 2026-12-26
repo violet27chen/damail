@@ -237,8 +237,12 @@ export const adminRoutes = new Hono<AppEnv>()
   .get('/accounts/:id/password', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
-    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true } });
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, vip: true } });
     if (!existing) return c.json({ error: 'not found' }, 404);
+    // VIP 账号密码不在网页展示，只允许带扩展标识的 VIP 登录扩展读取后自动填入谷歌登录页
+    if (existing.vip && c.req.header('x-damail-vip-ext') !== '1') {
+      return c.json({ error: L('VIP 账号密码不在平台展示，请使用 VIP 登录扩展自动登录', 'VIP passwords are hidden on the web; use the VIP login extension') }, 403);
+    }
     c.header('Cache-Control', 'no-store');
     return c.json({ password: await getAccountPassword(id) });
   })

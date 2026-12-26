@@ -1,0 +1,8 @@
+/* 隐藏谷歌密码页的「显示密码」开关，避免别人点开查看明文 */
+[aria-label*="Show password" i],
+[aria-label*="显示密码" i],
+[aria-label*="顯示密碼" i] {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

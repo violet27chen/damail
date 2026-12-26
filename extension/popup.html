@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>VIP 登录</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        background: #fffbeb;
+        color: #1e293b;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      .title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 15px;
+        font-weight: 800;
+        color: #92400e;
+      }
+      .refresh {
+        border: 1px solid #f59e0b;
+        background: #fff;
+        color: #92400e;
+        border-radius: 7px;
+        padding: 3px 9px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .server {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .server input {
+        flex: 1;
+        min-width: 0;
+        border: 1px solid #fcd34d;
+        border-radius: 7px;
+        padding: 4px 8px;
+        font-size: 12px;
+        color: #475569;
+        background: #fff;
+      }
+      .status {
+        font-size: 12px;
+        color: #64748b;
+        padding: 10px 2px;
+        line-height: 1.5;
+        word-break: break-word;
+      }
+      .status.error { color: #b91c1c; }
+      .status.ok { color: #15803d; }
+      .list { display: flex; flex-direction: column; gap: 8px; max-height: 380px; overflow-y: auto; }
+      .card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 10px;
+        border-radius: 11px;
+        border: 1px solid rgba(217, 119, 6, 0.35);
+        background: linear-gradient(135deg, #fef3c7, #ffffff);
+      }
+      .meta { min-width: 0; flex: 1; }
+      .email { font-size: 12.5px; font-weight: 700; color: #0f172a; word-break: break-all; }
+      .sub { font-size: 11px; color: #92400e; margin-top: 2px; }
+      .btn {
+        flex: none;
+        border: 1px solid #b45309;
+        background: linear-gradient(135deg, #fcd34d, #f59e0b);
+        color: #451a03;
+        font-weight: 700;
+        font-size: 12.5px;
+        border-radius: 8px;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+      .tip { margin-top: 10px; font-size: 11px; color: #92400e; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <div class="head">
+      <div class="title">♛ VIP 专属登录</div>
+      <button class="refresh" id="refresh" type="button">刷新</button>
+    </div>
+    <div class="server">
+      <input id="serverUrl" type="text" spellcheck="false" placeholder="http://172.18.27.24:8787" />
+    </div>
+    <div id="status" class="status">正在加载 VIP 账号…</div>
+    <div id="list" class="list"></div>
+    <div class="tip">点「登录」自动打开谷歌登录页填入账号密码并进入下一步，密码不会在页面或输入框明文显示。</div>
+    <script src="popup.js"></script>
+  </body>
+</html>

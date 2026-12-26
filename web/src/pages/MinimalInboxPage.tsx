@@ -1,6 +1,7 @@
 import {
   ArrowLeftOutlined,
   CheckOutlined,
+  ChromeOutlined,
   CopyOutlined,
   CrownFilled,
   DesktopOutlined,
@@ -907,6 +908,8 @@ export function MinimalInboxPage() {
             const totpCopied = copiedKey === `totp:${a.id}`;
             const pwdVisible = a.id in revealedPasswords;
             const pwdCopied = copiedKey === `pwd:${a.id}`;
+            // VIP 账号密码不在平台上展示，只通过专属浏览器扩展自动填入谷歌登录页
+            const showPwd = Boolean(vaultEntry?.hasPassword) && !a.vip;
             const syncError = a.enabled && a.status === 'error';
             const accountUnread = unreadOf(a);
             const hasManualRegion = Boolean(manualRegionOf(a));
@@ -989,7 +992,7 @@ export function MinimalInboxPage() {
                         {active && (
                           <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
                         )}
-                        {!vaultEntry?.description && !totp && !vaultEntry?.hasPassword && (
+                        {!vaultEntry?.description && !totp && !showPwd && (
                           <Popover
                             open={descEditId === a.id}
                             onOpenChange={(open) => {
@@ -1049,7 +1052,7 @@ export function MinimalInboxPage() {
                   </Popover>
                 )}
 
-                {(totp || vaultEntry?.hasPassword) && (
+                {(totp || showPwd) && (
                   <div className="minimal-account-extras" onClick={(e) => e.stopPropagation()}>
                     {totp && (
                       <button
@@ -1069,7 +1072,7 @@ export function MinimalInboxPage() {
                       </button>
                     )}
 
-                    {vaultEntry?.hasPassword && (
+                    {showPwd && (
                       <div className="minimal-pwd-box">
                         <span className="minimal-pwd-label">{zh ? '密码' : 'Pwd'}</span>
                         <span className={`minimal-pwd-value${pwdVisible ? ' is-revealed' : ''}`}>
@@ -1464,6 +1467,11 @@ export function MinimalInboxPage() {
                 <Button size="middle" icon={<DownloadOutlined />} onClick={() => setDownloadOpen(true)}>
                   {zh ? '下载客户端' : 'Get apps'}
                 </Button>
+                {hasVipAccounts && vipMode && (
+                  <Button size="middle" icon={<ChromeOutlined />} onClick={() => setDownloadOpen(true)}>
+                    {zh ? '登录扩展' : 'Login extension'}
+                  </Button>
+                )}
                 <Button
                   size="middle"
                   className="minimal-ai-help-btn"
@@ -1604,7 +1612,27 @@ export function MinimalInboxPage() {
               {zh ? '下载' : 'Download'}
             </span>
           </a>
+          <a
+            className="minimal-download-item"
+            href="/downloads/damail-vip-login-extension.zip"
+            download="706-VIP登录扩展.zip"
+          >
+            <ChromeOutlined className="minimal-download-icon" aria-hidden="true" />
+            <span className="minimal-download-meta">
+              <strong>{zh ? 'VIP 自动登录浏览器扩展' : 'VIP auto-login browser extension'}</strong>
+              <span>{zh ? 'Chrome / Edge · 自动填账号密码并提交，不回显密码' : 'Chrome / Edge · auto-fill and submit without showing password'}</span>
+            </span>
+            <span className="minimal-download-cta">
+              <DownloadOutlined aria-hidden="true" />
+              {zh ? '下载' : 'Download'}
+            </span>
+          </a>
         </div>
+        <p className="minimal-download-tip">
+          {zh
+            ? '浏览器扩展安装：下载后先解压文件夹 → 浏览器地址栏输入 chrome://extensions → 开启「开发者模式」→ 点「加载已解压的扩展程序」选中解压后的文件夹。装好后点扩展图标即可一键登录 VIP 谷歌账号。'
+            : 'Extension setup: unzip, open chrome://extensions, enable Developer mode, click Load unpacked and pick the unzipped folder. Click the extension icon to sign in to a VIP Google account.'}
+        </p>
         <p className="minimal-download-tip">
           {zh ? '安卓安装时若提示「未知来源应用」，允许一次即可；客户端内容仍从服务器实时加载，服务器升级无需重装。' : 'On Android, allow unknown sources once when prompted. Apps load from your server, so server updates need no reinstall.'}
         </p>
