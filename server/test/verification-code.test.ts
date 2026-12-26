@@ -68,6 +68,43 @@ Google LLC, 1600 Amphitheatre Pkwy, Mountain View, CA 94043`;
     assert.equal(extractVerificationCode('Action required', body), '629401');
   });
 
+  test('extracts Japanese verification codes', () => {
+    assert.equal(extractVerificationCode('認証コードのお知らせ', '認証コード：839201\n5分以内に入力してください。'), '839201');
+    assert.equal(extractVerificationCode('ログイン認証', '483920 が認証コードです。'), '483920');
+    assert.equal(extractVerificationCode('テスト', '認証コード: 1830df'), '1830df');
+  });
+
+  test('extracts Korean verification codes', () => {
+    assert.equal(extractVerificationCode('인증 안내', '인증번호 591024를 입력해 주세요.'), '591024');
+    assert.equal(extractVerificationCode('로그인 인증', '739104이 인증번호입니다.'), '739104');
+  });
+
+  test('extracts European language verification codes', () => {
+    assert.equal(extractVerificationCode('Verifizierung', 'Ihr Verifizierungscode lautet 481920.'), '481920');
+    assert.equal(extractVerificationCode('Vérification', 'Votre code de vérification est 629401.'), '629401');
+    assert.equal(extractVerificationCode('Verificación', 'Su código de verificación es 412890.'), '412890');
+    assert.equal(extractVerificationCode('Verificação', 'Código de verificação: 731942'), '731942');
+    assert.equal(extractVerificationCode('Verifica', 'Codice di verifica: 591024'), '591024');
+    assert.equal(extractVerificationCode('Verificatie', 'Uw verificatiecode is 412890.'), '412890');
+    assert.equal(extractVerificationCode('Podtwierdzenie', 'Kod weryfikacyjny: 839201'), '839201');
+    assert.equal(extractVerificationCode('Doğrulama', 'Doğrulama kodunuz: 481920'), '481920');
+  });
+
+  test('extracts Russian, Arabic, and Southeast Asian verification codes', () => {
+    assert.equal(extractVerificationCode('Подтверждение входа', 'Код подтверждения: 839201'), '839201');
+    assert.equal(extractVerificationCode('رمز التحقق', 'رمز التحقق الخاص بك هو 839201'), '839201');
+    assert.equal(extractVerificationCode('Verifikasi', 'Kode verifikasi Anda adalah 629401'), '629401');
+    assert.equal(extractVerificationCode('Xác nhận', 'Mã xác nhận của bạn là 412890'), '412890');
+    assert.equal(extractVerificationCode('ยืนยันตัวตน', 'รหัสยืนยันของคุณคือ 591024'), '591024');
+  });
+
+  test('rejects non-English promo, discount, and postal codes', () => {
+    assert.equal(extractVerificationCode('クーポン', 'クーポンコード 502026 をご利用ください。'), null);
+    assert.equal(extractVerificationCode('Rabatt', 'Ihr Rabattcode lautet 502026.'), null);
+    assert.equal(extractVerificationCode('Promotion', 'Utilisez le code promo 502026.'), null);
+    assert.equal(extractVerificationCode('할인 쿠폰', '할인 코드 502026 적용'), null);
+  });
+
   test('rejects link-only tokens, promo codes, orders, zip codes, prices, and normal mail', () => {
     assert.equal(
       extractVerificationCode(
