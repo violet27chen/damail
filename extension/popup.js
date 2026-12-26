@@ -6,9 +6,13 @@ const $ = (id) => document.getElementById(id);
 
 let serverUrlCache = DEFAULT_SERVER;
 let vaultState = { serverTimeMs: 0, receivedAt: 0, accounts: {} };
+let allAccounts = [];
 let renderedAccounts = [];
+let filterTab = 'all';
+let searchQuery = '';
 let timerHandle = null;
 let refreshingTotp = false;
+let toastTimer = null;
 const copiedUntil = {};
 
 async function getServerUrl() {
@@ -22,6 +26,14 @@ function setStatus(text, kind = '') {
   const el = $('status');
   el.className = `status${kind ? ` ${kind}` : ''}`;
   el.textContent = text;
+}
+
+function showToast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove('show'), 1400);
 }
 
 function headers() {
@@ -66,10 +78,10 @@ async function fetchVault() {
   return vaultState;
 }
 
-async function loadVipAccounts() {
+async function loadAccounts() {
   const server = await getServerUrl();
   $('serverUrl').value = server;
-  setStatus('正在加载 VIP 账号…');
+  setStatus('正在加载账号…');
   try {
     const [accRes] = await Promise.all([
       fetch(`${server}/api/v1/accounts`, { headers: headers(), credentials: 'omit', cache: 'no-store' }),
@@ -77,10 +89,9 @@ async function loadVipAccounts() {
     ]);
     if (!accRes.ok) throw new Error(`接口返回 ${accRes.status}（请确认已连内网且平台处于免登录模式）`);
     const list = await accRes.json();
-    const vips = (Array.isArray(list) ? list : []).filter((a) => a && a.vip);
-    renderedAccounts = vips;
-    renderList(vips);
-    setStatus(vips.length ? '' : '还没有标记为 VIP 的邮箱账号，可先去平台把账号标为 VIP。');
+    allAccounts = Array.isArray(list) ? list.filter((a) => a && a.id && a.email) : [];
+    renderedAccounts = allAccounts;
+    renderFiltered();
     startTotpTicker();
   } catch (err) {
     setStatus(`连不上平台：${err.message}。请确认电脑已连内网、服务已启动。`, 'error');
@@ -88,82 +99,143 @@ async function loadVipAccounts() {
   }
 }
 
-function renderList(accounts) {
+function filteredAccounts() {
+  const q = searchQuery.trim().toLowerCase();
+  return allAccounts.filter((a) => {
+    if (filterTab === 'vip' && !a.vip) return false;
+    if (filterTab === 'normal' && a.vip) return false;
+    if (q && !String(a.email).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function renderFiltered() {
   const container = $('list');
   container.innerHTML = '';
-  for (const a of accounts) {
-    const vaultEntry = vaultState.accounts[String(a.id)] || {};
-    const totp = vaultEntry.totp || null;
+  const filtered = filteredAccounts();
+  const vips = filtered.filter((a) => a.vip);
+  const normals = filtered.filter((a) => !a.vip);
+  renderedAccounts = allAccounts;
 
-    const card = document.createElement('div');
-    card.className = 'card';
-
-    const top = document.createElement('div');
-    top.className = 'card-top';
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    const email = document.createElement('div');
-    email.className = 'email';
-    email.textContent = a.email;
-    meta.appendChild(email);
-    if (a.geoRegion) {
-      const sub = document.createElement('div');
-      sub.className = 'sub';
-      sub.textContent = `代理出口 · ${a.geoRegion}`;
-      meta.appendChild(sub);
-    }
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn';
-    btn.textContent = '填入';
-    btn.title = '在谷歌登录当前页填入邮箱/密码/验证码并点下一步';
-    btn.addEventListener('click', () => void fillAccount(a, btn));
-
-    top.appendChild(meta);
-    top.appendChild(btn);
-    card.appendChild(top);
-
-    if (totp) {
-      const totpRow = document.createElement('div');
-      totpRow.className = 'totp-row';
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'totp-pill';
-      pill.title = '点击复制身份验证码';
-      const codeSpan = document.createElement('span');
-      codeSpan.className = 'totp-code';
-      codeSpan.dataset.accountId = String(a.id);
-      codeSpan.textContent = formatTotp(totp.code);
-      const timerSpan = document.createElement('span');
-      timerSpan.className = 'totp-timer';
-      timerSpan.dataset.timerFor = String(a.id);
-      pill.appendChild(codeSpan);
-      pill.appendChild(timerSpan);
-      pill.addEventListener('click', async () => {
-        const clean = String(totp.code || '').replace(/\s+/g, '');
-        await copyText(clean);
-        copiedUntil[String(a.id)] = Date.now() + 1500;
-        timerSpan.textContent = '已复制';
-      });
-
-      const hint = document.createElement('span');
-      hint.className = 'totp-hint';
-      hint.textContent = '点码复制';
-      totpRow.appendChild(pill);
-      totpRow.appendChild(hint);
-      card.appendChild(totpRow);
-    }
-
-    container.appendChild(card);
+  if (!allAccounts.length) {
+    setStatus('还没有账号，可先去平台添加邮箱。');
+    return;
   }
+
+  if (!filtered.length) {
+    setStatus('没有匹配的邮箱账号。');
+    return;
+  }
+
+  setStatus('');
+
+  const appendGroup = (title, list, isVip) => {
+    if (!list.length) return;
+    const head = document.createElement('div');
+    head.className = `group-head${isVip ? ' is-vip' : ''}`;
+    head.textContent = `${title} (${list.length})`;
+    container.appendChild(head);
+    for (const a of list) container.appendChild(buildCard(a));
+  };
+
+  appendGroup('VIP 专属', vips, true);
+  appendGroup('普通邮箱', normals, false);
   tickTotpTimers();
+}
+
+function buildCard(a) {
+  const vaultEntry = vaultState.accounts[String(a.id)] || {};
+  const totp = vaultEntry.totp || null;
+
+  const card = document.createElement('div');
+  card.className = `card${a.vip ? ' is-vip' : ''}`;
+  card.dataset.accountCard = String(a.id);
+
+  const top = document.createElement('div');
+  top.className = 'card-top';
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+
+  const emailRow = document.createElement('div');
+  emailRow.className = 'email-row';
+  emailRow.title = '点击复制邮箱地址';
+  const email = document.createElement('div');
+  email.className = 'email';
+  email.textContent = a.email;
+  emailRow.appendChild(email);
+  if (a.vip) {
+    const badge = document.createElement('span');
+    badge.className = 'vip-badge';
+    badge.textContent = 'VIP';
+    emailRow.appendChild(badge);
+  }
+  const copyTag = document.createElement('span');
+  copyTag.className = 'copy-email-tag';
+  copyTag.textContent = '复制';
+  emailRow.appendChild(copyTag);
+  emailRow.addEventListener('click', async () => {
+    await copyText(a.email);
+    showToast(`已复制邮箱 ${a.email}`);
+  });
+  meta.appendChild(emailRow);
+
+  if (a.geoRegion) {
+    const sub = document.createElement('div');
+    sub.className = 'sub';
+    sub.textContent = `代理出口 · ${a.geoRegion}`;
+    meta.appendChild(sub);
+  }
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `btn${a.vip ? '' : ' normal'}`;
+  btn.textContent = '填入';
+  btn.title = '在谷歌登录当前页填入邮箱/密码/验证码并点下一步';
+  btn.addEventListener('click', () => void fillAccount(a, btn));
+
+  top.appendChild(meta);
+  top.appendChild(btn);
+  card.appendChild(top);
+
+  const totpRow = document.createElement('div');
+  totpRow.className = 'totp-row';
+  if (totp) {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'totp-pill';
+    pill.title = '点击复制身份验证码';
+    const codeSpan = document.createElement('span');
+    codeSpan.className = 'totp-code';
+    codeSpan.dataset.accountId = String(a.id);
+    codeSpan.textContent = formatTotp(totp.code);
+    const timerSpan = document.createElement('span');
+    timerSpan.className = 'totp-timer';
+    timerSpan.dataset.timerFor = String(a.id);
+    pill.appendChild(codeSpan);
+    pill.appendChild(timerSpan);
+    pill.addEventListener('click', async () => {
+      const clean = String(totp.code || '').replace(/\s+/g, '');
+      await copyText(clean);
+      copiedUntil[String(a.id)] = Date.now() + 1500;
+      timerSpan.textContent = '已复制';
+      showToast(`已复制验证码 ${clean}`);
+    });
+    totpRow.appendChild(pill);
+  } else {
+    const noTotp = document.createElement('span');
+    noTotp.className = 'no-totp';
+    noTotp.textContent = '未配置身份验证码';
+    totpRow.appendChild(noTotp);
+  }
+
+  card.appendChild(totpRow);
+  return card;
 }
 
 function tickTotpTimers() {
   const now = serverNow();
   let needRefresh = false;
-  for (const a of renderedAccounts) {
+  for (const a of allAccounts) {
     const totp = vaultState.accounts[String(a.id)]?.totp;
     if (!totp) continue;
     const remainingSec = Math.max(0, Math.ceil((totp.expiresAt - now) / 1000));
@@ -177,7 +249,7 @@ function tickTotpTimers() {
     refreshingTotp = true;
     fetchVault()
       .then(() => {
-        for (const a of renderedAccounts) {
+        for (const a of allAccounts) {
           const totp = vaultState.accounts[String(a.id)]?.totp;
           const el = document.querySelector(`.totp-code[data-account-id="${a.id}"]`);
           if (totp && el) el.textContent = formatTotp(totp.code);
@@ -222,32 +294,36 @@ async function fillAccount(account, btn) {
     const targetTab = await findGoogleLoginTab();
     if (!targetTab) {
       await chrome.tabs.create({ url: 'https://accounts.google.com/', active: true });
-      setStatus('已打开一个谷歌登录页。请手动输邮箱进入密码页后，再点本扩展的「填入」。', 'ok');
+      setStatus('已打开一个谷歌登录页。请手动到对应页面后，再点本扩展的填入按钮。', 'ok');
       btn.disabled = false;
       return;
     }
 
-    const [pwdRes] = await Promise.all([
+    // 全部账号（VIP + 普通）都支持自动填入密码；带扩展标识请求头供接口放行 VIP 密码
+    const [vaultRes, pwdRes] = await Promise.all([
+      fetchVault().catch(() => null),
       fetch(`${serverUrlCache}/api/admin/accounts/${account.id}/password`, {
         method: 'GET',
         headers: headers(),
         credentials: 'omit',
         cache: 'no-store',
       }),
-      fetchVault().catch(() => null),
     ]);
-    if (!pwdRes.ok) {
-      const data = await pwdRes.json().catch(() => ({}));
-      throw new Error(data.error || `读取密码失败（${pwdRes.status}）`);
+    void vaultRes;
+
+    if (!pwdRes || !pwdRes.ok) {
+      const data = pwdRes ? await pwdRes.json().catch(() => ({})) : {};
+      throw new Error((data && data.error) || `读取密码失败（${pwdRes ? pwdRes.status : '网络'}）`);
     }
-    const { password } = await pwdRes.json();
+    const pwdData = await pwdRes.json();
+    const password = pwdData.password || '';
     const freshTotp = vaultState.accounts[String(account.id)]?.totp?.code || '';
 
     await chrome.tabs.update(targetTab.id, { active: true });
     const reply = await sendFillToTab(targetTab.id, {
       type: 'VIP_FILL',
       email: account.email,
-      password: password || '',
+      password,
       totp: freshTotp,
     });
 
@@ -271,12 +347,25 @@ async function fillAccount(account, btn) {
   }
 }
 
-$('refresh').addEventListener('click', () => void loadVipAccounts());
+$('refresh').addEventListener('click', () => void loadAccounts());
 $('serverUrl').addEventListener('change', async (e) => {
   const value = (e.target.value || '').trim().replace(/\/+$/, '') || DEFAULT_SERVER;
   await chrome.storage.local.set({ serverUrl: value });
   serverUrlCache = value;
-  void loadVipAccounts();
+  void loadAccounts();
 });
+$('searchInput').addEventListener('input', (e) => {
+  searchQuery = e.target.value || '';
+  renderFiltered();
+});
+for (const tabBtn of document.querySelectorAll('.tabs button')) {
+  tabBtn.addEventListener('click', () => {
+    filterTab = tabBtn.dataset.tab || 'all';
+    for (const b of document.querySelectorAll('.tabs button')) {
+      b.classList.toggle('active', b === tabBtn);
+    }
+    renderFiltered();
+  });
+}
 
-void loadVipAccounts();
+void loadAccounts();

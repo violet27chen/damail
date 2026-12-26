@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "706工坊 VIP 登录助手",
-  "version": "1.2.2",
-  "description": "在谷歌登录页一键填入 VIP 邮箱、密码、身份验证码并进入下一步，密码不回显；扩展内可直接查看和复制身份验证码，返回密码页自动跳回。",
+  "name": "706工坊 谷歌邮箱助手",
+  "version": "1.3.0",
+  "description": "扩展内查看并复制全部邮箱的身份验证码，所有账号都能在谷歌登录页一键填入账号密码并下一步；VIP 密码在网页隐藏不回显，验证通过后返回密码页自动跳回。",
   "permissions": ["storage", "tabs", "scripting", "clipboardWrite"],
   "host_permissions": [
     "http://172.18.27.24:8787/*",
@@ -10,7 +10,7 @@
     "https://myaccount.google.com/*"
   ],
   "action": {
-    "default_title": "VIP 登录 / 填入",
+    "default_title": "谷歌邮箱助手 / 填入",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

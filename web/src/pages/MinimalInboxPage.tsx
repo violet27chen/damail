@@ -1587,12 +1587,12 @@ export function MinimalInboxPage() {
           <a
             className="minimal-download-item"
             href="/downloads/damail-vip-login-extension.zip"
-            download="706-VIP登录扩展.zip"
+            download="706-谷歌邮箱助手.zip"
           >
             <ChromeOutlined className="minimal-download-icon" aria-hidden="true" />
             <span className="minimal-download-meta">
-              <strong>{zh ? 'VIP 自动登录浏览器扩展' : 'VIP auto-login browser extension'}</strong>
-              <span>{zh ? 'Chrome / Edge · 一键填入账号密码/身份验证码，扩展内可看验证码' : 'Chrome / Edge · one-click fill for email/password/TOTP'}</span>
+              <strong>{zh ? '谷歌邮箱助手浏览器扩展' : 'Gmail helper browser extension'}</strong>
+              <span>{zh ? 'Chrome / Edge · 全部账号一键填账号密码登录 + 动态验证码查看复制' : 'Chrome / Edge · one-click password/code fill & TOTP codes for all accounts'}</span>
             </span>
             <span className="minimal-download-cta">
               <DownloadOutlined aria-hidden="true" />
@@ -1602,8 +1602,8 @@ export function MinimalInboxPage() {
         </div>
         <p className="minimal-download-tip">
           {zh
-            ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。用法：谷歌登录到密码或验证码页时，点扩展图标里的「填入」自动填写并下一步；动态验证码也可在扩展里直接查看、点击复制。'
-            : 'Extension setup/update: unzip over the old folder, open chrome://extensions, enable Developer mode, then Load unpacked (first time) or click Reload on the extension card. On a Google sign-in step, click the extension icon and press "填入" to fill & continue, or click the code to copy it.'}
+            ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。用法：全部账号都能在扩展里一键「填入」邮箱/密码/验证码自动登录，也能直接点验证码或邮箱复制。VIP 密码在平台网页隐藏不回显，普通账号密码在平台卡片上也能查看。'
+            : 'Extension setup/update: unzip over the old folder, open chrome://extensions, enable Developer mode, then Load unpacked (first time) or click Reload on the extension card. All accounts can auto-fill email/password/TOTP in the current tab or copy codes/emails with one click. VIP passwords stay hidden on the web and never echo in the login box.'}
         </p>
         <p className="minimal-download-tip">
           {zh ? '安卓安装时若提示「未知来源应用」，允许一次即可；客户端内容仍从服务器实时加载，服务器升级无需重装。' : 'On Android, allow unknown sources once when prompted. Apps load from your server, so server updates need no reinstall.'}
