@@ -193,6 +193,34 @@
   color: #ffffff;
 }
 
+/* 公共统一说明横幅：独立展示在账号卡片上方，与各账号备注分开 */
+.minimal-global-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  color: #1e3a8a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.minimal-global-note-icon {
+  flex: none;
+  margin-top: 3px;
+  font-size: 14px;
+  color: #2563eb;
+}
+
+.minimal-global-note-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .minimal-account-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));

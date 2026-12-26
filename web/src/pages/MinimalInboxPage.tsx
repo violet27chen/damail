@@ -6,6 +6,7 @@ import {
   EditOutlined,
   ExclamationCircleOutlined,
   EyeInvisibleOutlined,
+  InfoCircleOutlined,
   EyeOutlined,
   PaperClipOutlined,
   ReloadOutlined,
@@ -204,26 +205,29 @@ export function MinimalInboxPage() {
     };
   }, [accounts.data, qc]);
 
-  // 一键把统一的账号说明覆盖到全部邮箱账号（仅更新保险库备注，不重启同步）
-  const applyBatchNote = async () => {
+  // 公共统一说明：独立存储在服务端，与各账号卡片自己的备注互不影响
+  const globalNoteQuery = useQuery({
+    queryKey: ['inbox-note'],
+    queryFn: () => api<{ text: string }>('/api/admin/inbox-note'),
+    staleTime: 30_000,
+  });
+  const globalNoteText = (globalNoteQuery.data?.text ?? '').trim();
+
+  const openGlobalNoteModal = () => {
+    setBatchNoteText(globalNoteText || '可登录自己设备和谷歌，禁止修改密码');
+    setBatchNoteOpen(true);
+  };
+
+  const saveGlobalNote = async () => {
     if (batchNoteSaving) return;
-    const text = batchNoteText.trim();
     setBatchNoteSaving(true);
     try {
-      const results = await Promise.allSettled(
-        accountList.map((a) =>
-          api(`/api/admin/accounts/${a.id}`, { method: 'PATCH', body: { description: text || null } }),
-        ),
-      );
-      await qc.invalidateQueries({ queryKey: ['account-vault'] });
-      void qc.invalidateQueries({ queryKey: ['admin-accounts'] });
-      const failed = results.filter((r) => r.status === 'rejected').length;
-      if (failed > 0) {
-        message.warning(zh ? `已更新大部分账号，有 ${failed} 个失败，请重试` : `Updated most accounts; ${failed} failed`);
-      } else {
-        message.success(zh ? `已为全部 ${accountList.length} 个账号设置统一说明` : 'Applied to all mailboxes');
-        setBatchNoteOpen(false);
-      }
+      await api('/api/admin/inbox-note', { method: 'PUT', body: { text: batchNoteText.trim() } });
+      await qc.invalidateQueries({ queryKey: ['inbox-note'] });
+      message.success(zh ? '公共统一说明已保存' : 'Shared note saved');
+      setBatchNoteOpen(false);
+    } catch (err) {
+      message.error((err as Error).message);
     } finally {
       setBatchNoteSaving(false);
     }
@@ -828,17 +832,15 @@ export function MinimalInboxPage() {
                 onChange={(e) => setMailboxFilter(e.target.value)}
               />
             )}
-            {accountList.length > 1 && (
-              <Button
-                type="text"
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => setBatchNoteOpen(true)}
-                style={{ fontSize: 12.5, color: '#475569' }}
-              >
-                {zh ? '统一说明' : 'Set note for all'}
-              </Button>
-            )}
+            <Button
+              type="text"
+              size="small"
+              icon={<EditOutlined />}
+              onClick={openGlobalNoteModal}
+              style={{ fontSize: 12.5, color: '#475569' }}
+            >
+              {zh ? '统一说明' : 'Shared note'}
+            </Button>
             {accountList.length > 1 && (
               <Button
                 type="text"
@@ -870,6 +872,13 @@ export function MinimalInboxPage() {
             )}
           </div>
         </div>
+
+        {globalNoteText && !accountsCollapsed && (
+          <div className="minimal-global-note" role="note">
+            <InfoCircleOutlined className="minimal-global-note-icon" aria-hidden="true" />
+            <span className="minimal-global-note-text">{globalNoteText}</span>
+          </div>
+        )}
 
         <div
           className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}${accountsCollapsed ? ' is-collapsed' : ''}`}
@@ -1430,26 +1439,26 @@ export function MinimalInboxPage() {
 
       <Modal
         open={batchNoteOpen}
-        title={zh ? '统一设置账号说明' : 'Set account note for all'}
-        okText={zh ? `应用到全部 ${accountList.length} 个账号` : 'Apply to all'}
+        title={zh ? '编辑公共统一说明' : 'Edit shared note'}
+        okText={zh ? '保存' : 'Save'}
         cancelText={zh ? '取消' : 'Cancel'}
         confirmLoading={batchNoteSaving}
-        onOk={() => void applyBatchNote()}
+        onOk={() => void saveGlobalNote()}
         onCancel={() => setBatchNoteOpen(false)}
         destroyOnHidden
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
-          <Input
-            maxLength={200}
+          <Input.TextArea
+            rows={2}
+            maxLength={300}
             value={batchNoteText}
             onChange={(e) => setBatchNoteText(e.target.value)}
-            placeholder={zh ? '输入账号说明…' : 'Account note…'}
-            onPressEnter={() => void applyBatchNote()}
+            placeholder={zh ? '输入公共使用规则，如：可登录自己设备和谷歌，禁止修改密码' : 'Shared note for all accounts…'}
           />
           <span style={{ fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>
             {zh
-              ? '这段说明会覆盖全部邮箱账号现有的说明，显示在每张邮箱卡片上；清空后保存则清除所有账号的说明。不会重启邮箱同步。'
-              : 'This note overwrites the note on every mailbox card. Saving an empty note clears them all.'}
+              ? '这段公共说明会单独显示在「收件邮箱」列表上方，所有账号共用这一条；不会改动各账号卡片上各自的说明。清空保存则不显示该横幅。'
+              : 'Shown as a single banner above the mailbox list. Per-account notes are not changed; leave empty to hide.'}
           </span>
         </div>
       </Modal>

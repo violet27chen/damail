@@ -5,7 +5,7 @@ import { requireSession, type AppEnv } from '../auth/index.js';
 import { config } from '../config.js';
 import { toolCatalog } from '../mcp/server.js';
 import { db } from '../db/index.js';
-import { accounts, apiKeys, folders, proxies, type SendAlias } from '../db/schema.js';
+import { accounts, apiKeys, folders, proxies, settings, type SendAlias } from '../db/schema.js';
 import { decryptSecret, encryptSecret, generateApiKey, sha256 } from '../lib/crypto.js';
 import { errorMessage } from '../lib/db-errors.js';
 import { syncEngine } from '../sync/engine.js';
@@ -159,6 +159,22 @@ export const adminRoutes = new Hono<AppEnv>()
   .get('/providers', (c) => c.json(providers))
   // 邮箱表单里「同步间隔：默认（N 分钟）」用
   .get('/sync-defaults', (c) => c.json({ pollIntervalSec: Math.round(config.pollIntervalMs / 1000) }))
+
+  // 极简收件箱顶部公共说明（所有账号共用一条，与各账号卡片自己的备注互不影响）
+  .get('/inbox-note', async (c) => {
+    const row = await db.query.settings.findFirst({ where: eq(settings.key, 'minimal-inbox-note') });
+    const raw = (row?.value as { text?: unknown } | null | undefined)?.text;
+    return c.json({ text: typeof raw === 'string' ? raw : '' });
+  })
+  .put('/inbox-note', async (c) => {
+    const body = z.object({ text: z.string().max(300) }).parse(await c.req.json().catch(() => ({})));
+    const value = { text: body.text.trim() };
+    await db
+      .insert(settings)
+      .values({ key: 'minimal-inbox-note', value, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+    return c.json(value);
+  })
 
   // 发件人品牌图标，查不到时前端显示名字首字母
   .get('/icons/:domain', async (c) => {
