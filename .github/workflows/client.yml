@@ -112,3 +112,27 @@ jobs:
             sleep 5
           done
           gh release upload "$GITHUB_REF_NAME" client/android/app/build/outputs/apk/release/app-release.apk --clobber
+
+  publish:
+    name: 同步到网页下载目录
+    needs: [windows, android]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: 更新 web/public/downloads 并推送
+        shell: bash
+        run: |
+          mkdir -p web/public/downloads
+          cp artifacts/damail-windows-exe/*.exe web/public/downloads/damail-windows-setup.exe
+          cp artifacts/damail-android-apk/*.apk web/public/downloads/damail-android.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/public/downloads/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(client): refresh downloadable Windows and Android builds"
+            git push origin HEAD:main
+          fi

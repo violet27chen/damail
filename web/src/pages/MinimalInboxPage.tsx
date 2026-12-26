@@ -2,14 +2,17 @@ import {
   ArrowLeftOutlined,
   CheckOutlined,
   CopyOutlined,
+  DesktopOutlined,
   DownloadOutlined,
   EditOutlined,
+  MobileOutlined,
   ExclamationCircleOutlined,
   EyeInvisibleOutlined,
   InfoCircleOutlined,
   EyeOutlined,
   PaperClipOutlined,
   ReloadOutlined,
+  RobotOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   SettingOutlined,
@@ -17,7 +20,7 @@ import {
   TranslationOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Input, Popover, Select, Spin, Tag } from 'antd';
+import { Alert, App, Button, Empty, Flex, Input, Modal, Popover, Select, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -39,6 +42,7 @@ import { SenderAvatar } from '../components/SenderAvatar';
 import { useAccounts, useFolders } from '../hooks/data';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
+import { AI_HELP_PROMPT } from '../lib/aiHelpPrompt';
 import { folderLabel, formatAddress, formatSize, fullDate, shortDate, sortFolders } from '../lib/format';
 import { isAggregateFolder } from '../lib/folderTree';
 import { cacheTranslation } from '../lib/readerCache';
@@ -144,6 +148,7 @@ export function MinimalInboxPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [retryingAccountId, setRetryingAccountId] = useState<number | null>(null);
   const [markingRead, setMarkingRead] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const markedReadRef = useRef(new Set<number>());
 
   const refreshMs = resolveRefreshIntervalMs(accountList, activeAccount ? activeAccount.id : null, defaultPollSec);
@@ -497,6 +502,15 @@ export function MinimalInboxPage() {
     setCopiedKey(key);
     window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1500);
+  };
+
+  const onCopyAiHelp = async () => {
+    const ok = await copyText(AI_HELP_PROMPT);
+    if (ok) {
+      message.success(zh ? '已复制使用提示词，粘贴发给 AI 即可' : 'Prompt copied — paste it into your AI chat');
+    } else {
+      message.error(zh ? '复制失败，请检查浏览器剪贴板权限' : 'Copy failed; please check clipboard permission');
+    }
   };
 
   const onCopyEmail = async (email: string) => {
@@ -1197,6 +1211,17 @@ export function MinimalInboxPage() {
                 >
                   {refreshing ? (zh ? '刷新中…' : 'Refreshing…') : zh ? '刷新' : 'Refresh'}
                 </Button>
+                <Button size="middle" icon={<DownloadOutlined />} onClick={() => setDownloadOpen(true)}>
+                  {zh ? '下载客户端' : 'Get apps'}
+                </Button>
+                <Button
+                  size="middle"
+                  className="minimal-ai-help-btn"
+                  icon={<RobotOutlined />}
+                  onClick={() => void onCopyAiHelp()}
+                >
+                  {zh ? '不会用，发给AI教你用' : 'Ask AI to guide me'}
+                </Button>
               </div>
             </div>
 
@@ -1404,6 +1429,51 @@ export function MinimalInboxPage() {
           </>
         )}
       </section>
+
+      <Modal
+        open={downloadOpen}
+        onCancel={() => setDownloadOpen(false)}
+        footer={null}
+        title={zh ? '下载客户端' : 'Download apps'}
+        width={460}
+      >
+        <p className="minimal-download-tip">
+          {zh
+            ? '装到桌面或手机后不用每次记内网地址：首次打开填一次服务器地址即可永久记住；没连内网或服务器未启动时会有友好提示，不会直接报错。'
+            : 'Open without typing the LAN address each time: enter your server URL once and it is remembered. Offline shows a friendly hint instead of a browser error.'}
+        </p>
+        <div className="minimal-download-list">
+          <a
+            className="minimal-download-item"
+            href="/downloads/damail-windows-setup.exe"
+            download="706工坊谷歌邮箱平台-Windows.exe"
+          >
+            <DesktopOutlined className="minimal-download-icon" aria-hidden="true" />
+            <span className="minimal-download-meta">
+              <strong>{zh ? 'Windows 客户端' : 'Windows app'}</strong>
+              <span>{zh ? '安装版 .exe · 约 1.9 MB' : 'Installer .exe · ~1.9 MB'}</span>
+            </span>
+            <span className="minimal-download-cta">
+              <DownloadOutlined aria-hidden="true" />
+              {zh ? '下载' : 'Download'}
+            </span>
+          </a>
+          <a className="minimal-download-item" href="/downloads/damail-android.apk" download="706工坊谷歌邮箱平台-Android.apk">
+            <MobileOutlined className="minimal-download-icon" aria-hidden="true" />
+            <span className="minimal-download-meta">
+              <strong>{zh ? '安卓客户端' : 'Android app'}</strong>
+              <span>{zh ? '安装包 .apk · 约 640 KB' : 'Package .apk · ~640 KB'}</span>
+            </span>
+            <span className="minimal-download-cta">
+              <DownloadOutlined aria-hidden="true" />
+              {zh ? '下载' : 'Download'}
+            </span>
+          </a>
+        </div>
+        <p className="minimal-download-tip">
+          {zh ? '安卓安装时若提示「未知来源应用」，允许一次即可；客户端内容仍从服务器实时加载，服务器升级无需重装。' : 'On Android, allow unknown sources once when prompted. Apps load from your server, so server updates need no reinstall.'}
+        </p>
+      </Modal>
     </div>
   );
 }
