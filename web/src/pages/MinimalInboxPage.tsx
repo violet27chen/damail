@@ -176,35 +176,42 @@ export function MinimalInboxPage() {
     refetchOnWindowFocus: true,
   });
 
-  // 绑定了代理的账号：打开收件箱时若还没检测过（或超过 12 小时 / 换了代理），让服务端经代理检测出口地区
+  // 绑定了代理/代理组的账号：进入页面和之后每 20 秒检查一次，出口地区没测出来前会持续重试直到测出
   const GEO_TTL_MS = 12 * 3600_000;
-  const geoRequestedRef = useRef(false);
+  const geoInflightRef = useRef(false);
   useEffect(() => {
-    if (!accounts.data || geoRequestedRef.current) return;
-    const now = Date.now();
-    const ids = accounts.data
-      .filter((a) => {
-        if (!a.proxyId && !a.proxyGroupId) return false;
-        const identity = a.proxyId ?? a.proxyGroupId;
-        if (!a.geoCheckedAt || a.geoProxyId !== identity) return true;
-        const checked = Date.parse(a.geoCheckedAt);
-        const ttl = a.geoError && a.geoError !== 'direct' ? 60_000 : GEO_TTL_MS;
-        return !Number.isFinite(checked) || now - checked > ttl;
-      })
-      .map((a) => a.id);
-    if (!ids.length) return;
-    geoRequestedRef.current = true;
-    let cancelled = false;
-    void api<{ accounts: Record<string, unknown> }>('/api/admin/accounts/geo/refresh', { method: 'POST', body: { ids } })
-      .then(() => {
-        if (!cancelled) return qc.invalidateQueries({ queryKey: ['accounts'] });
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) geoRequestedRef.current = false;
-      });
+    if (!accounts.data) return;
+    let mounted = true;
+    const tick = () => {
+      if (!mounted || geoInflightRef.current || !accounts.data) return;
+      const now = Date.now();
+      const ids = accounts.data
+        .filter((a) => {
+          if (!a.proxyId && !a.proxyGroupId) return false;
+          const identity = a.proxyId ?? a.proxyGroupId;
+          if (!a.geoCheckedAt || a.geoProxyId !== identity) return true;
+          const checked = Date.parse(a.geoCheckedAt);
+          const ttl = a.geoError && a.geoError !== 'direct' ? 30_000 : GEO_TTL_MS;
+          return !Number.isFinite(checked) || now - checked > ttl;
+        })
+        .map((a) => a.id);
+      if (!ids.length) return;
+      geoInflightRef.current = true;
+      void api<{ accounts: Record<string, unknown> }>('/api/admin/accounts/geo/refresh', { method: 'POST', body: { ids } })
+        .then(() => {
+          if (mounted) return qc.invalidateQueries({ queryKey: ['accounts'] });
+          return undefined;
+        })
+        .catch(() => {})
+        .finally(() => {
+          geoInflightRef.current = false;
+        });
+    };
+    tick();
+    const timer = window.setInterval(tick, 20_000);
     return () => {
-      cancelled = true;
+      mounted = false;
+      window.clearInterval(timer);
     };
   }, [accounts.data, qc]);
 

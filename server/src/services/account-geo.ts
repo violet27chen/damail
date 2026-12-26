@@ -1,7 +1,8 @@
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { accounts, settings } from '../db/schema.js';
-import { accountProxyUrl, describeProxyError, fetchVia } from './proxy.js';
+import { describeProxyError, fetchVia, proxyUrlById } from './proxy.js';
+import { pickGroupProxy } from './proxy-groups.js';
 
 /** 经账号配置的代理出口检测到的地区（国家/地区代码 + 出口 IP），缓存 12 小时 */
 export type AccountGeo = {
@@ -15,9 +16,9 @@ export type AccountGeo = {
 
 const KEY_PREFIX = 'account-geo:';
 const GEO_TTL_MS = 12 * 3600_000;
-/** 检测失败时快速重试，不长期停留在未知状态 */
-const GEO_ERROR_TTL_MS = 60_000;
-const REQUEST_TIMEOUT_MS = 8_000;
+/** 检测失败时快速重试，不长期停留在检测中 */
+const GEO_ERROR_TTL_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 const geoKey = (accountId: number) => `${KEY_PREFIX}${accountId}`;
 
@@ -86,8 +87,8 @@ function geoNeedsRefresh(geo: AccountGeo | undefined, proxyId: number | null, pr
   return Date.now() - checked > ttl;
 }
 
-async function detectViaCloudflare(proxy: string | undefined): Promise<{ region: string | null; ip: string | null }> {
-  const res = await fetchVia(proxy, 'https://www.cloudflare.com/cdn-cgi/trace', {
+async function detectViaCloudflare(proxy: string | undefined, url = 'https://www.cloudflare.com/cdn-cgi/trace'): Promise<{ region: string | null; ip: string | null }> {
+  const res = await fetchVia(proxy, url, {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: { accept: 'text/plain' },
   });
@@ -113,6 +114,23 @@ async function detectViaIpinfo(proxy: string | undefined): Promise<{ region: str
   const region = normalizeRegion(data.country);
   if (!region) throw new Error('ipinfo returned no country');
   return { region, ip: typeof data.ip === 'string' ? data.ip : null };
+}
+
+/** 同一节点上依次尝试 Cloudflare 域名、1.1.1.1 直连 trace 和 ipinfo，任一成功即可 */
+async function detectWithProxy(proxy: string): Promise<{ region: string | null; ip: string | null }> {
+  let firstErr: unknown;
+  for (const url of [undefined, 'https://1.1.1.1/cdn-cgi/trace'] as const) {
+    try {
+      return await detectViaCloudflare(proxy, url);
+    } catch (err) {
+      firstErr ??= err;
+    }
+  }
+  try {
+    return await detectViaIpinfo(proxy);
+  } catch {
+    throw firstErr;
+  }
 }
 
 const inflight = new Map<number, Promise<AccountGeo | null>>();
@@ -142,26 +160,36 @@ export async function detectAccountGeo(accountId: number, opts: { force?: boolea
     if (!account.proxyId && !account.proxyGroupId) {
       error = 'direct';
     } else {
-      let proxyUrl: string | undefined;
-      try {
-        proxyUrl = await accountProxyUrl(account);
-      } catch (err) {
-        error = err instanceof Error ? err.message : String(err);
-      }
-      if (!proxyUrl && !error) error = 'proxy not found';
-      if (proxyUrl) {
+      // 代理组：抽到失败节点时自动换组内下一个节点重试，最多试 5 个
+      const maxAttempts = account.proxyGroupId ? 5 : 1;
+      for (let i = 0; i < maxAttempts && !region; i++) {
+        let proxyUrl: string | undefined;
         try {
-          const result = await detectViaCloudflare(proxyUrl);
+          if (account.proxyGroupId) {
+            const node = await pickGroupProxy(account.proxyGroupId);
+            if (!node) {
+              error = 'group has no nodes';
+              break;
+            }
+            proxyUrl = await proxyUrlById(node.id);
+          } else {
+            proxyUrl = await proxyUrlById(account.proxyId);
+          }
+        } catch (err) {
+          error = describeProxyError(err);
+          continue;
+        }
+        if (!proxyUrl) {
+          error = 'proxy not found';
+          continue;
+        }
+        try {
+          const result = await detectWithProxy(proxyUrl);
           region = result.region;
           ip = result.ip;
-        } catch (firstErr) {
-          try {
-            const result = await detectViaIpinfo(proxyUrl);
-            region = result.region;
-            ip = result.ip;
-          } catch {
-            error = describeProxyError(firstErr);
-          }
+          error = null;
+        } catch (err) {
+          error = describeProxyError(err);
         }
       }
     }
