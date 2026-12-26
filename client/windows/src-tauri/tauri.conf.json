@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "identifier": "com.damail.client",
   "build": {
-    "frontendDist": "../launcher"
+    "frontendDist": "../../launcher"
   },
   "app": {
     "windows": [
