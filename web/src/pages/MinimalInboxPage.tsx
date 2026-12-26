@@ -1014,85 +1014,87 @@ export function MinimalInboxPage() {
               </div>
             </div>
 
-            {isAll && (
-              <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换分类' : 'Categories'}>
-                {(
-                  [
-                    ['everything', zh ? '全部' : 'All', allCounts.everything],
-                    ['inbox', zh ? '收件箱' : 'Inbox', allCounts.inbox],
-                    ['junk', zh ? '垃圾邮件' : 'Junk', allCounts.junk],
-                    ['trash', zh ? '已删除' : 'Deleted', allCounts.trash],
-                  ] as Array<[AllView, string, number]>
-                ).map(([key, label, n]) => {
-                  const active = allView === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`minimal-folder-tab${active ? ' is-active' : ''}`}
-                      onClick={() => setAllView(key)}
-                    >
-                      <span>{label}</span>
-                      {n > 0 && <span className="minimal-folder-tab-count">{n > 99 ? '99+' : n}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <div className="minimal-filter-bar">
+              {isAll && (
+                <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换分类' : 'Categories'}>
+                  {(
+                    [
+                      ['everything', zh ? '全部' : 'All', allCounts.everything],
+                      ['inbox', zh ? '收件箱' : 'Inbox', allCounts.inbox],
+                      ['junk', zh ? '垃圾邮件' : 'Junk', allCounts.junk],
+                      ['trash', zh ? '已删除' : 'Deleted', allCounts.trash],
+                    ] as Array<[AllView, string, number]>
+                  ).map(([key, label, n]) => {
+                    const active = allView === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`minimal-folder-tab${active ? ' is-active' : ''}`}
+                        onClick={() => setAllView(key)}
+                      >
+                        <span>{label}</span>
+                        {n > 0 && <span className="minimal-folder-tab-count">{n > 99 ? '99+' : n}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-            {activeAccount && accountFolders.length > 1 && (
-              <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换文件夹' : 'Folders'}>
-                {(() => {
-                  const total = accountFolders.reduce((n, f) => n + f.localCount, 0);
-                  const active = folderId === null || !activeFolder;
-                  return (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`minimal-folder-tab${active ? ' is-active' : ''}`}
-                      onClick={() => setAccount(activeAccount.id)}
-                    >
-                      <span>{zh ? '全部' : 'All'}</span>
-                      {total > 0 && <span className="minimal-folder-tab-count">{total > 99 ? '99+' : total}</span>}
-                    </button>
-                  );
-                })()}
-                {accountFolders.map((f) => {
-                  const active = folderId !== null && activeFolder?.id === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`minimal-folder-tab${active ? ' is-active' : ''}`}
-                      onClick={() => setFolder(f)}
-                    >
-                      <span>{folderLabel(f)}</span>
-                      {f.localCount > 0 && <span className="minimal-folder-tab-count">{f.localCount > 99 ? '99+' : f.localCount}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              {activeAccount && accountFolders.length > 1 && (
+                <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换文件夹' : 'Folders'}>
+                  {(() => {
+                    const total = accountFolders.reduce((n, f) => n + f.localCount, 0);
+                    const active = folderId === null || !activeFolder;
+                    return (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`minimal-folder-tab${active ? ' is-active' : ''}`}
+                        onClick={() => setAccount(activeAccount.id)}
+                      >
+                        <span>{zh ? '全部' : 'All'}</span>
+                        {total > 0 && <span className="minimal-folder-tab-count">{total > 99 ? '99+' : total}</span>}
+                      </button>
+                    );
+                  })()}
+                  {accountFolders.map((f) => {
+                    const active = folderId !== null && activeFolder?.id === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`minimal-folder-tab${active ? ' is-active' : ''}`}
+                        onClick={() => setFolder(f)}
+                      >
+                        <span>{folderLabel(f)}</span>
+                        {f.localCount > 0 && <span className="minimal-folder-tab-count">{f.localCount > 99 ? '99+' : f.localCount}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-            <div className="minimal-toolbar">
-              <Input
-                allowClear
-                className="minimal-search"
-                size="middle"
-                prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
-                placeholder={zh ? '搜索发件人、主题或内容…' : 'Search sender, subject, or content...'}
-                value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  if (e.target.value === '' && trimmedQ) submitSearch('');
-                }}
-                onPressEnter={(e) => submitSearch((e.target as HTMLInputElement).value)}
-              />
+              <div className="minimal-toolbar minimal-toolbar-inline">
+                <Input
+                  allowClear
+                  className="minimal-search"
+                  size="middle"
+                  prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
+                  placeholder={zh ? '搜索发件人、主题或内容…' : 'Search sender, subject, or content...'}
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    if (e.target.value === '' && trimmedQ) submitSearch('');
+                  }}
+                  onPressEnter={(e) => submitSearch((e.target as HTMLInputElement).value)}
+                />
+              </div>
             </div>
 
             {messagesQuery.isPending ? (
