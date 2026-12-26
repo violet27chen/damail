@@ -21,7 +21,7 @@ import { extractVerificationCode } from '../lib/verification-code.js';
 /** 访问范围：API Key 可以限定只能看某些账户，null 表示全部 */
 export type Scope = { accountIds: number[] | null };
 
-export type View = 'inbox' | 'important' | 'sent' | 'junk' | 'starred' | 'unread' | 'all' | 'waiting' | 'risky' | 'archive';
+export type View = 'inbox' | 'important' | 'sent' | 'junk' | 'starred' | 'unread' | 'all' | 'waiting' | 'risky' | 'archive' | 'everything';
 
 export type ListOptions = {
   scope: Scope;
@@ -66,7 +66,10 @@ async function buildFilters(opts: ListOptions): Promise<SQL[]> {
   // 带搜索词时默认搜全部已同步文件夹
   const view = opts.view ?? (opts.q ? 'all' : 'inbox');
   if (!hasFolderFilter) {
-    if (view === 'inbox' || view === 'important') conds.push(isInbox());
+    // 整个邮箱的所有邮件：包含垃圾箱、已删除等全部已同步文件夹
+    if (view === 'everything') {
+      // 不加文件夹条件
+    } else if (view === 'inbox' || view === 'important') conds.push(isInbox());
     else if (view === 'sent') conds.push(sql`${folders.specialUse} = '\\Sent'`);
     else if (view === 'archive') conds.push(isArchivedSql());
     else if (view === 'junk') conds.push(sql`${folders.specialUse} = '\\Junk'`);

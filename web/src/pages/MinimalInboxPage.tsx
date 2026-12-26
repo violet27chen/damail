@@ -171,11 +171,14 @@ export function MinimalInboxPage() {
       const sp = new URLSearchParams();
       sp.set('limit', '30');
       sp.set('include', 'code');
-      // 选了文件夹就按文件夹查（收件箱、垃圾箱、已删除等），否则按邮箱查收件箱
+      // 选了文件夹就按文件夹查；选了邮箱默认显示该邮箱所有文件夹的邮件（含垃圾箱）
       if (folderId !== null) sp.set('folder', String(folderId));
-      else if (!isAll && activeAccount) sp.set('account', String(activeAccount.id));
+      else if (!isAll && activeAccount) {
+        sp.set('account', String(activeAccount.id));
+        sp.set('view', 'everything');
+      }
       if (trimmedQ) sp.set('q', trimmedQ);
-      else if (folderId === null) sp.set('view', 'inbox');
+      else if (folderId === null && !activeAccount) sp.set('view', 'inbox');
       if (pageParam) sp.set('cursor', pageParam);
       return api<MessagePage>(`/api/v1/messages?${sp.toString()}`);
     },
@@ -398,11 +401,10 @@ export function MinimalInboxPage() {
 
   const items = messagesQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const multipleAccounts = accountList.length > 1;
-  const canMarkRead = folderId !== null
+  // 邮箱视图和文件夹视图按当前列表判断；全部收件箱仍按收件箱未读数判断
+  const canMarkRead = !isAll || folderId !== null
     ? items.some((i) => !i.seen)
-    : isAll
-      ? totalUnread > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen))
-      : (activeAccount?.inboxUnread ?? 0) > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen));
+    : totalUnread > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen));
 
   const onMarkAllRead = async () => {
     if (markingRead) return;
@@ -411,7 +413,11 @@ export function MinimalInboxPage() {
       const res = await api<{ updated?: number }>('/api/v1/threads/mark-read', {
         method: 'POST',
         body: {
-          ...(folderId !== null ? { folder: folderId } : { view: trimmedQ ? 'all' : 'inbox', ...(activeAccount ? { account: activeAccount.id } : {}) }),
+          ...(folderId !== null
+            ? { folder: folderId }
+            : activeAccount
+              ? { view: 'everything', account: activeAccount.id }
+              : { view: trimmedQ ? 'all' : 'inbox' }),
           ...(trimmedQ ? { q: trimmedQ } : {}),
         },
       });
@@ -781,8 +787,8 @@ export function MinimalInboxPage() {
                         ? '全部收件箱'
                         : 'All inboxes'
                       : zh
-                        ? `${activeAccount.email} 的收件箱`
-                        : activeAccount.email}
+                        ? `${activeAccount.email} 的所有邮件`
+                        : `${activeAccount.email} · All mail`}
                 </h2>
                 {!isAll && multipleAccounts && (
                   <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
@@ -816,9 +822,24 @@ export function MinimalInboxPage() {
 
             {activeAccount && accountFolders.length > 1 && (
               <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换文件夹' : 'Folders'}>
+                {(() => {
+                  const total = accountFolders.reduce((n, f) => n + f.localCount, 0);
+                  const active = folderId === null || !activeFolder;
+                  return (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`minimal-folder-tab${active ? ' is-active' : ''}`}
+                      onClick={() => setAccount(activeAccount.id)}
+                    >
+                      <span>{zh ? '全部' : 'All'}</span>
+                      {total > 0 && <span className="minimal-folder-tab-count">{total > 99 ? '99+' : total}</span>}
+                    </button>
+                  );
+                })()}
                 {accountFolders.map((f) => {
-                  const inbox = isInboxFolder(f);
-                  const active = folderId !== null ? activeFolder?.id === f.id : inbox;
+                  const active = folderId !== null && activeFolder?.id === f.id;
                   return (
                     <button
                       key={f.id}
