@@ -1,6 +1,6 @@
-import { ArrowLeftOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, KeyOutlined, LogoutOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Flex } from 'antd';
+import { Alert, App, Button, Flex, Segmented } from 'antd';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../api';
@@ -9,11 +9,15 @@ import { t, useLocale } from '../i18n';
 import { publishIdentity } from '../lib/liveSession';
 import { AccountsPage } from './settings/AccountsPage';
 import { ProxiesPage } from './settings/ProxiesPage';
+import { AiSettingsPage } from './ai/AiSettingsPage';
 
-/** 极简设置页：免登录模式下直接进入账号与代理管理，并显示明确警告 */
+type SettingsTab = 'accounts' | 'proxies' | 'ai';
+
+/** 极简设置页：管理邮箱账号、代理和 AI/翻译模型配置，并显示免登录警告 */
 export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
   const navigate = useNavigate();
-  const proxies = useLocation().pathname === '/settings/proxies';
+  const pathname = useLocation().pathname;
+  const tab: SettingsTab = pathname === '/settings/proxies' ? 'proxies' : pathname === '/settings/ai' ? 'ai' : 'accounts';
   const qc = useQueryClient();
   const { message } = App.useApp();
   const locale = useLocale();
@@ -37,10 +41,19 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
         <Button size="large" icon={<ArrowLeftOutlined />} onClick={() => navigate('/')}>
           {zh ? '返回收件箱' : 'Back to inbox'}
         </Button>
-        <Flex gap={8} wrap>
-          <Button icon={<GlobalOutlined />} onClick={() => navigate(proxies ? '/settings/accounts' : '/settings/proxies')}>
-            {proxies ? t.accounts.title : t.proxies.title}
-          </Button>
+        <Flex gap={8} wrap align="center">
+          <Segmented
+            value={tab}
+            onChange={(val) => {
+              const next = val as SettingsTab;
+              navigate(next === 'accounts' ? '/settings/accounts' : next === 'proxies' ? '/settings/proxies' : '/settings/ai');
+            }}
+            options={[
+              { value: 'accounts', label: t.accounts.title },
+              { value: 'proxies', label: t.proxies.title },
+              { value: 'ai', label: zh ? 'AI 与翻译' : 'AI & Translation' },
+            ]}
+          />
           <Button icon={<KeyOutlined />} onClick={() => setPasswordOpen(true)}>
             {t.auth.changeAdminPassword}
           </Button>
@@ -67,7 +80,7 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
       )}
 
       <div className="minimal-settings-card">
-        {proxies ? <ProxiesPage /> : <AccountsPage minimal />}
+        {tab === 'proxies' ? <ProxiesPage /> : tab === 'ai' ? <AiSettingsPage /> : <AccountsPage minimal />}
       </div>
       <AccountSettingsModal
         open={passwordOpen}
