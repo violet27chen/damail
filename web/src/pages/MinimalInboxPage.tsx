@@ -17,7 +17,7 @@ import {
   TranslationOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Input, Modal, Popover, Select, Spin, Tag } from 'antd';
+import { Alert, App, Button, Empty, Flex, Input, Popover, Select, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -121,9 +121,6 @@ export function MinimalInboxPage() {
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
   const [mailboxFilter, setMailboxFilter] = useState('');
-  const [batchNoteOpen, setBatchNoteOpen] = useState(false);
-  const [batchNoteText, setBatchNoteText] = useState('可登录自己设备和谷歌，禁止修改密码');
-  const [batchNoteSaving, setBatchNoteSaving] = useState(false);
   const [descEditId, setDescEditId] = useState<number | null>(null);
   const [descDraft, setDescDraft] = useState('');
   const [savingDesc, setSavingDesc] = useState(false);
@@ -205,33 +202,13 @@ export function MinimalInboxPage() {
     };
   }, [accounts.data, qc]);
 
-  // 公共统一说明：独立存储在服务端，与各账号卡片自己的备注互不影响
+  // 公共统一说明：在设置页编辑，这里只负责展示
   const globalNoteQuery = useQuery({
     queryKey: ['inbox-note'],
     queryFn: () => api<{ text: string }>('/api/admin/inbox-note'),
     staleTime: 30_000,
   });
   const globalNoteText = (globalNoteQuery.data?.text ?? '').trim();
-
-  const openGlobalNoteModal = () => {
-    setBatchNoteText(globalNoteText || '可登录自己设备和谷歌，禁止修改密码');
-    setBatchNoteOpen(true);
-  };
-
-  const saveGlobalNote = async () => {
-    if (batchNoteSaving) return;
-    setBatchNoteSaving(true);
-    try {
-      await api('/api/admin/inbox-note', { method: 'PUT', body: { text: batchNoteText.trim() } });
-      await qc.invalidateQueries({ queryKey: ['inbox-note'] });
-      message.success(zh ? '公共统一说明已保存' : 'Shared note saved');
-      setBatchNoteOpen(false);
-    } catch (err) {
-      message.error((err as Error).message);
-    } finally {
-      setBatchNoteSaving(false);
-    }
-  };
 
   // 卡片上直接编辑账号说明（只更新保险库备注字段，后端不会重启邮箱同步）
   const openDescEditor = (id: number, current?: string | null) => {
@@ -832,15 +809,6 @@ export function MinimalInboxPage() {
                 onChange={(e) => setMailboxFilter(e.target.value)}
               />
             )}
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={openGlobalNoteModal}
-              style={{ fontSize: 12.5, color: '#475569' }}
-            >
-              {zh ? '统一说明' : 'Shared note'}
-            </Button>
             {accountList.length > 1 && (
               <Button
                 type="text"
@@ -1436,32 +1404,6 @@ export function MinimalInboxPage() {
           </>
         )}
       </section>
-
-      <Modal
-        open={batchNoteOpen}
-        title={zh ? '编辑公共统一说明' : 'Edit shared note'}
-        okText={zh ? '保存' : 'Save'}
-        cancelText={zh ? '取消' : 'Cancel'}
-        confirmLoading={batchNoteSaving}
-        onOk={() => void saveGlobalNote()}
-        onCancel={() => setBatchNoteOpen(false)}
-        destroyOnHidden
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
-          <Input.TextArea
-            rows={2}
-            maxLength={300}
-            value={batchNoteText}
-            onChange={(e) => setBatchNoteText(e.target.value)}
-            placeholder={zh ? '输入公共使用规则，如：可登录自己设备和谷歌，禁止修改密码' : 'Shared note for all accounts…'}
-          />
-          <span style={{ fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>
-            {zh
-              ? '这段公共说明会单独显示在「收件邮箱」列表上方，所有账号共用这一条；不会改动各账号卡片上各自的说明。清空保存则不显示该横幅。'
-              : 'Shown as a single banner above the mailbox list. Per-account notes are not changed; leave empty to hide.'}
-          </span>
-        </div>
-      </Modal>
     </div>
   );
 }
