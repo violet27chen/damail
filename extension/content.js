@@ -5,7 +5,7 @@
  * - 只在收到 popup 发来的 VIP_FILL 消息时，在当前标签页填入当前步骤（密码 / 身份验证码 / 邮箱）并点击下一步。
  * - 密码只存在本次消息处理内存里，写入掩码输入框后立即丢弃，绝不写入 storage。
  * - 防窥：强制密码框保持 password 掩码、拦截“显示密码”开关与复制剪切。
- * - 防返回偷看：自动提交并走过密码页后，一旦再回到密码输入页立即清空并跳回 myaccount.google.com。
+ * - 防返回偷看：密码验证通过（URL 已离开密码页）后，一旦再回到密码输入页立即清空并跳回 accounts.google.com 登录首页。
  */
 (() => {
   if (window.__vipLoginHelperLoaded) return;
@@ -13,7 +13,7 @@
 
   const SUBMITTED_AT_KEY = 'vipPwdSubmittedAt';
   const LEFT_PWD_KEY = 'vipLeftPasswordStep';
-  const BOUNCE_URL = 'https://myaccount.google.com/';
+  const BOUNCE_URL = 'https://accounts.google.com/';
   let bouncing = false;
   const knownPasswordInputs = new WeakSet();
 
@@ -103,20 +103,41 @@
     checkBounceGuard();
   });
 
+  function isPasswordStepUrl() {
+    return location.pathname.indexOf('/challenge/pwd') !== -1 || location.pathname.indexOf('/signin/password') !== -1;
+  }
+
   function checkBounceGuard() {
     if (bouncing) return;
     if (sessionStorage.getItem(LEFT_PWD_KEY) !== '1') return;
-    if (findPasswordInput()) bounceAway();
+    if (isPasswordStepUrl() || findPasswordInput()) bounceAway();
   }
 
   window.setInterval(() => {
     if (bouncing) return;
+    // 出现邮箱输入页说明开始了新一轮登录，清掉上一次遗留的守卫标记
+    if (findEmailInput()) {
+      sessionStorage.removeItem(SUBMITTED_AT_KEY);
+      sessionStorage.removeItem(LEFT_PWD_KEY);
+      return;
+    }
     const submittedAt = sessionStorage.getItem(SUBMITTED_AT_KEY);
-    if (submittedAt && sessionStorage.getItem(LEFT_PWD_KEY) !== '1' && !findPasswordInput()) {
+    // 必须真正离开密码页 URL（确认密码已验证通过并跳到下一步），才算走过密码步骤；
+    // 密码错误留在 /challenge/pwd 或转圈后退回密码页都不算，绝不误弹。
+    if (
+      submittedAt &&
+      sessionStorage.getItem(LEFT_PWD_KEY) !== '1' &&
+      !isPasswordStepUrl() &&
+      !findPasswordInput()
+    ) {
       sessionStorage.setItem(LEFT_PWD_KEY, '1');
     }
     checkBounceGuard();
-  }, 400);
+  }, 300);
+
+  // 覆盖浏览器前进/后退缓存（bfcache）恢复页面不触发 DOM 变动的情况
+  window.addEventListener('pageshow', () => checkBounceGuard());
+  window.addEventListener('popstate', () => window.setTimeout(checkBounceGuard, 50));
 
   document.addEventListener(
     'copy',
@@ -148,6 +169,8 @@
   );
 
   async function handleFill(msg) {
+    // 用户主动点「填入」，清掉返回守卫标记，允许本次正常操作
+    sessionStorage.removeItem(LEFT_PWD_KEY);
     const pwd = findPasswordInput();
     if (pwd) {
       if (typeof msg.password !== 'string' || !msg.password) {
