@@ -33,6 +33,11 @@ fn clear_server_url(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn check_server(url: String) -> Result<bool, String> {
+    Ok(check_online(&url))
+}
+
 fn js_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -88,7 +93,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_server_url,
             save_server_url,
-            clear_server_url
+            clear_server_url,
+            check_server
         ])
         .setup(|app| {
             let handle = app.handle().clone();

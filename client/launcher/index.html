@@ -212,6 +212,14 @@
         }
 
         async function reachable(base) {
+          // 桌面壳用原生 TCP 探测，避免 WebView2 的跨域策略把可达的内网地址误判为离线
+          if (window.__TAURI__ && window.__TAURI__.core) {
+            try {
+              return Boolean(await window.__TAURI__.core.invoke('check_server', { url: base }));
+            } catch (e) {
+              return false;
+            }
+          }
           var init = { mode: 'no-cors', cache: 'no-store' };
           if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
             init.signal = AbortSignal.timeout(4000);
