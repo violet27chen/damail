@@ -1,0 +1,14 @@
+{
+  "name": "damail-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "706工坊谷歌邮箱平台 Windows 客户端",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}
