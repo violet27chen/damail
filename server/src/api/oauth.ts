@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { canManageAccounts, readSession, requireAccountManagement, requireSession, type AppEnv } from '../auth/index.js';
+import { readSession, requireSession, type AppEnv } from '../auth/index.js';
 import { audit } from '../lib/audit.js';
 import { errorMessage } from '../lib/db-errors.js';
 import { OAUTH_PROVIDERS, completeOAuth, getOAuthConfig, oauthAuthorizeUrl, saveOAuthConfig, type OAuthProvider } from '../services/oauth.js';
@@ -21,14 +21,14 @@ export const oauthAdminRoutes = new Hono<AppEnv>()
     const p = providerOf(c);
     return p ? c.json(await getOAuthConfig(p)) : c.notFound();
   })
-  .put('/oauth/:provider', requireAccountManagement, async (c) => {
+  .put('/oauth/:provider', async (c) => {
     const p = providerOf(c);
     return p ? c.json(await saveOAuthConfig(p, await c.req.json())) : c.notFound();
   });
 
 /** 浏览器跳转的授权入口和回调（GET 导航，靠会话 cookie 和 state 绑定同一个用户） */
 export const oauthRoutes = new Hono<AppEnv>()
-  .get('/:provider/start', requireSession(), requireAccountManagement, async (c) => {
+  .get('/:provider/start', requireSession(), async (c) => {
     const p = providerOf(c);
     if (!p) return c.notFound();
     const accountId = Number(c.req.query('account')) || undefined;
@@ -42,7 +42,7 @@ export const oauthRoutes = new Hono<AppEnv>()
     const p = providerOf(c);
     if (!p) return c.notFound();
     const uid = await readSession(c);
-    if (!uid || !(await canManageAccounts(c)))
+    if (!uid)
       return c.redirect(
         back(p, { oauth_error: L('登录已过期，请重新登录 DaMail 后再授权', 'Your session has expired. Sign in to DaMail again and then authorize') }),
       );

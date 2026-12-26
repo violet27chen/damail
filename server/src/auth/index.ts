@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -7,7 +6,7 @@ import { db } from '../db/index.js';
 import { apiKeys, users } from '../db/schema.js';
 import { sha256, signSession, verifySession } from '../lib/crypto.js';
 import { withCaller } from '../lib/caller.js';
-import { adoptUserLocale, L, t } from '../i18n/index.js';
+import { adoptUserLocale, t } from '../i18n/index.js';
 import { challenge401, challenge403, resolveOAuthToken } from '../oauth/resource.js';
 import { OAUTH_SCOPES, type OAuthScope } from '../oauth/scopes.js';
 import type { Scope } from '../services/mail.js';
@@ -28,13 +27,11 @@ export type AuthContext = {
 export type AppEnv = { Variables: { auth: AuthContext } };
 
 const COOKIE = 'dm_session';
-const MANAGEMENT_COOKIE = 'dm_management';
-const MANAGEMENT_TTL = 15 * 60;
 const SESSION_SCOPES = ['read', 'organize', 'draft', 'send', 'automation', 'admin'];
 const SESSION_TTL = 30 * 24 * 3600;
 
 // pv 是密码哈希和会话纪元的指纹：改密码或退出登录后，旧会话（包括其他设备上、被复制走的）全部失效
-type SessionPayload = { uid: number; exp: number; pv: string; noAuth?: true; nonce?: string };
+type SessionPayload = { uid: number; exp: number; pv: string; noAuth?: true };
 // 改密码和退出登录都会让纪元加一，所以纪元相同就意味着密码哈希也相同
 type SessionState = { passwordHash: string; sessionEpoch: number };
 
@@ -76,8 +73,7 @@ export async function issueSession(c: Context, verified: { id: number; passwordH
     uid: userId,
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL,
     pv: sessionVersion(user),
-    // 同一秒内签发的免登录会话也要区分浏览器，避免共用管理授权。
-    ...(opts.noAuth ? { noAuth: true as const, nonce: randomUUID() } : {}),
+    ...(opts.noAuth ? { noAuth: true as const } : {}),
   };
   const token = signSession(payload);
   setCookie(c, COOKIE, token, {
@@ -103,45 +99,7 @@ export async function issueNoAuthSession(c: Context, user: { id: number; passwor
 
 export function clearSession(c: Context) {
   deleteCookie(c, COOKIE, { path: '/' });
-  lockManagement(c);
 }
-
-/** 免登录会话只代表收件箱访问权。管理授权绑定当前浏览器会话，换账号、改密或退出后失效。 */
-export function unlockManagement(c: Context) {
-  const session = getCookie(c, COOKIE);
-  if (!session) return null;
-  const expiresAt = Date.now() + MANAGEMENT_TTL * 1000;
-  const token = signSession({ sessionHash: sha256(session), expiresAt });
-  setCookie(c, MANAGEMENT_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    secure: config.cookieSecure,
-    path: '/api',
-    maxAge: MANAGEMENT_TTL,
-  });
-  return MANAGEMENT_TTL * 1000;
-}
-
-export function lockManagement(c: Context) {
-  deleteCookie(c, MANAGEMENT_COOKIE, { path: '/api' });
-}
-
-/** 在 requireSession 或 readSession 验证过会话后调用。 */
-export async function canManageAccounts(c: Context) {
-  if (!config.noAuth) return true;
-  const session = getCookie(c, COOKIE);
-  const token = getCookie(c, MANAGEMENT_COOKIE);
-  if (!session || !token) return false;
-  const grant = verifySession<{ sessionHash: string; expiresAt: number }>(token);
-  return Boolean(grant && grant.expiresAt > Date.now() && grant.sessionHash === sha256(session) && (await readSession(c)));
-}
-
-export const requireAccountManagement: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!(await canManageAccounts(c))) {
-    return c.json({ error: L('请先在设置中验证管理密码', 'Verify the administrator password in Settings first') }, 403);
-  }
-  await next();
-};
 
 /** 让这个用户已签发的所有会话失效（退出登录时调用），只删 cookie 挡不住被复制走的会话 */
 export async function revokeSessions(userId: number) {

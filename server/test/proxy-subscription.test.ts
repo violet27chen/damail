@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { Browser, PASSWORD, setup, type Env } from './helpers.js';
+import { Browser, setup, type Env } from './helpers.js';
 
 let env: Env;
 const uuid = '01234567-89ab-cdef-0123-456789abcdef';
@@ -38,7 +38,7 @@ test('解析订阅链接及 Base64 列表，保留传输参数，跳过无效节
   assert.equal(decryptSecret(nodes[7]!.passwordEnc!), 'pw');
 });
 
-test('导入只读取节点，管理员授权、加密、重复导入和各邮箱独立绑定生效', async () => {
+test('导入只读取节点，加密、重复导入和各邮箱独立绑定生效', async () => {
   const { decryptSecret } = await import('../src/lib/crypto.js');
   const { sanitize } = await import('../src/lib/audit.js');
   const web = new Browser(env.base);
@@ -52,8 +52,6 @@ test('导入只读取节点，管理员授权、加密、重复导入和各邮�
 rules: [MATCH,DIRECT]`;
   const upload = () => send('/api/admin/proxies/import', { subscription });
   await web.request('/api/auth/status');
-  assert.equal((await upload()).status, 403);
-  assert.equal((await send('/api/auth/management', { password: PASSWORD })).status, 200);
   assert.equal((await send('/api/admin/proxies/import', { subscription: 'https://127.0.0.1/test' })).status, 400);
   assert.deepEqual(await (await upload()).json(), { added: 2, duplicates: 0, skipped: 1 });
   assert.deepEqual(await (await upload()).json(), { added: 0, duplicates: 2, skipped: 1 });

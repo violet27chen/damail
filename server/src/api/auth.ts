@@ -2,8 +2,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
-  clearSession, findNoAuthAdmin, issueNoAuthSession, issueSession, lockManagement, readSession,
-  requireAccountManagement, requireSession, revokeSessions, unlockManagement, type AppEnv,
+  clearSession, findNoAuthAdmin, issueNoAuthSession, issueSession, readSession,
+  requireSession, revokeSessions, type AppEnv,
 } from '../auth/index.js';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
@@ -151,27 +151,8 @@ export const authRoutes = new Hono<AppEnv>()
     audit(`user:${user.id}`, 'auth.login');
     return c.json(publicUser(user));
   })
-  .post('/management', requireSession(), async (c) => {
-    const admin = await findNoAuthAdmin();
-    if (!admin || admin.id !== (await readSession(c))) return c.json({ error: 'unauthorized' }, 401);
-    const body = loginCredentials.shape.password.safeParse((await c.req.json().catch(() => null))?.password);
-    const keys = attemptKeys(c, { userId: admin.id });
-    if (!tryBeginAttempt(keys)) return c.json({ error: t().common.auth.tooManyAttempts }, 429);
-    if (!body.success || !(await verifyPassword(body.data, admin.passwordHash))) {
-      return c.json({ error: t().common.auth.wrongCurrentPassword }, 403);
-    }
-    attemptSucceeded(keys);
-    if (admin.id !== (await readSession(c))) return c.json({ error: 'unauthorized' }, 401);
-    const ttlMs = unlockManagement(c);
-    c.header('Cache-Control', 'no-store');
-    return c.json({ ttlMs });
-  })
-  .delete('/management', requireSession(), (c) => {
-    lockManagement(c);
-    return c.json({ ok: true });
-  })
   // 修改用户名 / 密码，都要验证当前密码；改密码后其他设备的登录失效，当前设备重新签发会话
-  .put('/account', requireSession(), requireAccountManagement, async (c) => {
+  .put('/account', requireSession(), async (c) => {
     const body = accountUpdate.safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) return c.json({ error: body.error.issues[0]?.message }, 400);
     const { currentPassword, username, newPassword } = body.data;
@@ -197,7 +178,6 @@ export const authRoutes = new Hono<AppEnv>()
       .returning();
     if (!updated) return c.json({ error: t().common.auth.wrongCurrentPassword }, 409);
     if (newPassword) {
-      lockManagement(c);
       await issueSession(c, updated, { noAuth: config.noAuth });
     }
     audit(`user:${user.id}`, 'user.update', { detail: { username: renamed ? username : undefined, password: Boolean(newPassword) } });

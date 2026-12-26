@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { requireAccountManagement, requireSession, type AppEnv } from '../auth/index.js';
+import { requireSession, type AppEnv } from '../auth/index.js';
 import { config } from '../config.js';
 import { toolCatalog } from '../mcp/server.js';
 import { db } from '../db/index.js';
@@ -193,7 +193,7 @@ export const adminRoutes = new Hono<AppEnv>()
     c.header('Cache-Control', 'no-store');
     return c.json({ password: await getAccountPassword(id) });
   })
-  .put('/accounts/order', requireAccountManagement, async (c) => {
+  .put('/accounts/order', async (c) => {
     const parsed = z.object({ ids: z.array(z.number().int().positive()) }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
     const { ids } = parsed.data;
@@ -203,7 +203,7 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     return c.json({ ok: true });
   })
-  .post('/accounts/test', requireAccountManagement, async (c) => {
+  .post('/accounts/test', async (c) => {
     const body = await c.req.json().catch(() => ({}));
     // 编辑已有账户时可以不重新输入密码
     let creds: Credentials | undefined = body.secret ? { password: String(body.secret) } : undefined;
@@ -252,7 +252,7 @@ export const adminRoutes = new Hono<AppEnv>()
     });
     return c.json({ ...result, smtp });
   })
-  .post('/accounts', requireAccountManagement, async (c) => {
+  .post('/accounts', async (c) => {
     const parsed = accountInput.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
     const { secret, aliases, accountPassword, totpSecret, region, description, ...data } = parsed.data;
@@ -277,7 +277,7 @@ export const adminRoutes = new Hono<AppEnv>()
     if (row!.enabled) syncEngine.startAccount(row!.id);
     return c.json(publicAccount(row!, flags), 201);
   })
-  .patch('/accounts/:id', requireAccountManagement, async (c) => {
+  .patch('/accounts/:id', async (c) => {
     const id = Number(c.req.param('id'));
     const parsed = accountUpdate.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
@@ -338,7 +338,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json(publicAccount(row, flags));
   })
   // 签名单独保存：不需要重启同步
-  .put('/accounts/:id/signature', requireAccountManagement, async (c) => {
+  .put('/accounts/:id/signature', async (c) => {
     const id = Number(c.req.param('id'));
     const parsed = z.object({ signatureHtml: z.string().max(2_000_000).nullable() }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
@@ -348,7 +348,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const flags = (await getAccountVaultFlags([id])).get(id);
     return c.json(publicAccount(row, flags));
   })
-  .delete('/accounts/:id', requireAccountManagement, async (c) => {
+  .delete('/accounts/:id', async (c) => {
     const id = Number(c.req.param('id'));
     await syncEngine.stopAccount(id);
     await db.delete(accounts).where(eq(accounts.id, id));
@@ -372,7 +372,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
   // 一次开启该邮箱的全部文件夹
-  .post('/accounts/:id/folders/enable-all', requireAccountManagement, async (c) => {
+  .post('/accounts/:id/folders/enable-all', async (c) => {
     const id = Number(c.req.param('id'));
     const account = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true } });
     if (!account) return c.json({ error: 'not found' }, 404);
@@ -381,7 +381,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json({ enabled });
   })
   // 自动同步所有文件夹：打开时开启已有的文件夹，以后新发现的也自动开启；关闭时不改动已有的文件夹
-  .put('/accounts/:id/auto-sync-folders', requireAccountManagement, async (c) => {
+  .put('/accounts/:id/auto-sync-folders', async (c) => {
     const id = Number(c.req.param('id'));
     const body = z.object({ enabled: z.boolean() }).safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) return c.json(badRequest(body.error), 400);
@@ -396,7 +396,7 @@ export const adminRoutes = new Hono<AppEnv>()
     if (auto) syncEngine.syncNow(id);
     return c.json({ autoSyncFolders: auto, enabled });
   })
-  .patch('/folders/:id', requireAccountManagement, async (c) => {
+  .patch('/folders/:id', async (c) => {
     const id = Number(c.req.param('id'));
     const body = z
       .object({ syncEnabled: z.boolean().optional(), syncArchived: z.boolean().optional() })
@@ -420,7 +420,7 @@ export const adminRoutes = new Hono<AppEnv>()
   })
 
   .get('/proxies', async (c) => c.json(await listProxies()))
-  .post('/proxies/import', requireAccountManagement, async (c) => {
+  .post('/proxies/import', async (c) => {
     const body = z.object({ subscription: z.string().trim().min(1).max(1024 * 1024) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: L('请填写订阅地址或节点内容', 'Enter a subscription URL or node list') }, 400);
     let parsed: ReturnType<typeof parseSubscription>;
@@ -447,13 +447,13 @@ export const adminRoutes = new Hono<AppEnv>()
     });
     return c.json({ added, duplicates: parsed.nodes.length - added, skipped: parsed.skipped });
   })
-  .post('/proxies', requireAccountManagement, async (c) => {
+  .post('/proxies', async (c) => {
     const parsed = proxyInput.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
     const [row] = await db.insert(proxies).values(proxyValues(parsed.data)).returning();
     return c.json(publicProxy(row!), 201);
   })
-  .patch('/proxies/:id', requireAccountManagement, async (c) => {
+  .patch('/proxies/:id', async (c) => {
     const id = Number(c.req.param('id'));
     const prev = await db.query.proxies.findFirst({ where: eq(proxies.id, id) });
     if (!prev) return c.json({ error: 'not found' }, 404);
@@ -475,7 +475,7 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     return c.json(publicProxy(row!));
   })
-  .delete('/proxies/:id', requireAccountManagement, async (c) => {
+  .delete('/proxies/:id', async (c) => {
     const id = Number(c.req.param('id'));
     const using = await accountsUsingProxy(id);
     // 外键 ON DELETE SET NULL：删掉后这些邮箱改为直连
@@ -488,7 +488,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
   // 测试已保存的代理（id）或表单里还没保存的配置；编辑时密码留空就用已保存的
-  .post('/proxies/test', requireAccountManagement, async (c) => {
+  .post('/proxies/test', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const target = typeof body.target === 'string' && body.target ? body.target : 'imap.gmail.com:993';
     const id = Number(body.id) || null;
