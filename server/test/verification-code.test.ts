@@ -55,6 +55,12 @@ Google LLC, 1600 Amphitheatre Pkwy, Mountain View, CA 94043`;
     assert.equal(extractVerificationCode('Your Steam account: Access from new computer', 'Steam Guard code: K7M2P'), 'K7M2P');
   });
 
+  test('extracts lowercase alphanumeric Chinese verification code', () => {
+    assert.equal(extractVerificationCode('测试邮件', '测试邮件验证码:183061'), '183061');
+    assert.equal(extractVerificationCode('测试邮件', '测试邮件验证码:1830df'), '1830df');
+    assert.equal(extractVerificationCode('测试邮件', '测试邮件验证码：ab12cd'), 'ab12cd');
+  });
+
   test('extracts code placed past 200-char snippet window', () => {
     const preamble = 'Thank you for using our secure workspace service. '.repeat(10); // ~500 chars
     const body = `${preamble}\n\nYour verification code is 629401.\nPlease enter it within 10 minutes.`;

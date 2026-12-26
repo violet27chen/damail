@@ -56,7 +56,7 @@ const STRONG_CONTEXT_RE =
 const FOOTER_MARKER_RE = /(?:unsubscribe|退订|©|all\s+rights\s+reserved|版权所有|mountain\s+view,\s*ca)/i;
 
 const NUMERIC_TOKEN_RE = /^(?:G-)?(\d{4}[-\s]\d{4}|\d{3}[-\s]\d{3}|\d{4,8})$/;
-const ALNUM_TOKEN_RE = /^[A-Z0-9]{5,8}$/;
+const ALNUM_TOKEN_RE = /^[A-Za-z0-9]{5,8}$/;
 
 function sanitize(raw: string): string {
   return raw
@@ -97,8 +97,9 @@ function normalizeCandidate(raw: string, allowAlnum: boolean, allowYear = false)
   }
 
   if (allowAlnum && ALNUM_TOKEN_RE.test(trimmed)) {
-    if (!/[A-Z]/.test(trimmed) || !/\d/.test(trimmed)) return null;
-    if (TECH_TOKEN_BLACKLIST.has(trimmed)) return null;
+    // 允许小写字母数字混合验证码（如 1830df），必须同时包含字母和数字
+    if (!/[A-Za-z]/.test(trimmed) || !/\d/.test(trimmed)) return null;
+    if (TECH_TOKEN_BLACKLIST.has(trimmed.toUpperCase())) return null;
     return trimmed;
   }
 
@@ -107,7 +108,7 @@ function normalizeCandidate(raw: string, allowAlnum: boolean, allowYear = false)
 
 function matchKeywordForward(text: string, maxGap: number): string | null {
   const kwRe = new RegExp(OTP_KEYWORD_PATTERN, 'gi');
-  const codeRe = /(?<![A-Za-z0-9])(\d{4}[-\s]\d{4}|\d{3}[-\s]\d{3}|(?:G-)?\d{4,8}|[A-Z0-9]{5,8})(?![A-Za-z0-9])/g;
+  const codeRe = /(?<![A-Za-z0-9])(\d{4}[-\s]\d{4}|\d{3}[-\s]\d{3}|(?:G-)?\d{4,8}|[A-Za-z0-9]{5,8})(?![A-Za-z0-9])/g;
   const separatorOnlyRe = /^[\s:：,，is为是below如下\-—=「」『』【】()（）"'`*#·.。!！]*$/i;
 
   let kwMatch: RegExpExecArray | null;

@@ -76,7 +76,6 @@ export function MinimalInboxPage() {
   const folderList = folders.data ?? [];
   // 选中的文件夹：同时决定所属邮箱；没有 folder 参数时是收件箱
   const activeFolder = folderId !== null ? folderList.find((f) => f.id === folderId) ?? null : null;
-  const isInboxFolder = (f: Folder) => f.specialUse === '\\Inbox' || f.path.toUpperCase() === 'INBOX';
 
   // 默认展示全部邮箱的收件箱；只有选中某个具体邮箱或文件夹时才按该邮箱过滤
   const matchedAccount = activeFolder
@@ -88,7 +87,16 @@ export function MinimalInboxPage() {
   const activeAccount = matchedAccount;
   // 当前邮箱已同步的文件夹（收件箱、垃圾箱、已删除等），供切换查看
   const accountFolders = activeAccount
-    ? sortFolders(folderList.filter((f) => f.accountId === activeAccount.id && f.syncEnabled && !isAggregateFolder(f)))
+    ? sortFolders(
+        folderList.filter(
+          (f) =>
+            f.accountId === activeAccount.id &&
+            f.syncEnabled &&
+            !isAggregateFolder(f) &&
+            // 极简界面没有发信功能，不显示已发送和草稿箱
+            !['\\Sent', '\\Drafts'].includes(f.specialUse ?? ''),
+        ),
+      )
     : [];
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
@@ -171,14 +179,13 @@ export function MinimalInboxPage() {
       const sp = new URLSearchParams();
       sp.set('limit', '30');
       sp.set('include', 'code');
-      // 选了文件夹就按文件夹查；选了邮箱默认显示该邮箱所有文件夹的邮件（含垃圾箱）
+      // 选了文件夹就按文件夹查；否则显示所有文件夹的邮件（含垃圾箱、已删除），全部收件箱和单个邮箱都一样
       if (folderId !== null) sp.set('folder', String(folderId));
-      else if (!isAll && activeAccount) {
-        sp.set('account', String(activeAccount.id));
+      else {
+        if (!isAll && activeAccount) sp.set('account', String(activeAccount.id));
         sp.set('view', 'everything');
       }
       if (trimmedQ) sp.set('q', trimmedQ);
-      else if (folderId === null && !activeAccount) sp.set('view', 'inbox');
       if (pageParam) sp.set('cursor', pageParam);
       return api<MessagePage>(`/api/v1/messages?${sp.toString()}`);
     },
@@ -221,7 +228,8 @@ export function MinimalInboxPage() {
   const setFolder = (f: Folder) => {
     const sp = new URLSearchParams();
     sp.set('account', String(f.accountId));
-    if (!isInboxFolder(f)) sp.set('folder', String(f.id));
+    // 收件箱也带上 folder 参数，才能明确选中它并只显示收件箱
+    sp.set('folder', String(f.id));
     if (trimmedQ) sp.set('q', trimmedQ);
     setParams(sp);
   };
@@ -401,10 +409,8 @@ export function MinimalInboxPage() {
 
   const items = messagesQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const multipleAccounts = accountList.length > 1;
-  // 邮箱视图和文件夹视图按当前列表判断；全部收件箱仍按收件箱未读数判断
-  const canMarkRead = !isAll || folderId !== null
-    ? items.some((i) => !i.seen)
-    : totalUnread > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen));
+  // 列表现在展示所有文件夹的邮件，按当前列表里有没有未读判断
+  const canMarkRead = items.some((i) => !i.seen);
 
   const onMarkAllRead = async () => {
     if (markingRead) return;
@@ -413,11 +419,7 @@ export function MinimalInboxPage() {
       const res = await api<{ updated?: number }>('/api/v1/threads/mark-read', {
         method: 'POST',
         body: {
-          ...(folderId !== null
-            ? { folder: folderId }
-            : activeAccount
-              ? { view: 'everything', account: activeAccount.id }
-              : { view: trimmedQ ? 'all' : 'inbox' }),
+          ...(folderId !== null ? { folder: folderId } : { view: 'everything', ...(activeAccount ? { account: activeAccount.id } : {}) }),
           ...(trimmedQ ? { q: trimmedQ } : {}),
         },
       });
