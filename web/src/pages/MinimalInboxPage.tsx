@@ -123,7 +123,18 @@ export function MinimalInboxPage() {
 
   const refreshMs = resolveRefreshIntervalMs(accountList, activeAccount ? activeAccount.id : null, defaultPollSec);
   const refreshSec = Math.round(refreshMs / 1000);
-  const totalUnread = accountList.reduce((sum, a) => sum + (a.inboxUnread || 0), 0);
+  // 列表展示所有已同步文件夹的邮件，未读数也按这些文件夹合计（已发送、草稿箱不显示，不计入）
+  const unreadOf = (a: AccountSummary) => {
+    const own = folderList.filter(
+      (f) =>
+        f.accountId === a.id &&
+        f.syncEnabled &&
+        !isAggregateFolder(f) &&
+        !['\\Sent', '\\Drafts'].includes(f.specialUse ?? ''),
+    );
+    return own.length ? own.reduce((n, f) => n + f.unreadCount, 0) : a.inboxUnread || 0;
+  };
+  const totalUnread = accountList.reduce((sum, a) => sum + unreadOf(a), 0);
 
   const listEnabled = accounts.isSuccess && accountList.length > 0;
 
@@ -212,6 +223,7 @@ export function MinimalInboxPage() {
       .then(() => {
         void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
         void qc.invalidateQueries({ queryKey: ['accounts'] });
+        void qc.invalidateQueries({ queryKey: ['folders'] });
       })
       .catch(() => {
         markedReadRef.current.delete(detail.id);
@@ -531,7 +543,8 @@ export function MinimalInboxPage() {
             const pwdVisible = a.id in revealedPasswords;
             const pwdCopied = copiedKey === `pwd:${a.id}`;
             const syncError = a.enabled && a.status === 'error';
-            const hasMeta = Boolean(vaultEntry?.region || showName || a.inboxUnread > 0 || syncError || active);
+            const accountUnread = unreadOf(a);
+            const hasMeta = Boolean(vaultEntry?.region || showName || accountUnread > 0 || syncError || active);
 
             return (
               <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}${syncError ? ' is-error' : ''}`}>
@@ -549,10 +562,10 @@ export function MinimalInboxPage() {
                       <div className="minimal-account-meta">
                         {vaultEntry?.region && <RegionBadge region={vaultEntry.region} locale={locale} className="minimal-account-region" />}
                         {showName && <span className="minimal-account-name">{a.name}</span>}
-                        {a.inboxUnread > 0 && (
+                        {accountUnread > 0 && (
                           <span className="minimal-account-unread has-unread">
                             <span className="minimal-unread-dot" aria-hidden="true" />
-                            {zh ? `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} 未读` : `${a.inboxUnread > 99 ? '99+' : a.inboxUnread} unread`}
+                            {zh ? `${accountUnread > 99 ? '99+' : accountUnread} 未读` : `${accountUnread > 99 ? '99+' : accountUnread} unread`}
                           </span>
                         )}
                         {syncError && (
