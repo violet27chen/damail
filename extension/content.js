@@ -622,7 +622,11 @@
       const res = await chrome.runtime.sendMessage({ type: 'EXT_LIST_ACCOUNTS' });
       if (!res || !res.ok) throw new Error((res && res.error) || '拉取账号列表失败');
       widgetServerUrl = res.serverUrl || '';
-      widgetAccounts = [...(res.accounts || [])].sort((a, b) => (b.vip ? 1 : 0) - (a.vip ? 1 : 0));
+      // 普通账号排在前，VIP 排在后，避免默认优先看到 VIP
+      widgetAccounts = [
+        ...(res.accounts || []).filter((a) => !a.vip),
+        ...(res.accounts || []).filter((a) => a.vip),
+      ];
       widgetMode = 'picking';
     } catch (err) {
       widgetError = err?.message || String(err);

@@ -137,8 +137,9 @@ async function loadAccounts() {
     const list = await accRes.json();
     allAccounts = Array.isArray(list) ? list.filter((a) => a && a.id && a.email) : [];
     if (!allAccounts.some((a) => a.id === selectedAccountId)) {
-      const vipFirst = [...allAccounts].sort((a, b) => (b.vip ? 1 : 0) - (a.vip ? 1 : 0));
-      selectedAccountId = vipFirst.length ? vipFirst[0].id : null;
+      // 默认只选普通账号，避免默认聚焦 VIP 造成额外关联
+      const firstNormal = allAccounts.find((a) => !a.vip);
+      selectedAccountId = firstNormal ? firstNormal.id : allAccounts[0] ? allAccounts[0].id : null;
     }
     setStatus('');
     renderAll();
@@ -384,8 +385,8 @@ function renderList() {
     }
     for (const a of list) container.appendChild(buildRow(a));
   };
-  addGroup('VIP 专属', vips, true);
   addGroup('普通邮箱', normals, false);
+  addGroup('VIP 专属', vips, true);
   tickTotpTimers();
 }
 
