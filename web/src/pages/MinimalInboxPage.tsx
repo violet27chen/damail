@@ -16,7 +16,7 @@ import {
   TranslationOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Input, Popover, Select, Spin, Tag } from 'antd';
+import { Alert, App, Button, Empty, Flex, Input, Modal, Popover, Select, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -120,6 +120,9 @@ export function MinimalInboxPage() {
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
   const [mailboxFilter, setMailboxFilter] = useState('');
+  const [batchNoteOpen, setBatchNoteOpen] = useState(false);
+  const [batchNoteText, setBatchNoteText] = useState('可登录自己设备和谷歌，禁止修改密码');
+  const [batchNoteSaving, setBatchNoteSaving] = useState(false);
   const [descEditId, setDescEditId] = useState<number | null>(null);
   const [descDraft, setDescDraft] = useState('');
   const [savingDesc, setSavingDesc] = useState(false);
@@ -200,6 +203,31 @@ export function MinimalInboxPage() {
       cancelled = true;
     };
   }, [accounts.data, qc]);
+
+  // 一键把统一的账号说明覆盖到全部邮箱账号（仅更新保险库备注，不重启同步）
+  const applyBatchNote = async () => {
+    if (batchNoteSaving) return;
+    const text = batchNoteText.trim();
+    setBatchNoteSaving(true);
+    try {
+      const results = await Promise.allSettled(
+        accountList.map((a) =>
+          api(`/api/admin/accounts/${a.id}`, { method: 'PATCH', body: { description: text || null } }),
+        ),
+      );
+      await qc.invalidateQueries({ queryKey: ['account-vault'] });
+      void qc.invalidateQueries({ queryKey: ['admin-accounts'] });
+      const failed = results.filter((r) => r.status === 'rejected').length;
+      if (failed > 0) {
+        message.warning(zh ? `已更新大部分账号，有 ${failed} 个失败，请重试` : `Updated most accounts; ${failed} failed`);
+      } else {
+        message.success(zh ? `已为全部 ${accountList.length} 个账号设置统一说明` : 'Applied to all mailboxes');
+        setBatchNoteOpen(false);
+      }
+    } finally {
+      setBatchNoteSaving(false);
+    }
+  };
 
   // 卡片上直接编辑账号说明（只更新保险库备注字段，后端不会重启邮箱同步）
   const openDescEditor = (id: number, current?: string | null) => {
@@ -804,6 +832,17 @@ export function MinimalInboxPage() {
               <Button
                 type="text"
                 size="small"
+                icon={<EditOutlined />}
+                onClick={() => setBatchNoteOpen(true)}
+                style={{ fontSize: 12.5, color: '#475569' }}
+              >
+                {zh ? '统一说明' : 'Set note for all'}
+              </Button>
+            )}
+            {accountList.length > 1 && (
+              <Button
+                type="text"
+                size="small"
                 className="minimal-accounts-collapse-btn"
                 aria-expanded={!accountsCollapsed}
                 onClick={() => setAccountsCollapsed((v) => !v)}
@@ -1388,6 +1427,32 @@ export function MinimalInboxPage() {
           </>
         )}
       </section>
+
+      <Modal
+        open={batchNoteOpen}
+        title={zh ? '统一设置账号说明' : 'Set account note for all'}
+        okText={zh ? `应用到全部 ${accountList.length} 个账号` : 'Apply to all'}
+        cancelText={zh ? '取消' : 'Cancel'}
+        confirmLoading={batchNoteSaving}
+        onOk={() => void applyBatchNote()}
+        onCancel={() => setBatchNoteOpen(false)}
+        destroyOnHidden
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
+          <Input
+            maxLength={200}
+            value={batchNoteText}
+            onChange={(e) => setBatchNoteText(e.target.value)}
+            placeholder={zh ? '输入账号说明…' : 'Account note…'}
+            onPressEnter={() => void applyBatchNote()}
+          />
+          <span style={{ fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>
+            {zh
+              ? '这段说明会覆盖全部邮箱账号现有的说明，显示在每张邮箱卡片上；清空后保存则清除所有账号的说明。不会重启邮箱同步。'
+              : 'This note overwrites the note on every mailbox card. Saving an empty note clears them all.'}
+          </span>
+        </div>
+      </Modal>
     </div>
   );
 }
