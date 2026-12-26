@@ -5,7 +5,7 @@ import { db } from '../db/index.js';
 import { accounts, folders, messages, removedMessages, type Folder, type RemovedMessage } from '../db/schema.js';
 import { accountCredentials, isReauthRequired } from '../services/oauth.js';
 import { detectAccountGeo } from '../services/account-geo.js';
-import { accountProxyUrl } from '../services/proxy.js';
+import { proxyUrlById } from '../services/proxy.js';
 import { accountProxyId, recordProxyHealth } from '../services/proxy-groups.js';
 import { bus, newMessagesEvent } from '../lib/events.js';
 import { ingestBatch } from '../services/ingest.js';
@@ -94,6 +94,8 @@ export class AccountWorker {
   private retryNow = false;
   /** 上次连接或取件是否失败：失败期间持续重试，直到成功取到邮件和代理出口才恢复轮询节奏 */
   private lastSyncFailed = false;
+  /** 本次循环实际用到的代理节点（组内自动选节点时用于记录节点好坏） */
+  private lastProxyId: number | null = null;
   private syncWaiters: SyncWaiter[] = [];
   private inboxPath = 'INBOX';
   /** 最近一次同步成功时用的连接 */
@@ -220,6 +222,7 @@ export class AccountWorker {
       this.syncDays = account.syncSinceDays;
       this.retryNow = false;
       const chosenProxyId = await accountProxyId(account);
+      this.lastProxyId = chosenProxyId;
       try {
         await this.setStatus('connecting');
         const client = createImapClient({
@@ -228,7 +231,7 @@ export class AccountWorker {
           secure: account.imapSecure,
           username: account.username,
           ...(await accountCredentials(account)),
-          proxy: await accountProxyUrl(account),
+          proxy: await proxyUrlById(chosenProxyId),
         });
         this.client = client;
         // 取凭证、查代理期间可能已被 stop()：那时 this.client 还是空的，stop() 关不到这个连接，这里自己关掉退出，免得 stop() 一直等 close
@@ -303,6 +306,8 @@ export class AccountWorker {
         else await this.syncInbox();
         this.syncedClient = client;
         this.lastSyncFailed = false;
+        // 直接绑组未先测速时，靠真实收信成功把节点记为可用，下次优先用它
+        if (this.lastProxyId) recordProxyHealth(this.lastProxyId, true);
         await this.setStatus('idle');
         this.resolveWaiters(cycleWaiters, kind, true);
         // 取件成功后确认代理出口地区（缓存失败时会继续重试）
@@ -312,6 +317,10 @@ export class AccountWorker {
         console.warn(`[sync:${this.accountId}] 同步失败: ${message}`);
         this.lastSyncFailed = true;
         void detectAccountGeo(this.accountId, { force: true }).catch(() => {});
+        // 连上了但收信中途因网络/TLS 断开也视为节点不稳定，记冷却换节点
+        if (this.lastProxyId && /TLS|SSL|ECONN|socket|disconnected|upstream|代理|超时|timeout/i.test(message)) {
+          recordProxyHealth(this.lastProxyId, false, undefined, message);
+        }
         // 有些服务端（如 QQ 邮箱）会定期断开长连接：同步成功过的连接断了直接重连，不算异常；
         // 还没同步成功就断开、或者重连失败，照常报错
         const dropped = this.syncedClient === client && ['NoConnection', 'EConnectionClosed'].includes((err as { code?: string }).code ?? '');
