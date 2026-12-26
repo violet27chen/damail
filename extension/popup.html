@@ -7,7 +7,7 @@
       * { box-sizing: border-box; }
       html, body { margin: 0; padding: 0; height: 588px; overflow: hidden; }
       body {
-        width: 384px;
+        width: 400px;
         display: flex; flex-direction: column;
         font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
         background: #f8fafc; color: #1e293b;
@@ -21,20 +21,20 @@
         border-radius: 7px; padding: 3px 10px; font-size: 12px; cursor: pointer;
       }
 
-      /* 账号信息详情面板：固定在弹窗上方，不随列表滚动 */
+      /* 账号信息详情面板：固定在弹窗上方，不随列表/邮件滚动 */
       .detail {
         background: #ffffff; border-radius: 12px; border: 1px solid #dbeafe;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.07); padding: 10px 11px; margin-bottom: 8px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.07); padding: 9px 11px; margin-bottom: 8px;
       }
       .detail.is-vip {
         border-color: rgba(217, 119, 6, 0.45);
         background: linear-gradient(135deg, #fffbeb, #ffffff 60%);
       }
-      .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+      .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
       .detail-email { font-size: 13.5px; font-weight: 800; color: #0f172a; word-break: break-all; flex: 1; min-width: 0; }
       .vip-badge { display: inline-block; font-size: 10px; font-weight: 800; color: #92400e; background: #fde68a; border-radius: 4px; padding: 1px 5px; flex: none; }
       .unread-badge { display: inline-block; font-size: 10px; font-weight: 700; color: #b91c1c; background: #fee2e2; border-radius: 999px; padding: 1px 6px; flex: none; }
-      .info-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.45; min-height: 21px; }
+      .info-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.4; min-height: 20px; }
       .info-label { color: #64748b; flex: none; width: 46px; white-space: nowrap; }
       .info-val { flex: 1; min-width: 0; text-align: right; color: #0f172a; font-weight: 600; word-break: break-all; }
       .pwd-mask { font-family: ui-monospace, Consolas, monospace; letter-spacing: 1px; }
@@ -43,22 +43,24 @@
         border-radius: 6px; padding: 1px 7px; font-size: 11px; cursor: pointer; font-family: inherit;
       }
       .mini-btn:hover { border-color: #2563eb; color: #2563eb; }
+      .mini-btn.active { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
       .totp-pill {
         display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(217, 119, 6, 0.32);
         background: #fffbeb; border-radius: 7px; padding: 1px 8px; cursor: pointer;
       }
       .totp-code { font-family: ui-monospace, Consolas, monospace; font-size: 15px; font-weight: 800; color: #b45309; letter-spacing: 1px; }
       .totp-timer { font-size: 11px; color: #64748b; }
-      .detail-actions { display: flex; gap: 8px; margin-top: 8px; }
+      .detail-actions { display: flex; gap: 8px; margin-top: 7px; }
       .act-main {
-        flex: 1; border: none; border-radius: 8px; height: 32px; cursor: pointer;
+        flex: 1; border: none; border-radius: 8px; height: 31px; cursor: pointer;
         background: #2563eb; color: #fff; font-size: 12.5px; font-weight: 700; font-family: inherit;
       }
       .act-main.gold { background: linear-gradient(135deg, #fcd34d, #f59e0b); color: #451a03; }
       .act-mail {
-        flex: 1; border: 1px solid #93c5fd; border-radius: 8px; height: 32px; cursor: pointer;
+        flex: 1; border: 1px solid #93c5fd; border-radius: 8px; height: 31px; cursor: pointer;
         background: #eff6ff; color: #1d4ed8; font-size: 12.5px; font-weight: 700; font-family: inherit;
       }
+      .act-mail.active { background: #2563eb; border-color: #2563eb; color: #ffffff; }
 
       .tabs { display: flex; gap: 4px; background: #e2e8f0; padding: 3px; border-radius: 8px; margin-bottom: 6px; }
       .tabs button {
@@ -78,10 +80,10 @@
       .status.error { color: #b91c1c; padding: 2px; }
       .status.ok { color: #15803d; }
 
-      /* 底部账号列表：唯一的滚动区域 */
+      /* 下方唯一滚动区：账号列表或邮件列表 */
       .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px; display: flex; flex-direction: column; gap: 5px; }
       .card {
-        padding: 7px 9px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; cursor: pointer;
+        padding: 7px 9px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; cursor: pointer; flex: none;
       }
       .card:hover { border-color: #93c5fd; }
       .card.is-selected { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16); }
@@ -98,7 +100,55 @@
       .card.is-vip .row-btn.login { background: linear-gradient(135deg, #fcd34d, #f59e0b); border-color: #f59e0b; color: #451a03; }
       .card-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 11px; color: #64748b; }
       .card-totp { font-family: ui-monospace, Consolas, monospace; font-weight: 700; color: #b45309; cursor: pointer; }
-      .foot { flex: none; padding: 6px 12px 8px; font-size: 10.5px; color: #64748b; background: #f8fafc; border-top: 1px solid #e2e8f0; line-height: 1.4; }
+
+      /* 邮件视图：工具条固定在列表顶部 */
+      .mail-toolbar {
+        position: sticky; top: 0; z-index: 4; background: #f8fafc;
+        padding: 2px 0 6px; display: flex; flex-direction: column; gap: 5px; flex: none;
+      }
+      .mail-toolbar-row { display: flex; align-items: center; gap: 5px; }
+      .mail-select {
+        flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff;
+        font-size: 12px; color: #0f172a; padding: 4px 5px; font-family: inherit; font-weight: 600;
+      }
+      .mail-tip-row {
+        display: flex; align-items: center; justify-content: space-between;
+        font-size: 11px; color: #64748b; padding: 0 1px;
+      }
+      .mail-empty { padding: 22px 10px; text-align: center; color: #64748b; font-size: 12px; line-height: 1.7; flex: none; }
+      .mail-card {
+        flex: none; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px;
+      }
+      .mail-card.is-unread { border-color: #93c5fd; background: #fcfeff; }
+      .mail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+      .mail-from {
+        font-size: 11.5px; color: #475569; font-weight: 600; min-width: 0;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .mail-card.is-unread .mail-from { color: #0f172a; font-weight: 800; }
+      .unread-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2563eb; margin-right: 5px; vertical-align: middle; }
+      .mail-date { font-size: 10.5px; color: #94a3b8; flex: none; }
+      .mail-subject {
+        font-size: 12.5px; font-weight: 700; color: #0f172a; line-height: 1.4; word-break: break-all;
+      }
+      .mail-snippet {
+        margin-top: 3px; font-size: 11.5px; color: #64748b; line-height: 1.45;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all;
+      }
+      .mail-code-row { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+      .mail-code-btn {
+        display: inline-flex; align-items: center; gap: 8px; border: 1px solid #f59e0b;
+        background: #fffbeb; color: #92400e; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-family: inherit;
+      }
+      .mail-code-btn:hover { background: #fef3c7; }
+      .mail-code-val { font-family: ui-monospace, Consolas, monospace; font-size: 15px; font-weight: 800; letter-spacing: 1.5px; color: #b45309; }
+      .mail-code-copy { font-size: 11px; font-weight: 700; color: #1d4ed8; }
+      .mail-code-btn.copied { background: #dcfce7; border-color: #22c55e; }
+      .mail-code-btn.copied .mail-code-val, .mail-code-btn.copied .mail-code-copy { color: #15803d; }
+      .mail-folder-tag { font-size: 10.5px; color: #94a3b8; margin-left: auto; }
+      .load-more-tip { text-align: center; font-size: 11px; color: #94a3b8; padding: 6px 0; flex: none; }
+
+      .foot { flex: none; padding: 5px 12px 7px; font-size: 10.5px; color: #64748b; background: #f8fafc; border-top: 1px solid #e2e8f0; line-height: 1.4; }
     </style>
   </head>
   <body>
@@ -111,19 +161,21 @@
         </div>
       </div>
       <div id="detailPanel"></div>
-      <div class="tabs" role="tablist">
-        <button type="button" data-tab="all" class="active">全部</button>
-        <button type="button" data-tab="vip">VIP</button>
-        <button type="button" data-tab="normal">普通</button>
+      <div id="accountsControls">
+        <div class="tabs" role="tablist">
+          <button type="button" data-tab="all" class="active">全部</button>
+          <button type="button" data-tab="vip">VIP</button>
+          <button type="button" data-tab="normal">普通</button>
+        </div>
+        <input id="searchInput" class="search" type="text" placeholder="搜索邮箱、备注、地区…" />
       </div>
       <div class="server" id="serverWrap" style="display:none">
         <input id="serverUrl" type="text" spellcheck="false" placeholder="http://172.18.27.24:8787" />
       </div>
-      <input id="searchInput" class="search" type="text" placeholder="搜索邮箱、备注、地区…" />
       <div id="status" class="status"></div>
     </div>
     <div id="list" class="list"></div>
-    <div class="foot">点列表行 → 上方固定区看完整信息；「邮件」直接打开该邮箱邮件列表；「登录」全自动登录进账号。</div>
+    <div class="foot" id="footText">点账号行 → 上方看完整信息；「邮件」在扩展内直接看邮件和提取的验证码，不用打开网页。</div>
     <script src="popup.js"></script>
   </body>
 </html>

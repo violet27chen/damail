@@ -7,6 +7,7 @@ let serverUrlCache = DEFAULT_SERVER;
 let vaultState = { serverTimeMs: 0, receivedAt: 0, accounts: {} };
 let allAccounts = [];
 let selectedAccountId = null;
+let initialDefaultPicked = false;
 let filterTab = 'all';
 let searchQuery = '';
 let timerHandle = null;
@@ -14,6 +15,21 @@ let refreshingTotp = false;
 let detailPwdVisible = false;
 const pwdCache = new Map(); // 普通账号密码仅内存缓存供详情展示
 const copiedUntil = {};
+
+// 邮件视图状态：邮件直接显示在扩展弹窗内，不打开浏览器网页
+let viewMode = 'accounts'; // 'accounts' | 'mail'
+let mailOnlyCode = false;
+let mailReqSeq = 0;
+let mailRefreshHandle = null;
+const mailState = {
+  accountId: null,
+  items: [],
+  nextCursor: null,
+  loading: false,
+  loadingMore: false,
+  syncing: false,
+  error: '',
+};
 
 const REGION_CN = {
   JP: '日本',
@@ -54,8 +70,10 @@ function setStatus(text, kind = '') {
   el.textContent = text;
 }
 
-function headers() {
-  return { 'x-damail': '1', 'x-damail-vip-ext': '1' };
+function headers(json = false) {
+  const h = { 'x-damail': '1', 'x-damail-vip-ext': '1' };
+  if (json) h['Content-Type'] = 'application/json';
+  return h;
 }
 
 function serverNow() {
@@ -110,20 +128,6 @@ async function fetchAccountPassword(accountId) {
   return pwd;
 }
 
-function mailInboxUrl(account) {
-  const base = `${serverUrlCache || DEFAULT_SERVER}/`;
-  const params = new URLSearchParams();
-  if (account.vip) params.set('vip', '1');
-  params.set('account', String(account.id));
-  return `${base}?${params.toString()}`;
-}
-
-async function openMailboxEmails(account) {
-  const url = mailInboxUrl(account);
-  await chrome.tabs.create({ url, active: true });
-  window.close();
-}
-
 async function loadAccounts() {
   const server = await getServerUrl();
   $('serverUrl').value = server;
@@ -136,15 +140,18 @@ async function loadAccounts() {
     if (!accRes.ok) throw new Error(`接口返回 ${accRes.status}（请确认已连内网且平台处于免登录模式）`);
     const list = await accRes.json();
     allAccounts = Array.isArray(list) ? list.filter((a) => a && a.id && a.email) : [];
-    if (!allAccounts.some((a) => a.id === selectedAccountId)) {
-      // 默认只选普通账号，避免默认聚焦 VIP 造成额外关联
-      const firstNormal = allAccounts.find((a) => !a.vip);
-      selectedAccountId = firstNormal ? firstNormal.id : allAccounts[0] ? allAccounts[0].id : null;
+    if (!initialDefaultPicked) {
+      // 每次打开弹窗随机选一个普通账号（没有普通账号时才从全部里兜底随机），避免固定或默认聚焦 VIP
+      initialDefaultPicked = true;
+      const normals = allAccounts.filter((a) => !a.vip);
+      const pool = normals.length ? normals : allAccounts;
+      selectedAccountId = pool.length ? pool[Math.floor(Math.random() * pool.length)].id : null;
+    } else if (!allAccounts.some((a) => a.id === selectedAccountId)) {
+      selectedAccountId = allAccounts[0] ? allAccounts[0].id : null;
     }
     setStatus('');
     renderAll();
     startTotpTicker();
-    // 默认选中的普通账号预取密码供固定详情区展示
     void ensureDetailPassword();
   } catch (err) {
     setStatus(`连不上平台：${err.message}。请确认电脑已连内网、服务已启动。`, 'error');
@@ -168,8 +175,17 @@ function filteredAccounts() {
 }
 
 function renderAll() {
+  syncViewChrome();
   renderDetailPanel();
   renderList();
+}
+
+function syncViewChrome() {
+  const isMail = viewMode === 'mail';
+  $('accountsControls').style.display = isMail ? 'none' : 'block';
+  $('footText').textContent = isMail
+    ? '邮件直接显示在此：点验证码按钮一键复制（并标已读）；「同步」立即从谷歌收取最新邮件。'
+    : '点账号行 → 上方看完整信息；「邮件」在扩展内直接看邮件和提取的验证码，不用打开网页。';
 }
 
 function renderDetailPanel() {
@@ -319,19 +335,21 @@ function renderDetailPanel() {
     card.appendChild(eRow);
   }
 
-  // 操作按钮行：自动登录 + 进入该邮箱邮件
+  // 操作按钮行：自动登录 + 在扩展内查看该邮箱邮件
   const actions = document.createElement('div');
   actions.className = 'detail-actions';
   const loginBtn = document.createElement('button');
   loginBtn.type = 'button';
   loginBtn.className = `act-main${a.vip ? ' gold' : ''}`;
   loginBtn.textContent = '一键自动登录';
+  loginBtn.id = 'detailLoginBtn';
   loginBtn.addEventListener('click', (e) => void startAutoLogin(a, e.currentTarget));
   const mailBtn = document.createElement('button');
   mailBtn.type = 'button';
-  mailBtn.className = 'act-mail';
-  mailBtn.textContent = '查看该邮箱邮件';
-  mailBtn.addEventListener('click', () => void openMailboxEmails(a));
+  mailBtn.className = `act-mail${viewMode === 'mail' ? ' active' : ''}`;
+  mailBtn.id = 'detailMailBtn';
+  mailBtn.textContent = viewMode === 'mail' ? '正在显示该邮箱邮件' : '在扩展内查看邮件';
+  mailBtn.addEventListener('click', () => void showAccountMail(a, { forceReload: viewMode !== 'mail' }));
   actions.appendChild(loginBtn);
   actions.appendChild(mailBtn);
   card.appendChild(actions);
@@ -361,6 +379,10 @@ async function ensureDetailPassword() {
 }
 
 function renderList() {
+  if (viewMode === 'mail') {
+    renderMailList();
+    return;
+  }
   const container = $('list');
   container.innerHTML = '';
   if (!allAccounts.length) {
@@ -419,10 +441,10 @@ function buildRow(a) {
   mailBtn.type = 'button';
   mailBtn.className = 'row-btn mail';
   mailBtn.textContent = '邮件';
-  mailBtn.title = '打开该邮箱的邮件列表';
+  mailBtn.title = '在扩展内直接查看该邮箱邮件与验证码';
   mailBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    void openMailboxEmails(a);
+    void showAccountMail(a, { forceReload: true });
   });
   const loginBtn = document.createElement('button');
   loginBtn.type = 'button';
@@ -463,12 +485,382 @@ function buildRow(a) {
   if (entry.description) parts.push(entry.description);
   else if (a.geoRegion) parts.push(a.geoRegion);
   rightText.textContent = parts.join(' · ');
-  rightText.style.cssText = 'max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+  rightText.style.cssText = 'max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
   sub.appendChild(rightText);
   card.appendChild(sub);
 
   return card;
 }
+
+/* ---------------- 扩展内邮件视图 ---------------- */
+
+async function showAccountMail(account, { forceReload = false } = {}) {
+  if (!account) return;
+  const accountChanged = selectedAccountId !== account.id || mailState.accountId !== account.id;
+  selectedAccountId = account.id;
+  detailPwdVisible = false;
+  viewMode = 'mail';
+  if (accountChanged || forceReload) {
+    mailState.accountId = account.id;
+    mailState.items = [];
+    mailState.nextCursor = null;
+    mailState.error = '';
+    mailState.loading = false;
+    mailState.loadingMore = false;
+  }
+  syncViewChrome();
+  renderDetailPanel();
+  renderList();
+  void ensureDetailPassword();
+  startMailAutoRefresh();
+  if (accountChanged || forceReload || !mailState.items.length) {
+    await loadMailList({ reset: true });
+  }
+}
+
+function startMailAutoRefresh() {
+  if (mailRefreshHandle) window.clearInterval(mailRefreshHandle);
+  mailRefreshHandle = window.setInterval(() => {
+    if (viewMode === 'mail' && !mailState.loading && !mailState.syncing && !mailState.loadingMore) {
+      void loadMailList({ reset: true, silent: true });
+    }
+  }, 15000);
+}
+
+async function fetchMessagesPage(accountId, cursor) {
+  const sp = new URLSearchParams({
+    account: String(accountId),
+    view: 'everything',
+    include: 'code',
+    limit: '20',
+  });
+  if (cursor) sp.set('cursor', cursor);
+  const res = await fetch(`${serverUrlCache}/api/v1/messages?${sp.toString()}`, {
+    headers: headers(),
+    credentials: 'omit',
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`邮件接口返回 ${res.status}`);
+  return res.json();
+}
+
+async function loadMailList({ reset = false, silent = false } = {}) {
+  const accountId = selectedAccountId;
+  if (!accountId) return;
+  if (reset) {
+    if (mailState.loading && mailState.accountId === accountId) return;
+  } else {
+    if (mailState.loading || mailState.loadingMore || !mailState.nextCursor) return;
+  }
+
+  const seq = reset ? ++mailReqSeq : mailReqSeq;
+  const scrollTop = $('list').scrollTop;
+  if (reset) {
+    mailState.loading = true;
+    mailState.error = '';
+  } else {
+    mailState.loadingMore = true;
+  }
+  if (!silent) renderList();
+
+  try {
+    const data = await fetchMessagesPage(accountId, reset ? null : mailState.nextCursor);
+    if (seq !== mailReqSeq || viewMode !== 'mail' || selectedAccountId !== accountId) return;
+    const items = Array.isArray(data.items) ? data.items : [];
+    mailState.items = reset ? items : [...mailState.items, ...items];
+    mailState.nextCursor = data.nextCursor || null;
+  } catch (err) {
+    if (seq === mailReqSeq && reset) mailState.error = err.message || String(err);
+  } finally {
+    if (seq === mailReqSeq) {
+      mailState.loading = false;
+      mailState.loadingMore = false;
+      if (viewMode === 'mail' && selectedAccountId === accountId) {
+        renderList();
+        if (silent) $('list').scrollTop = scrollTop;
+      }
+    }
+  }
+}
+
+async function syncMailNow() {
+  if (mailState.syncing || !selectedAccountId) return;
+  const accountId = selectedAccountId;
+  mailState.syncing = true;
+  renderList();
+  setStatus('正在从谷歌同步最新邮件（最多等 10 秒）…');
+  try {
+    await fetch(`${serverUrlCache}/api/admin/accounts/${accountId}/sync?wait=1&waitMs=10000`, {
+      method: 'POST',
+      headers: headers(),
+      credentials: 'omit',
+      cache: 'no-store',
+    }).catch(() => null);
+  } finally {
+    if (viewMode === 'mail' && selectedAccountId === accountId) {
+      mailState.syncing = false;
+      await loadMailList({ reset: true, silent: true });
+      void fetchVault().then(() => {
+        if (selectedAccountId === accountId) renderDetailPanel();
+      });
+      setStatus('已刷新该邮箱邮件', 'ok');
+    }
+  }
+}
+
+async function markMailRead(m) {
+  if (!m || m.seen) return;
+  m.seen = true;
+  const acc = allAccounts.find((a) => a.id === m.accountId);
+  if (acc && typeof acc.inboxUnread === 'number' && acc.inboxUnread > 0) acc.inboxUnread -= 1;
+  try {
+    await fetch(`${serverUrlCache}/api/v1/messages/batch`, {
+      method: 'POST',
+      headers: headers(true),
+      credentials: 'omit',
+      body: JSON.stringify({ ids: [m.id], action: 'read' }),
+    });
+  } catch {}
+  if (viewMode === 'mail') renderDetailPanel();
+}
+
+function formatMailDate(iso) {
+  const t = Date.parse(iso || '');
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t);
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return hm;
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
+}
+
+function renderMailToolbar(container) {
+  const bar = document.createElement('div');
+  bar.className = 'mail-toolbar';
+
+  const row = document.createElement('div');
+  row.className = 'mail-toolbar-row';
+
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'row-btn';
+  backBtn.id = 'backToAccountsBtn';
+  backBtn.textContent = '← 账号';
+  backBtn.title = '返回账号列表';
+  backBtn.addEventListener('click', () => {
+    viewMode = 'accounts';
+    if (mailRefreshHandle) window.clearInterval(mailRefreshHandle);
+    setStatus('');
+    syncViewChrome();
+    renderAll();
+  });
+  row.appendChild(backBtn);
+
+  const select = document.createElement('select');
+  select.className = 'mail-select';
+  select.id = 'mailAccountSelect';
+  const normals = allAccounts.filter((a) => !a.vip);
+  const vips = allAccounts.filter((a) => a.vip);
+  const addOpts = (group, list) => {
+    if (!list.length) return;
+    const og = document.createElement('optgroup');
+    og.label = group;
+    for (const a of list) {
+      const opt = document.createElement('option');
+      opt.value = String(a.id);
+      opt.textContent = a.email + (a.vip ? ' (VIP)' : '');
+      if (a.id === selectedAccountId) opt.selected = true;
+      og.appendChild(opt);
+    }
+    select.appendChild(og);
+  };
+  addOpts('普通邮箱', normals);
+  addOpts('VIP 专属', vips);
+  select.value = String(selectedAccountId || '');
+  select.addEventListener('change', (e) => {
+    const id = Number(e.target.value);
+    const target = allAccounts.find((a) => a.id === id);
+    if (target) void showAccountMail(target, { forceReload: true });
+  });
+  row.appendChild(select);
+
+  const syncBtn = document.createElement('button');
+  syncBtn.type = 'button';
+  syncBtn.className = 'row-btn';
+  syncBtn.id = 'syncMailBtn';
+  syncBtn.textContent = mailState.syncing ? '同步中' : '同步';
+  syncBtn.title = '立即从谷歌收取新邮件并刷新列表';
+  syncBtn.disabled = mailState.syncing;
+  syncBtn.addEventListener('click', () => void syncMailNow());
+  row.appendChild(syncBtn);
+  bar.appendChild(row);
+
+  const tipRow = document.createElement('div');
+  tipRow.className = 'mail-tip-row';
+  const countSpan = document.createElement('span');
+  const shown = mailOnlyCode ? mailState.items.filter((m) => m.verificationCode).length : mailState.items.length;
+  countSpan.textContent = mailState.syncing ? '正在同步…' : `已加载 ${shown} 封（含所有已同步文件夹）`;
+  tipRow.appendChild(countSpan);
+
+  const codeToggle = document.createElement('button');
+  codeToggle.type = 'button';
+  codeToggle.className = `mini-btn${mailOnlyCode ? ' active' : ''}`;
+  codeToggle.id = 'mailOnlyCodeBtn';
+  codeToggle.textContent = mailOnlyCode ? '✓ 只看验证码' : '只看验证码';
+  codeToggle.addEventListener('click', () => {
+    mailOnlyCode = !mailOnlyCode;
+    renderList();
+  });
+  tipRow.appendChild(codeToggle);
+  bar.appendChild(tipRow);
+
+  container.appendChild(bar);
+}
+
+function buildMailCard(m) {
+  const card = document.createElement('div');
+  card.className = `mail-card${m.seen ? '' : ' is-unread'}`;
+  card.dataset.messageId = String(m.id);
+
+  const head = document.createElement('div');
+  head.className = 'mail-head';
+  const from = document.createElement('span');
+  from.className = 'mail-from';
+  if (!m.seen) {
+    const dot = document.createElement('span');
+    dot.className = 'unread-dot';
+    from.appendChild(dot);
+  }
+  from.appendChild(document.createTextNode(m.fromName || m.fromAddress || '未知发件人'));
+  from.title = m.fromAddress || '';
+  head.appendChild(from);
+  const date = document.createElement('span');
+  date.className = 'mail-date';
+  date.textContent = formatMailDate(m.date);
+  head.appendChild(date);
+  card.appendChild(head);
+
+  const subject = document.createElement('div');
+  subject.className = 'mail-subject';
+  subject.textContent = m.subject || '（无主题）';
+  card.appendChild(subject);
+
+  if (m.snippet) {
+    const snip = document.createElement('div');
+    snip.className = 'mail-snippet';
+    snip.textContent = m.snippet;
+    card.appendChild(snip);
+  }
+
+  const code = m.verificationCode ? String(m.verificationCode).trim() : '';
+  if (code || m.folder) {
+    const codeRow = document.createElement('div');
+    codeRow.className = 'mail-code-row';
+    if (code) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mail-code-btn';
+      btn.dataset.mailCode = code;
+      btn.title = '点击复制验证码并标为已读';
+      const val = document.createElement('span');
+      val.className = 'mail-code-val';
+      val.textContent = code;
+      const cp = document.createElement('span');
+      cp.className = 'mail-code-copy';
+      cp.textContent = '复制';
+      btn.appendChild(val);
+      btn.appendChild(cp);
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await copyText(code);
+        void markMailRead(m);
+        setStatus(`已复制邮件验证码 ${code}`, 'ok');
+        const cardEl = btn.closest('.mail-card');
+        if (cardEl) {
+          cardEl.classList.remove('is-unread');
+          const dot = cardEl.querySelector('.unread-dot');
+          if (dot) dot.remove();
+        }
+        if (!btn.isConnected) return;
+        btn.classList.add('copied');
+        cp.textContent = '已复制';
+        window.setTimeout(() => {
+          if (btn.isConnected) {
+            btn.classList.remove('copied');
+            cp.textContent = '复制';
+          }
+        }, 1500);
+      });
+      codeRow.appendChild(btn);
+    }
+    if (m.folder && m.folder !== 'INBOX') {
+      const tag = document.createElement('span');
+      tag.className = 'mail-folder-tag';
+      tag.textContent = m.folder === 'SPAM' ? '垃圾邮件' : m.folder;
+      codeRow.appendChild(tag);
+    }
+    card.appendChild(codeRow);
+  }
+
+  return card;
+}
+
+function renderMailList() {
+  const container = $('list');
+  container.innerHTML = '';
+  renderMailToolbar(container);
+
+  if (mailState.loading && !mailState.items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'mail-empty';
+    empty.textContent = '正在加载邮件与验证码…';
+    container.appendChild(empty);
+    return;
+  }
+  if (mailState.error && !mailState.items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'mail-empty';
+    const p = document.createElement('div');
+    p.textContent = `加载失败：${mailState.error}`;
+    empty.appendChild(p);
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'row-btn';
+    retry.style.marginTop = '8px';
+    retry.textContent = '重试';
+    retry.addEventListener('click', () => void loadMailList({ reset: true }));
+    empty.appendChild(retry);
+    container.appendChild(empty);
+    return;
+  }
+
+  const list = mailOnlyCode ? mailState.items.filter((m) => m.verificationCode) : mailState.items;
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'mail-empty';
+    empty.textContent = mailOnlyCode
+      ? '已加载邮件中暂无提取到验证码的邮件，可点「同步」收新邮件或取消「只看验证码」。'
+      : '该邮箱还没有已同步邮件，点上方「同步」立即收取。';
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const m of list) container.appendChild(buildMailCard(m));
+
+  const tip = document.createElement('div');
+  tip.className = 'load-more-tip';
+  tip.textContent = mailState.loadingMore ? '正在加载更多…' : mailState.nextCursor ? '下滑自动加载更多' : '已显示最近邮件';
+  container.appendChild(tip);
+}
+
+$('list').addEventListener('scroll', () => {
+  if (viewMode !== 'mail') return;
+  const el = $('list');
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 48 && mailState.nextCursor && !mailState.loadingMore && !mailState.loading) {
+    void loadMailList({ reset: false });
+  }
+});
 
 function tickTotpTimers() {
   const now = serverNow();
@@ -554,23 +946,25 @@ $('serverToggle').addEventListener('click', () => {
 $('refresh').addEventListener('click', () => {
   pwdCache.clear();
   void loadAccounts();
+  if (viewMode === 'mail') void loadMailList({ reset: true });
 });
 $('serverUrl').addEventListener('change', async (e) => {
   const value = (e.target.value || '').trim().replace(/\/+$/, '') || DEFAULT_SERVER;
   await chrome.storage.local.set({ serverUrl: value });
   serverUrlCache = value;
   pwdCache.clear();
+  mailState.items = [];
   void loadAccounts();
 });
 $('searchInput').addEventListener('input', (e) => {
   searchQuery = e.target.value || '';
-  renderList();
+  if (viewMode === 'accounts') renderList();
 });
 for (const tabBtn of document.querySelectorAll('.tabs button')) {
   tabBtn.addEventListener('click', () => {
     filterTab = tabBtn.dataset.tab || 'all';
     for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b === tabBtn);
-    renderList();
+    if (viewMode === 'accounts') renderList();
   });
 }
 
