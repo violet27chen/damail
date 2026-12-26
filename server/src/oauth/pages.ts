@@ -16,7 +16,7 @@ function layout(title: string, body: string) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>${esc(title)} · DaMail</title>
+<title>${esc(title)} · 706工坊谷歌邮箱平台</title>
 <style>
 :root{--bg:#f5f6f8;--card:#fff;--text:#1f2329;--muted:#646a73;--line:#e4e6eb;--soft:#f7f8fa;--primary:#1677ff;--primary-soft:#e6f4ff;--danger:#d4380d;--ok-bg:#f6ffed;--ok-text:#389e0d;--blue-bg:#e6f4ff;--blue-text:#0958d9;--red-bg:#fff1f0;--red-text:#cf1322}
 @media (prefers-color-scheme: dark){:root{--bg:#141414;--card:#1f1f1f;--text:#e6e6e6;--muted:#a6a6a6;--line:#303030;--soft:#262626;--primary:#4096ff;--primary-soft:#111d2c;--danger:#ff7a45;--ok-bg:#162312;--ok-text:#73d13d;--blue-bg:#111d2c;--blue-text:#69b1ff;--red-bg:#2a1215;--red-text:#ff7875}}
@@ -137,14 +137,14 @@ function clientLine(client: ClientInfo) {
   const host = clientHost(client.clientId);
   return `<div class="app">
 <div class="app-icon" aria-hidden="true">${esc([...name][0]?.toUpperCase() ?? '?')}</div>
-<div><div class="app-name">${esc(name)}</div><div class="muted small">${L('请求访问你的 DaMail', 'is requesting access to your DaMail')}${host ? ` · ${L('来自', 'from')} ${esc(host)}` : ''}</div></div>
+<div><div class="app-name">${esc(name)}</div><div class="muted small">${L('请求访问你的 706工坊谷歌邮箱平台', 'is requesting access to your 706工坊谷歌邮箱平台')}${host ? ` · ${L('来自', 'from')} ${esc(host)}` : ''}</div></div>
 </div>`;
 }
 
 export function loginPage(opts: { uid: string; csrf: string; client: ClientInfo; error?: string; username?: string }) {
   return layout(
-    L('登录 DaMail', 'Sign in to DaMail'),
-    `<h1>${L('登录 DaMail', 'Sign in to DaMail')}</h1>
+    L('登录 706工坊谷歌邮箱平台', 'Sign in to 706工坊谷歌邮箱平台'),
+    `<h1>${L('登录 706工坊谷歌邮箱平台', 'Sign in to 706工坊谷歌邮箱平台')}</h1>
 ${clientLine(opts.client)}
 ${opts.error ? `<p class="error">${esc(opts.error)}</p>` : ''}
 <form method="post" action="/oauth/interaction/${esc(opts.uid)}/login">

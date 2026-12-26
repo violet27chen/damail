@@ -4,7 +4,7 @@ const zh = {
     pending: 'AI 助手、收信规则和 API 写的邮件，需要你审批后才会发出；发送后几秒内可以撤销。',
     drafts: '还没发出的草稿，以及被你拒绝、等提交方修改的邮件。',
     outbox: '定时发送和正在发送的邮件，发出前可以撤销或取消定时。',
-    sent: '通过 DaMail 发出的邮件记录。',
+    sent: '通过 706工坊谷歌邮箱平台 发出的邮件记录。',
     failed: '没有发出去的邮件，打开修改后可以重新发送。',
   },
   status: {
@@ -36,7 +36,7 @@ const zh = {
   view: '查看',
   deleteSentTitle: '删除这条发送记录？',
   deleteDraftTitle: '删除这份草稿？',
-  deleteSentDesc: '只删除 DaMail 里的记录，已发出的邮件不受影响',
+  deleteSentDesc: '只删除 706工坊谷歌邮箱平台 里的记录，已发出的邮件不受影响',
 };
 
 const en: typeof zh = {
@@ -46,7 +46,7 @@ const en: typeof zh = {
       'Mail written by the AI assistant, inbox rules or the API. It is only sent after you approve it, and can be undone for a few seconds after sending.',
     drafts: "Drafts you haven't sent, plus mail you rejected that is waiting for the submitter to revise.",
     outbox: 'Scheduled mail and mail being sent. You can undo or cancel the schedule before it goes out.',
-    sent: 'Mail sent through DaMail.',
+    sent: 'Mail sent through 706工坊谷歌邮箱平台.',
     failed: "Mail that couldn't be sent. Open it, fix it and send again.",
   },
   status: {
@@ -78,7 +78,7 @@ const en: typeof zh = {
   view: 'View',
   deleteSentTitle: 'Delete this sent record?',
   deleteDraftTitle: 'Delete this draft?',
-  deleteSentDesc: 'Only the record in DaMail is deleted. The sent email is not affected',
+  deleteSentDesc: 'Only the record in 706工坊谷歌邮箱平台 is deleted. The sent email is not affected',
 };
 
 export default { zh, en };

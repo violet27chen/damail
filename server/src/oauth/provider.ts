@@ -265,7 +265,7 @@ export function createOAuthProvider(opts: ProviderOptions = {}) {
       if (typeof redirect !== 'string' || !redirectUrisFor(ctx.query.client_id).has(redirect)) {
         ctx.status = 400;
         ctx.type = 'html';
-        ctx.body = errorPage(L('授权请求无效', 'Invalid authorization request'), L('回调地址不在 DaMail 允许的名单内。', 'The redirect URI is not on the DaMail allowlist.'));
+        ctx.body = errorPage(L('授权请求无效', 'Invalid authorization request'), L('回调地址不在 706工坊谷歌邮箱平台 允许的名单内。', 'The redirect URI is not on the 706工坊谷歌邮箱平台 allowlist.'));
         return;
       }
       const method = ctx.query.code_challenge_method;

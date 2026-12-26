@@ -33,7 +33,7 @@ export const OAUTH_SCOPES = {
       return L('写草稿', 'Write drafts');
     },
     get description() {
-      return L('创建、修改、删除草稿，提交给你在 DaMail 网页上审批。不能直接发出。', 'Create, edit and delete drafts, and submit them for your approval in DaMail. Cannot send directly.');
+      return L('创建、修改、删除草稿，提交给你在 706工坊谷歌邮箱平台 网页上审批。不能直接发出。', 'Create, edit and delete drafts, and submit them for your approval in 706工坊谷歌邮箱平台. Cannot send directly.');
     },
   },
   'mail:send': {

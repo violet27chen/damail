@@ -55,7 +55,7 @@ export function AboutPage() {
           </span>
           <div className="about-hero-text">
             <Flex align="center" gap={8} wrap>
-              <span className="about-name">DaMail</span>
+              <span className="about-name">706工坊谷歌邮箱平台</span>
               <Tag style={{ marginInlineEnd: 0 }}>{t.about.version(APP_VERSION)}</Tag>
               {newRelease && (
                 <Link to="/settings/changelog">

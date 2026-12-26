@@ -1,5 +1,5 @@
 const zh = {
-  title: '关于 DaMail',
+  title: '关于 706工坊谷歌邮箱平台',
   description: '项目介绍、作者和版本信息',
   tagline: '把多个邮箱集中同步到自己的服务器，在网页上统一收发，并通过 MCP 和 API 安全地交给 AI Agent 使用。',
   version: (v: string) => `版本 ${v}`,
@@ -35,7 +35,7 @@ const zh = {
   checkDisabled: '已关闭检查更新（UPDATE_CHECK=false）',
   stargazers: (n: number) => `${n} 人在 GitHub 上点了 Star`,
   feedback: '反馈问题',
-  starHint: '如果 DaMail 对你有帮助，欢迎去 GitHub 点个 Star，这是对作者最大的鼓励。',
+  starHint: '如果 706工坊谷歌邮箱平台 对你有帮助，欢迎去 GitHub 点个 Star，这是对作者最大的鼓励。',
   featuresTitle: '主要功能',
   features: [
     { title: '多邮箱实时同步', desc: 'Gmail、Outlook、QQ、163、企业邮等，IMAP / OAuth2 接入，新邮件秒到' },
@@ -44,15 +44,15 @@ const zh = {
     { title: '自托管与隐私', desc: '邮件只存在你自己的服务器上，邮箱凭证加密存储，HTML 邮件在沙箱里渲染' },
   ],
   authorTitle: '作者',
-  authorRole: 'DaMail 作者',
+  authorRole: '706工坊谷歌邮箱平台 作者',
   viewGithub: '在 GitHub 上查看',
   website: '个人网站',
   stackTitle: '技术栈',
-  thanks: '感谢所有开源项目，DaMail 建立在它们之上。',
+  thanks: '感谢所有开源项目，706工坊谷歌邮箱平台 建立在它们之上。',
 };
 
 const en: typeof zh = {
-  title: 'About DaMail',
+  title: 'About 706工坊谷歌邮箱平台',
   description: 'About the project, the author and this version',
   tagline: 'Sync all your mailboxes to your own server, read and send from one web app, and give AI agents safe access through MCP and an API.',
   version: (v: string) => `Version ${v}`,
@@ -85,9 +85,9 @@ const en: typeof zh = {
   checkedAt: (time: string) => `Last checked ${time}`,
   checkFailed: (err: string) => `Check failed: ${err}`,
   checkDisabled: 'Update checks are turned off (UPDATE_CHECK=false)',
-  stargazers: (n: number) => `${n} ${n === 1 ? 'person has' : 'people have'} starred DaMail on GitHub`,
+  stargazers: (n: number) => `${n} ${n === 1 ? 'person has' : 'people have'} starred 706工坊谷歌邮箱平台 on GitHub`,
   feedback: 'Report an issue',
-  starHint: 'If DaMail helps you, a Star on GitHub means a lot to the author.',
+  starHint: 'If 706工坊谷歌邮箱平台 helps you, a Star on GitHub means a lot to the author.',
   featuresTitle: 'Highlights',
   features: [
     { title: 'Real-time sync for every mailbox', desc: 'Gmail, Outlook, iCloud and more via IMAP or OAuth2, with new mail in seconds' },
@@ -96,11 +96,11 @@ const en: typeof zh = {
     { title: 'Self-hosted and private', desc: 'Mail stays on your own server, credentials are encrypted, and HTML mail renders in a sandbox' },
   ],
   authorTitle: 'Author',
-  authorRole: 'Creator of DaMail',
+  authorRole: 'Creator of 706工坊谷歌邮箱平台',
   viewGithub: 'View on GitHub',
   website: 'Website',
   stackTitle: 'Built with',
-  thanks: 'Thanks to all the open-source projects DaMail is built on.',
+  thanks: 'Thanks to all the open-source projects 706工坊谷歌邮箱平台 is built on.',
 };
 
 export default { zh, en };

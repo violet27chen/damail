@@ -193,24 +193,24 @@ export async function sendToChannel(ch: Channel, n: Notice) {
         title: n.title,
         body: n.body,
         url: n.url,
-        group: 'DaMail',
+        group: '706工坊谷歌邮箱平台',
         ...(n.copy ? { copy: n.copy, autoCopy: '1' } : {}),
       });
       if (r.code !== 200) throw new Error(L(`Bark 返回错误：${r.message ?? JSON.stringify(r)}`, `Bark error: ${r.message ?? JSON.stringify(r)}`));
       return;
     }
     case 'wecom': {
-      const content = [`**${n.title}**`, n.body, ...(n.url ? [L(`[打开 DaMail](${n.url})`, `[Open DaMail](${n.url})`)] : [])].join('\n');
+      const content = [`**${n.title}**`, n.body, ...(n.url ? [L(`[打开 706工坊谷歌邮箱平台](${n.url})`, `[Open 706工坊谷歌邮箱平台](${n.url})`)] : [])].join('\n');
       const r = await post(cfg.webhook!, { msgtype: 'markdown', markdown: { content } });
       if (r.errcode !== 0) throw new Error(L(`企业微信返回错误：${r.errmsg ?? JSON.stringify(r)}`, `WeCom error: ${r.errmsg ?? JSON.stringify(r)}`));
       return;
     }
     case 'dingtalk': {
-      // 正文末尾固定带 DaMail，机器人安全设置用「自定义关键词」时填 DaMail 即可
+      // 正文末尾固定带平台名，机器人安全设置用「自定义关键词」时填 706工坊谷歌邮箱平台 即可
       const text = [
         `### ${n.title}`,
         n.body.replace(/\n/g, '  \n'),
-        n.url ? L(`[打开 DaMail](${n.url})`, `[Open DaMail](${n.url})`) : L('> 来自 DaMail', '> From DaMail'),
+        n.url ? L(`[打开 706工坊谷歌邮箱平台](${n.url})`, `[Open 706工坊谷歌邮箱平台](${n.url})`) : L('> 来自 706工坊谷歌邮箱平台', '> From 706工坊谷歌邮箱平台'),
       ].join('\n\n');
       let target = cfg.webhook!;
       if (cfg.secret) {

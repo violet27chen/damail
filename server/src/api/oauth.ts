@@ -44,7 +44,7 @@ export const oauthRoutes = new Hono<AppEnv>()
     const uid = await readSession(c);
     if (!uid)
       return c.redirect(
-        back(p, { oauth_error: L('登录已过期，请重新登录 DaMail 后再授权', 'Your session has expired. Sign in to DaMail again and then authorize') }),
+        back(p, { oauth_error: L('登录已过期，请重新登录 706工坊谷歌邮箱平台 后再授权', 'Your session has expired. Sign in to 706工坊谷歌邮箱平台 again and then authorize') }),
       );
     const error = c.req.query('error');
     if (error) return c.redirect(back(p, { oauth_error: c.req.query('error_description')?.split('\n')[0] || error }));

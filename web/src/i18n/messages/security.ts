@@ -248,7 +248,7 @@ const en: typeof zh = {
     loadFailed: 'Failed to load security check settings',
     defaultValue: (n: number) => `Default ${n}`,
     modeTitle: 'Phishing detection (Beta)',
-    modeDescription: 'Checks may flag legitimate mail or miss phishing. The Risky view lists suspicious and dangerous messages. DaMail asks for confirmation before opening web links in dangerous mail.',
+    modeDescription: 'Checks may flag legitimate mail or miss phishing. The Risky view lists suspicious and dangerous messages. 706工坊谷歌邮箱平台 asks for confirmation before opening web links in dangerous mail.',
     mode: 'Check method',
     modes: {
       rules: { title: 'Rules (default)', desc: 'Checks sender details, links and attachments locally. Suspicious mail keeps its original to-dos and shows a warning.' },
