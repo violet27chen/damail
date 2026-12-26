@@ -7,7 +7,7 @@ import { readAhead } from '../lib/read-ahead.js';
 import { readCapped } from '../lib/read-capped.js';
 import { ingestMessage } from '../services/ingest.js';
 import { isReauthRequired } from '../services/oauth.js';
-import { proxyUrlById } from '../services/proxy.js';
+import { accountProxyUrl } from '../services/proxy.js';
 import { isRecentMessage, onNewMessage } from '../services/pipeline.js';
 import { movedSince, moveMark } from '../lib/moving.js';
 import { describeGraphError, graphBatch, graphFetch, graphJson, GraphError } from './graph.js';
@@ -284,7 +284,7 @@ export class GraphWorker {
     let changed = 0;
     const started = Date.now();
 
-    const via = { proxy: await proxyUrlById(account.proxyId) };
+    const via = { proxy: await accountProxyUrl(account) };
 
     while (url) {
       if (this.abort.signal.aborted) return;

@@ -184,10 +184,11 @@ export function MinimalInboxPage() {
     const now = Date.now();
     const ids = accounts.data
       .filter((a) => {
-        if (!a.proxyId) return false;
-        if (!a.geoCheckedAt || a.geoProxyId !== a.proxyId) return true;
+        if (!a.proxyId && !a.proxyGroupId) return false;
+        const identity = a.proxyId ?? a.proxyGroupId;
+        if (!a.geoCheckedAt || a.geoProxyId !== identity) return true;
         const checked = Date.parse(a.geoCheckedAt);
-        const ttl = a.geoError && a.geoError !== 'direct' ? 30 * 60_000 : GEO_TTL_MS;
+        const ttl = a.geoError && a.geoError !== 'direct' ? 60_000 : GEO_TTL_MS;
         return !Number.isFinite(checked) || now - checked > ttl;
       })
       .map((a) => a.id);
@@ -279,12 +280,13 @@ export function MinimalInboxPage() {
     if (!a) return null;
     return vaultQuery.data?.accounts[String(a.id)]?.region ?? null;
   };
+  const hasProxyOf = (a: AccountSummary | null | undefined) => Boolean(a && (a.proxyId || a.proxyGroupId));
   const proxyRegionOf = (a: AccountSummary | null | undefined): string | null => {
-    if (!a || !a.proxyId) return null;
+    if (!a || !hasProxyOf(a)) return null;
     return a.geoRegion ?? null;
   };
   const proxyRegionTitleOf = (a: AccountSummary | null | undefined): string | undefined => {
-    if (!a || !a.proxyId || !a.geoRegion) return undefined;
+    if (!a || !hasProxyOf(a) || !a.geoRegion) return undefined;
     const label = formatRegionLabel(a.geoRegion, locale);
     const suffix = a.geoIp ? ` · ${a.geoIp}` : '';
     return zh ? `代理出口：${label}${suffix}` : `Proxy exit: ${label}${suffix}`;
@@ -309,7 +311,7 @@ export function MinimalInboxPage() {
             title={zh ? `账号地区：${formatRegionLabel(manual, locale)}` : `Account region: ${formatRegionLabel(manual, locale)}`}
           />
         )}
-        {a.proxyId &&
+        {hasProxyOf(a) &&
           (proxy ? (
             <span className="minimal-account-region minimal-account-proxy-region" title={proxyRegionTitleOf(a)}>
               <span className="minimal-account-region-tag">{zh ? '代理' : 'Proxy'}</span>
@@ -319,15 +321,9 @@ export function MinimalInboxPage() {
           ) : (
             <span
               className="minimal-account-geo-pending"
-              title={a.geoError && a.geoError !== 'direct' ? a.geoError : undefined}
+              title={a.geoError && a.geoError !== 'direct' ? `${zh ? '代理出口检测中' : 'Detecting proxy region'}：${a.geoError}` : undefined}
             >
-              {a.geoError && a.geoError !== 'direct'
-                ? zh
-                  ? '代理地区未知'
-                  : 'Proxy region unknown'
-                : zh
-                  ? '检测代理地区…'
-                  : 'Detecting proxy region…'}
+              {zh ? '检测代理地区…' : 'Detecting proxy region…'}
             </span>
           ))}
       </span>
@@ -884,7 +880,7 @@ export function MinimalInboxPage() {
             const accountUnread = unreadOf(a);
             const hasManualRegion = Boolean(manualRegionOf(a));
             const hasMeta = Boolean(
-              hasManualRegion || a.proxyId || showName || accountUnread > 0 || syncError || active,
+              hasManualRegion || hasProxyOf(a) || showName || accountUnread > 0 || syncError || active,
             );
 
             return (
@@ -1156,7 +1152,7 @@ export function MinimalInboxPage() {
                         ? `${activeAccount.email} 的所有邮件`
                         : `${activeAccount.email} · All mail`}
                 </h2>
-                {!isAll && activeAccount && (manualRegionOf(activeAccount) || activeAccount.proxyId) && (
+                {!isAll && activeAccount && (manualRegionOf(activeAccount) || hasProxyOf(activeAccount)) && (
                   <span className="minimal-inbox-regions">{renderAccountRegions(activeAccount)}</span>
                 )}
                 {!isAll && multipleAccounts && (
@@ -1191,8 +1187,11 @@ export function MinimalInboxPage() {
                     ]}
                   />
                 )}
-                <span className="minimal-refresh-hint">
-                  {zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新` : `Auto-refresh every ${formatIntervalLabel(refreshSec, 'en')}`}
+                <span
+                  className="minimal-refresh-hint"
+                  title={zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新` : `Auto-refresh every ${formatIntervalLabel(refreshSec, 'en')}`}
+                >
+                  {zh ? '自动刷新' : 'Auto-refresh'}
                 </span>
                 <Button
                   size="middle"

@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { accounts, settings } from '../db/schema.js';
-import { describeProxyError, fetchVia, proxyUrlById } from './proxy.js';
+import { accountProxyUrl, describeProxyError, fetchVia } from './proxy.js';
 
 /** 经账号配置的代理出口检测到的地区（国家/地区代码 + 出口 IP），缓存 12 小时 */
 export type AccountGeo = {
@@ -9,11 +9,14 @@ export type AccountGeo = {
   ip: string | null;
   checkedAt: string;
   proxyId: number | null;
+  proxyGroupId: number | null;
   error: string | null;
 };
 
 const KEY_PREFIX = 'account-geo:';
 const GEO_TTL_MS = 12 * 3600_000;
+/** 检测失败时快速重试，不长期停留在未知状态 */
+const GEO_ERROR_TTL_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 8_000;
 
 const geoKey = (accountId: number) => `${KEY_PREFIX}${accountId}`;
@@ -41,6 +44,7 @@ function parseGeoValue(raw: unknown): AccountGeo | null {
     ip: typeof v.ip === 'string' && v.ip.trim() ? v.ip.trim() : null,
     checkedAt: v.checkedAt,
     proxyId: typeof v.proxyId === 'number' ? v.proxyId : null,
+    proxyGroupId: typeof v.proxyGroupId === 'number' ? v.proxyGroupId : null,
     error: typeof v.error === 'string' && v.error ? v.error : null,
   };
 }
@@ -71,14 +75,14 @@ export async function deleteAccountGeo(accountId: number): Promise<void> {
   await db.delete(settings).where(eq(settings.key, geoKey(accountId)));
 }
 
-function geoNeedsRefresh(geo: AccountGeo | undefined, proxyId: number | null): boolean {
-  if (!proxyId) return false; // 直连账号没有代理地区
+function geoNeedsRefresh(geo: AccountGeo | undefined, proxyId: number | null, proxyGroupId: number | null = null): boolean {
+  if (!proxyId && !proxyGroupId) return false; // 直连账号没有代理地区
   if (!geo) return true;
-  if (geo.proxyId !== proxyId) return true;
+  if (geo.proxyId !== proxyId || geo.proxyGroupId !== proxyGroupId) return true;
   const checked = Date.parse(geo.checkedAt);
   if (!Number.isFinite(checked)) return true;
-  // 检测失败时缩短重试间隔（30 分钟），成功结果缓存 12 小时
-  const ttl = geo.error ? 30 * 60_000 : GEO_TTL_MS;
+  // 检测失败时 1 分钟后重试，成功结果缓存 12 小时
+  const ttl = geo.error ? GEO_ERROR_TTL_MS : GEO_TTL_MS;
   return Date.now() - checked > ttl;
 }
 
@@ -120,12 +124,12 @@ const inflight = new Map<number, Promise<AccountGeo | null>>();
 export async function detectAccountGeo(accountId: number, opts: { force?: boolean } = {}): Promise<AccountGeo | null> {
   const account = await db.query.accounts.findFirst({
     where: eq(accounts.id, accountId),
-    columns: { id: true, proxyId: true },
+    columns: { id: true, proxyId: true, proxyGroupId: true },
   });
   if (!account) return null;
 
   const existing = (await getAccountGeoMap([accountId])).get(accountId);
-  if (!opts.force && !geoNeedsRefresh(existing, account.proxyId)) return existing ?? null;
+  if (!opts.force && !geoNeedsRefresh(existing, account.proxyId, account.proxyGroupId)) return existing ?? null;
 
   const running = inflight.get(accountId);
   if (running) return running;
@@ -135,12 +139,12 @@ export async function detectAccountGeo(accountId: number, opts: { force?: boolea
     let ip: string | null = null;
     let error: string | null = null;
 
-    if (!account.proxyId) {
+    if (!account.proxyId && !account.proxyGroupId) {
       error = 'direct';
     } else {
       let proxyUrl: string | undefined;
       try {
-        proxyUrl = await proxyUrlById(account.proxyId);
+        proxyUrl = await accountProxyUrl(account);
       } catch (err) {
         error = err instanceof Error ? err.message : String(err);
       }
@@ -166,7 +170,8 @@ export async function detectAccountGeo(accountId: number, opts: { force?: boolea
       region,
       ip,
       checkedAt: new Date().toISOString(),
-      proxyId: account.proxyId,
+      proxyId: account.proxyId ?? account.proxyGroupId,
+      proxyGroupId: account.proxyGroupId,
       error,
     };
     await saveAccountGeo(accountId, value);
@@ -190,16 +195,17 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<u
 
 /** 批量检测账号的代理出口地区，返回最新缓存（并发 3，避免同时拉起过多节点隧道） */
 export async function detectAccountGeoBatch(ids?: number[], opts: { force?: boolean } = {}): Promise<Map<number, AccountGeo>> {
+  const columns = { id: accounts.id, proxyId: accounts.proxyId, proxyGroupId: accounts.proxyGroupId };
   const rows = ids?.length
-    ? await db.select({ id: accounts.id, proxyId: accounts.proxyId }).from(accounts).where(inArray(accounts.id, ids))
-    : await db.select({ id: accounts.id, proxyId: accounts.proxyId }).from(accounts);
+    ? await db.select(columns).from(accounts).where(inArray(accounts.id, ids))
+    : await db.select(columns).from(accounts);
   const accountIds = rows.map((r) => r.id);
   if (!accountIds.length) return new Map();
   let toRun = accountIds;
   // 非强制模式下只检测缺少缓存、代理变了或已过期的账号
   if (!opts.force) {
     const cached = await getAccountGeoMap(accountIds);
-    toRun = rows.filter((r) => geoNeedsRefresh(cached.get(r.id), r.proxyId)).map((r) => r.id);
+    toRun = rows.filter((r) => geoNeedsRefresh(cached.get(r.id), r.proxyId, r.proxyGroupId)).map((r) => r.id);
   }
   if (toRun.length) {
     await mapLimit(toRun, 3, (id) => detectAccountGeo(id, opts));

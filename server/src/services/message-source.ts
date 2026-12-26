@@ -8,7 +8,7 @@ import { L } from '../i18n/index.js';
 import { ActionError } from './actions.js';
 import { restoreMessageContent } from './ingest.js';
 import { accountCredentials } from './oauth.js';
-import { proxyUrlById } from './proxy.js';
+import { accountProxyUrl } from './proxy.js';
 import { ensureSecurity } from './security.js';
 import { errorMessage } from '../lib/db-errors.js';
 
@@ -57,7 +57,7 @@ async function fetchSource(message: Message): Promise<Buffer> {
     secure: account.imapSecure,
     username: account.username,
     ...(await accountCredentials(account)),
-    proxy: await proxyUrlById(account.proxyId),
+    proxy: await accountProxyUrl(account),
   });
   // 命令的 Promise 负责传播错误，避免 EventEmitter 的 error 事件中断进程。
   client.on('error', () => {});

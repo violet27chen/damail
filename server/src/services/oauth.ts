@@ -7,6 +7,7 @@ import { accounts, settings, type Account } from '../db/schema.js';
 import { decryptSecret, encryptSecret } from '../lib/crypto.js';
 import { ActionError } from './actions.js';
 import { fetchVia, proxyUrlById } from './proxy.js';
+import { accountProxyId } from './proxy-groups.js';
 import { L } from '../i18n/index.js';
 
 /**
@@ -363,7 +364,7 @@ async function refreshAccessToken(accountId: number): Promise<string> {
   }
   let t: TokenResponse;
   try {
-    t = await tokenRequest(p, { grant_type: 'refresh_token', refresh_token: stored.refreshToken }, account.proxyId);
+    t = await tokenRequest(p, { grant_type: 'refresh_token', refresh_token: stored.refreshToken }, await accountProxyId(account));
   } catch (err) {
     if (err instanceof ActionError) throw err;
     const label = SPECS[p].label;

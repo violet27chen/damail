@@ -1,9 +1,9 @@
-import { ApiOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { ApiOutlined, CheckCircleOutlined, CloseCircleOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Form, Input, InputNumber, Modal, Pagination, Popconfirm, Segmented, Select, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Empty, Flex, Form, Input, InputNumber, Modal, Pagination, Popconfirm, Progress, Segmented, Select, Spin, Table, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { api, type ProxyItem, type ProxyProtocol, type ProxyTestResult } from '../../api';
-import { useProxies } from '../../hooks/data';
+import { api, type ProxyBatchTestResult, type ProxyItem, type ProxyProtocol, type ProxyTestResult } from '../../api';
+import { useProxies, useProxyGroups } from '../../hooks/data';
 import { useIsMobile } from '../../hooks/viewport';
 import { horizontalForm, tip } from '../../lib/form';
 import { t, useLocale } from '../../i18n';
@@ -72,6 +72,14 @@ export function ProxiesPage() {
   const zh = useLocale() === 'zh-CN';
   const isMobile = useIsMobile();
   const list = useProxies();
+  const groups = useProxyGroups();
+  const [groupFilter, setGroupFilter] = useState<number | 'all' | 'ungrouped'>('all');
+  const [groupModal, setGroupModal] = useState<'new' | number | null>(null);
+  const [groupDraft, setGroupDraft] = useState('');
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [batch, setBatch] = useState<ProxyBatchTestResult | null>(null);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchOnlyFailed, setBatchOnlyFailed] = useState(false);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<ProxyItem | 'new' | null>(null);
   const [mode, setMode] = useState<'basic' | 'node'>('basic');
@@ -96,16 +104,118 @@ export function ProxiesPage() {
     ];
   }, [all, zh]);
 
+  const groupList = groups.data?.groups ?? [];
+  const healthMap = groups.data?.health ?? {};
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return all.filter((p) => {
       if (protoFilter !== 'all' && p.protocol !== protoFilter) return false;
+      if (groupFilter === 'ungrouped' && p.groupId) return false;
+      if (typeof groupFilter === 'number' && p.groupId !== groupFilter) return false;
       if (!q) return true;
       return `${p.name} ${p.protocol} ${p.host}:${p.port}`.toLowerCase().includes(q);
     });
-  }, [all, protoFilter, search]);
+  }, [all, protoFilter, groupFilter, search]);
 
   const pageItems = useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize]);
+
+  const invalidateProxyData = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['proxies'] }),
+      qc.invalidateQueries({ queryKey: ['proxy-groups'] }),
+    ]);
+
+  const assignGroup = async (p: ProxyItem, groupId: number | null) => {
+    try {
+      await api(`/api/admin/proxies/${p.id}`, { method: 'PATCH', body: { groupId } });
+      await invalidateProxyData();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const openGroupModal = (target: 'new' | number) => {
+    setGroupModal(target);
+    setGroupDraft(target === 'new' ? '' : (groupList.find((g) => g.id === target)?.name ?? ''));
+  };
+
+  const saveGroup = async () => {
+    const name = groupDraft.trim();
+    if (!name) {
+      message.error(zh ? '请填写分组名称' : 'Enter a group name');
+      return;
+    }
+    setGroupBusy(true);
+    try {
+      if (groupModal === 'new') {
+        const created = await api<{ id: number }>('/api/admin/proxy-groups', { method: 'POST', body: { name } });
+        if (filtered.length) {
+          await api(`/api/admin/proxy-groups/${created.id}/members`, {
+            method: 'POST',
+            body: { proxyIds: filtered.map((p) => p.id), mode: 'add' },
+          });
+        }
+        setGroupFilter(created.id);
+        message.success(zh ? `已创建分组（已把当前筛选的 ${filtered.length} 个节点加入）` : 'Group created');
+      } else if (typeof groupModal === 'number') {
+        await api(`/api/admin/proxy-groups/${groupModal}`, { method: 'PATCH', body: { name } });
+        message.success(t.common.saved);
+      }
+      await invalidateProxyData();
+      setGroupModal(null);
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setGroupBusy(false);
+    }
+  };
+
+  const deleteGroup = async (id: number) => {
+    try {
+      await api(`/api/admin/proxy-groups/${id}`, { method: 'DELETE' });
+      if (groupFilter === id) setGroupFilter('all');
+      await invalidateProxyData();
+      message.success(t.common.deleted);
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const addFilteredToGroup = async (id: number) => {
+    if (!filtered.length) return;
+    setGroupBusy(true);
+    try {
+      await api(`/api/admin/proxy-groups/${id}/members`, {
+        method: 'POST',
+        body: { proxyIds: filtered.map((p) => p.id), mode: 'add' },
+      });
+      await invalidateProxyData();
+      message.success(zh ? `已把 ${filtered.length} 个节点加入分组` : 'Added filtered nodes to group');
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setGroupBusy(false);
+    }
+  };
+
+  const runBatchTest = async (opts: { groupId?: number; ids?: number[] }) => {
+    setBatchRunning(true);
+    setBatch(null);
+    setBatchOnlyFailed(false);
+    try {
+      const res = await api<ProxyBatchTestResult>('/api/admin/proxies/test-batch', {
+        method: 'POST',
+        body: { ...opts, target: DEFAULT_TARGET },
+      });
+      setBatch(res);
+      await qc.invalidateQueries({ queryKey: ['proxy-groups'] });
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBatchRunning(false);
+    }
+  };
 
   const open = (p: ProxyItem | 'new') => {
     setEditing(p);
@@ -210,6 +320,30 @@ export function ProxiesPage() {
     }
   };
 
+  const renderGroupSelect = (p: ProxyItem) => (
+    <Select
+      size="small"
+      allowClear
+      placeholder={zh ? '未分组' : 'No group'}
+      style={{ width: '100%', minWidth: 120 }}
+      value={p.groupId ?? null}
+      options={groupList.map((g) => ({ value: g.id, label: g.name }))}
+      onChange={(v) => void assignGroup(p, v ?? null)}
+    />
+  );
+
+  const renderHealthTag = (p: ProxyItem) => {
+    const h = healthMap[String(p.id)];
+    if (!h) return <Typography.Text type="secondary" style={{ fontSize: 12 }}>{zh ? '未测' : 'Untested'}</Typography.Text>;
+    return h.ok ? (
+      <Tag color="success" style={{ marginInlineEnd: 0 }}>{zh ? `测通 ${h.ms}ms` : `OK ${h.ms}ms`}</Tag>
+    ) : (
+      <Tooltip title={h.error}>
+        <Tag color="error" style={{ marginInlineEnd: 0 }}>{zh ? '连不上' : 'Failed'}</Tag>
+      </Tooltip>
+    );
+  };
+
   return (
     <div className="page-pad settings-flex-page">
       <Flex align="center" justify="space-between" style={{ marginBottom: 16 }} gap={16} wrap>
@@ -220,11 +354,58 @@ export function ProxiesPage() {
           <Typography.Text type="secondary">{t.proxies.desc}</Typography.Text>
         </div>
         <Flex gap={8} wrap>
+          <Button icon={<ThunderboltOutlined />} loading={batchRunning} onClick={() => runBatchTest({ ids: filtered.slice(0, 60).map((p) => p.id) })}>
+            {zh ? `测试当前筛选 (${Math.min(filtered.length, 60)})` : `Test filtered (${Math.min(filtered.length, 60)})`}
+          </Button>
           <Button icon={<PlusOutlined />} onClick={() => open('new')}>{t.proxies.add}</Button>
           <Button type="primary" icon={<DownloadOutlined />} onClick={() => setImporting(true)}>{t.proxies.import}</Button>
         </Flex>
       </Flex>
       {importing && <ImportSubscription onClose={() => setImporting(false)} />}
+
+      {/* 代理分组栏：账号选代理组后，连接时自动在组内挑可用节点 */}
+      <div className="proxy-group-bar" style={{ padding: '10px 12px', marginBottom: 12, border: '1px solid #e5e7eb', borderRadius: 10, background: '#fafbfc' }}>
+        <Flex align="center" gap={8} wrap>
+          <Typography.Text strong>{zh ? '代理分组' : 'Proxy groups'}</Typography.Text>
+          <Select
+            style={{ minWidth: 160 }}
+            size="small"
+            value={groupFilter}
+            options={[
+              { value: 'all', label: zh ? `全部分组/未分组 (${all.length})` : `All (${all.length})` },
+              { value: 'ungrouped', label: zh ? '未分组' : 'Ungrouped' },
+              ...groupList.map((g) => ({ value: g.id, label: `${g.name} (${g.nodeCount})` })),
+            ]}
+            onChange={(v) => { setGroupFilter(v); setPage(1); }}
+          />
+          <Button size="small" icon={<PlusOutlined />} onClick={() => openGroupModal('new')}>
+            {zh ? '新建分组（带当前筛选）' : 'New group (with filtered)'}
+          </Button>
+          {typeof groupFilter === 'number' && (
+            <>
+              <Button size="small" icon={<ThunderboltOutlined />} loading={batchRunning} onClick={() => runBatchTest({ groupId: groupFilter })}>
+                {zh ? '测试本组' : 'Test group'}
+              </Button>
+              <Button size="small" onClick={() => openGroupModal(groupFilter)}>{zh ? '重命名' : 'Rename'}</Button>
+              <Button size="small" loading={groupBusy} onClick={() => void addFilteredToGroup(groupFilter)}>
+                {zh ? `把当前筛选(${filtered.length})加入本组` : `Add filtered (${filtered.length})`}
+              </Button>
+              <Popconfirm
+                title={zh ? '删除这个分组？节点保留为未分组' : 'Delete this group? Nodes stay ungrouped'}
+                okButtonProps={{ danger: true }}
+                onConfirm={() => void deleteGroup(groupFilter)}
+              >
+                <Button size="small" danger icon={<DeleteOutlined />}>{zh ? '删除组' : 'Delete'}</Button>
+              </Popconfirm>
+            </>
+          )}
+        </Flex>
+        <div style={{ marginTop: 6, fontSize: 12, color: '#64748b' }}>
+          {zh
+            ? '账号选代理时可绑定某个代理组：自动在组内挑选测通的节点并轮询，连不上自动换下一个。点「测试本组」可先筛出可用节点。'
+            : 'Accounts bound to a group automatically pick tested-OK nodes in round-robin and fail over on errors.'}
+        </div>
+      </div>
 
       <Flex align="center" gap={8} wrap style={{ marginBottom: 12 }}>
         <Input
@@ -272,10 +453,14 @@ export function ProxiesPage() {
                 </div>
                 <div className="mobile-entity-meta">
                   <div className="mobile-entity-meta-item is-full">
-                    <span className="mobile-entity-meta-label">{t.proxies.auth}</span>
-                    <span className="mobile-entity-meta-value">
-                      {p.isNode ? t.proxies.node : p.username || t.proxies.none}
-                    </span>
+                    <span className="mobile-entity-meta-label">{zh ? '分组' : 'Group'}</span>
+                    <div className="mobile-entity-meta-value" style={{ flex: 1 }}>
+                      {renderGroupSelect(p)}
+                    </div>
+                  </div>
+                  <div className="mobile-entity-meta-item is-full">
+                    <span className="mobile-entity-meta-label">{zh ? '测试结果' : 'Health'}</span>
+                    <span className="mobile-entity-meta-value">{renderHealthTag(p)}</span>
                   </div>
                 </div>
                 <div className="mobile-entity-actions">
@@ -342,10 +527,14 @@ export function ProxiesPage() {
                   ),
                 },
                 {
-                  title: t.proxies.auth,
-                  width: 160,
-                  ellipsis: true,
-                  render: (_, p) => (p.isNode ? t.proxies.node : p.username || t.proxies.none),
+                  title: zh ? '分组（自动选节点）' : 'Group',
+                  width: 180,
+                  render: (_, p) => renderGroupSelect(p),
+                },
+                {
+                  title: zh ? '测试结果' : 'Health',
+                  width: 120,
+                  render: (_, p) => renderHealthTag(p),
                 },
                 {
                   title: t.proxies.inUse,
@@ -471,6 +660,90 @@ export function ProxiesPage() {
           ) : (
             <Alert type="error" showIcon title={t.accountForm.connectFailed} description={result.error} />
           ))}
+      </Modal>
+
+      <Modal
+        open={groupModal !== null}
+        title={groupModal === 'new' ? (zh ? '新建代理分组' : 'New proxy group') : (zh ? '重命名分组' : 'Rename group')}
+        onCancel={() => setGroupModal(null)}
+        onOk={() => void saveGroup()}
+        confirmLoading={groupBusy}
+        okText={t.common.save}
+      >
+        <Flex vertical gap={10} style={{ marginTop: 8 }}>
+          <Input
+            autoFocus
+            maxLength={100}
+            value={groupDraft}
+            onChange={(e) => setGroupDraft(e.target.value)}
+            placeholder={zh ? '例如：美国节点、日本原生、台湾家宽…' : 'Group name…'}
+            onPressEnter={() => void saveGroup()}
+          />
+          {groupModal === 'new' && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {zh
+                ? `创建后自动把当前筛选出的 ${filtered.length} 个节点加入分组（可搜索关键词或选协议筛选后建组）。`
+                : `The ${filtered.length} currently filtered nodes will be added to this group.`}
+            </Typography.Text>
+          )}
+        </Flex>
+      </Modal>
+
+      <Modal
+        open={batchRunning || batch !== null}
+        title={zh ? '节点批量测试' : 'Batch node test'}
+        onCancel={() => { if (!batchRunning) setBatch(null); }}
+        footer={
+          <Flex justify="space-between" wrap gap={8}>
+            <Segmented
+              size="small"
+              value={batchOnlyFailed ? 'failed' : 'all'}
+              onChange={(v) => setBatchOnlyFailed(v === 'failed')}
+              options={[
+                { value: 'all', label: zh ? '全部' : 'All' },
+                { value: 'failed', label: zh ? '仅看失败' : 'Failed only' },
+              ]}
+              disabled={!batch?.failed}
+            />
+            <Button type="primary" disabled={batchRunning} onClick={() => setBatch(null)}>
+              {t.common.close}
+            </Button>
+          </Flex>
+        }
+      >
+        {batchRunning ? (
+          <Flex vertical align="center" gap={12} style={{ padding: '24px 0' }}>
+            <Spin />
+            <Typography.Text>{zh ? '正在测试节点（并发 8，失败自动重试一次），请稍候…' : 'Testing nodes, please wait…'}</Typography.Text>
+          </Flex>
+        ) : batch ? (
+          <Flex vertical gap={12}>
+            <Progress
+              percent={100}
+              success={{ percent: (batch.ok / Math.max(1, batch.total)) * 100 }}
+              showInfo={false}
+              strokeColor="#22c55e"
+            />
+            <Alert
+              type={batch.failed ? 'warning' : 'success'}
+              showIcon
+              title={zh ? `测通 ${batch.ok} 个，失败 ${batch.failed} 个（共 ${batch.total} 个）；测通的节点已优先供代理组选用` : `${batch.ok} passed, ${batch.failed} failed`}
+            />
+            <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+              {(batchOnlyFailed ? batch.results.filter((r) => !r.ok) : batch.results).map((r) => (
+                <Flex key={r.id} justify="space-between" align="center" gap={12} style={{ padding: '6px 0', borderBottom: '1px solid #f3f4f6' }}>
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>
+                    {r.ok ? <CheckCircleOutlined style={{ color: '#16a34a', marginRight: 6 }} /> : <CloseCircleOutlined style={{ color: '#dc2626', marginRight: 6 }} />}
+                    {r.name}
+                  </span>
+                  <span style={{ flex: 'none', fontSize: 12, color: r.ok ? '#16a34a' : '#dc2626' }}>
+                    {r.ok ? `${r.ms} ms` : (r.error || '').slice(0, 60)}
+                  </span>
+                </Flex>
+              ))}
+            </div>
+          </Flex>
+        ) : null}
       </Modal>
     </div>
   );

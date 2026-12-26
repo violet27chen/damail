@@ -117,6 +117,13 @@ export const oauthPayloads = pgTable(
   ],
 );
 
+// 代理分组：账号绑定组后，连接时自动从组内挑选可用节点
+export const proxyGroups = pgTable('proxy_groups', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
 // 邮箱连接用的代理，密码加密保存
 export const proxies = pgTable('proxies', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -128,6 +135,7 @@ export const proxies = pgTable('proxies', {
   username: text(),
   // 订阅节点使用同一加密列存储完整连接参数，普通代理只存密码
   passwordEnc: text(),
+  groupId: integer().references(() => proxyGroups.id, { onDelete: 'set null' }),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -161,6 +169,8 @@ export const accounts = pgTable('accounts', {
   signatureHtml: text(),
   // IMAP、SMTP 和 OAuth 刷新令牌都走这个代理，为空表示直连
   proxyId: integer().references(() => proxies.id, { onDelete: 'set null' }),
+  // 绑定代理组时自动在组内选节点，与 proxyId 二选一
+  proxyGroupId: integer().references(() => proxyGroups.id, { onDelete: 'set null' }),
   enabled: boolean().notNull().default(true),
   // connecting | syncing | idle | error | disabled
   status: text().notNull().default('connecting'),

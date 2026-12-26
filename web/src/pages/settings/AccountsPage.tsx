@@ -8,7 +8,7 @@ import { TotpQrImportModal } from '../../components/TotpQrImportModal';
 import { RegionBadge } from '../../components/RegionBadge';
 import { useSearchParams } from 'react-router';
 import { api, type Account, type AccountSummary, type Folder } from '../../api';
-import { useAccounts, useFolders, useProxies } from '../../hooks/data';
+import { useAccounts, useFolders, useProxies, useProxyGroups } from '../../hooks/data';
 import { useIsMobile } from '../../hooks/viewport';
 import { folderTree, fromNow } from '../../lib/format';
 import { isAggregateFolder, isGmailAllMail, isSystemFolder, type FolderNode } from '../../lib/folderTree';
@@ -189,12 +189,20 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
   const qc = useQueryClient();
   const isMobile = useIsMobile();
   const locale = useLocale();
+  const zh = locale === 'zh-CN';
   const [params, setParams] = useSearchParams();
   const summaries = useAccounts((data) => accountsStatusPollIntervalMs(data));
   void summaries.dataUpdatedAt;
   const proxies = useProxies();
+  const groups = useProxyGroups();
   const proxyNames = new Map(proxies.data?.map((p) => [p.id, p.name]));
-  const proxyLabel = (id: number | null) => id && proxyNames.has(id) ? `${t.accounts.proxy} · ${proxyNames.get(id)}` : null;
+  const groupNames = new Map(groups.data?.groups.map((g) => [g.id, g.name]));
+  const proxyLabel = (id: number | null, groupId?: number | null) =>
+    id && proxyNames.has(id)
+      ? `${t.accounts.proxy} · ${proxyNames.get(id)}`
+      : groupId && groupNames.has(groupId)
+        ? `${zh ? '代理组' : 'Proxy group'} · ${groupNames.get(groupId)}`
+        : null;
   const accounts = useQuery({ queryKey: ['admin-accounts'], queryFn: () => api<Account[]>('/api/admin/accounts') });
   const defaultPoll = useSyncDefaults().data?.pollIntervalSec;
   const [editing, setEditing] = useState<Account | null>(null);
@@ -265,7 +273,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
           render: (_, a) => (
             <Flex vertical>
               <Typography.Text strong>{a.name}</Typography.Text>
-              {a.proxyId && <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{proxyLabel(a.proxyId)}</Typography.Text>}
+              {a.proxyId && <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{proxyLabel(a.proxyId, a.proxyGroupId)}</Typography.Text>}
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {a.email}
                 <RegionBadge region={a.region} locale={locale} />
@@ -497,7 +505,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                         )}
                       </div>
                       <div className="mobile-entity-sub">{a.email}</div>
-                      {a.proxyId && <div className="mobile-entity-sub">{proxyLabel(a.proxyId)}</div>}
+                      {a.proxyId && <div className="mobile-entity-sub">{proxyLabel(a.proxyId, a.proxyGroupId)}</div>}
                       {a.description && (
                         <div className="mobile-entity-sub" style={{ marginTop: 2 }} title={a.description}>
                           {a.description}

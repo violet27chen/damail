@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseNodeInput, parseSubscription } from '../src/services/proxy-subscription.js';
 import { describeProxyError } from '../src/services/proxy.js';
+import { selectGroupCandidate } from '../src/services/proxy-groups.js';
 
 const uuid = '01234567-89ab-cdef-0123-456789abcdef';
 const encode = (value: string) => Buffer.from(value).toString('base64url');
@@ -105,4 +106,27 @@ test('explains upstream TLS failures instead of showing raw socket errors', () =
   const upstream = describeProxyError(new Error('upstream connect failed: 由于目标计算机积极拒绝，无法连接。 (os error 10061)'));
   assert.match(upstream, /节点上游/);
   assert.match(describeProxyError(new Error('ECONNREFUSED')), /代理拒绝连接/);
+});
+
+test('group auto-select prefers tested healthy nodes and skips cooling failures', () => {
+  const now = 1_000_000;
+  const nodes = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const table = new Map<number, { ok: boolean; at: number }>([
+    [1, { ok: true, at: now - 1000 }],
+    [2, { ok: false, at: now - 1000 }],
+  ]);
+  const h = (id: number) => table.get(id);
+  const a = selectGroupCandidate(nodes, h, now, 0);
+  const b = selectGroupCandidate(nodes, h, now, a.nextCursor);
+  const c = selectGroupCandidate(nodes, h, now, b.nextCursor);
+  // 只有 1 号测通，2 号冷却、3 号未测时优先测通，连续两次都应选 1 号
+  assert.equal(a.chosen?.id, 1);
+  assert.equal(b.chosen?.id, 1);
+  // 3 号也未测无健康记录：healthy 只有 1 号时仍然选 1 号；把 1 号移除后会在未测节点间轮询
+  const rest = selectGroupCandidate(nodes.filter((n) => n.id !== 1), h, now, 0);
+  assert.equal(rest.chosen?.id, 3);
+  // 失败后 11 分钟冷却解除，可重新参与选择
+  const later = selectGroupCandidate([{ id: 2 }], (id) => ({ ok: false, at: now - 11 * 60_000 }), now, 0);
+  assert.equal(later.chosen?.id, 2);
+  assert.ok(c.chosen?.id === 1);
 });

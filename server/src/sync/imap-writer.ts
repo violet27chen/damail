@@ -3,7 +3,7 @@ import type { ImapFlow } from 'imapflow';
 import { db } from '../db/index.js';
 import { accounts } from '../db/schema.js';
 import { accountCredentials } from '../services/oauth.js';
-import { proxyUrlById } from '../services/proxy.js';
+import { accountProxyUrl } from '../services/proxy.js';
 import { createImapClient } from './imap.js';
 import { L } from '../i18n/index.js';
 
@@ -48,7 +48,7 @@ class AccountWriter {
       secure: account.imapSecure,
       username: account.username,
       ...(await accountCredentials(account)),
-      proxy: await proxyUrlById(account.proxyId),
+      proxy: await accountProxyUrl(account),
     });
     client.on('error', () => {});
     await client.connect();

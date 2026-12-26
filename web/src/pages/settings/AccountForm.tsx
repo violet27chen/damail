@@ -33,6 +33,7 @@ type Values = {
   // 0 表示用默认间隔，保存时转成 null
   pollIntervalSec: number;
   proxyId: number | null;
+  proxyGroupId: number | null;
   region?: string | null;
   description?: string | null;
   accountPassword?: string;
@@ -463,6 +464,7 @@ export function AccountForm({
             syncSinceDays: 90,
             pollIntervalSec: 0,
             proxyId: null,
+            proxyGroupId: null,
             aliases: [],
           }}
         >
@@ -601,7 +603,7 @@ export function AccountForm({
             </Form.List>
           </Form.Item>
 
-          <ProxyField help={t.accountForm.proxyHelp} />
+          <ProxyField help={t.accountForm.proxyHelp} withGroups />
 
           <div className="form-row">
             <Form.Item name="pollIntervalSec" label={t.accountForm.pollInterval} tooltip={tip(isGraph ? t.accountForm.pollTipGraph : t.accountForm.pollTip)}>

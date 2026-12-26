@@ -1,7 +1,7 @@
 import net from 'node:net';
 import tls from 'node:tls';
 import { setTimeout as delay } from 'node:timers/promises';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, or, sql } from 'drizzle-orm';
 import { SocksClient } from 'socks';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
@@ -10,6 +10,7 @@ import { accounts, proxies, type Proxy } from '../db/schema.js';
 import { decryptSecret, encryptSecret } from '../lib/crypto.js';
 import { L } from '../i18n/index.js';
 import { nodeTunnel, nodeTunnelLastError, stopNodeTunnel } from './node-tunnel.js';
+import { accountProxyId } from './proxy-groups.js';
 
 export const PROXY_PROTOCOLS = ['http', 'https', 'socks5', 'socks4'] as const;
 export const isNode = (p: Pick<Proxy, 'protocol'>) => !PROXY_PROTOCOLS.some((s) => s === p.protocol);
@@ -79,6 +80,11 @@ export async function resolveProxy(row: Pick<Proxy, 'protocol' | 'host' | 'port'
   return isNode(row) ? nodeTunnel(row) : proxyUrl(row);
 }
 
+/** 账号绑定的代理或代理组对应的连接地址 */
+export async function accountProxyUrl(account: { proxyId: number | null; proxyGroupId?: number | null }) {
+  return proxyUrlById(await accountProxyId(account));
+}
+
 export function releaseProxy(row: Proxy) {
   const url = isNode(row) ? stopNodeTunnel(row.passwordEnc) : proxyUrl(row);
   if (!url) return;
@@ -87,8 +93,11 @@ export function releaseProxy(row: Proxy) {
 }
 
 export async function accountsUsingProxy(id: number) {
-  const rows = await db.select({ id: accounts.id, enabled: accounts.enabled }).from(accounts).where(eq(accounts.proxyId, id));
-  return rows;
+  const row = await db.query.proxies.findFirst({ where: eq(proxies.id, id), columns: { groupId: true } });
+  const where = row?.groupId
+    ? or(eq(accounts.proxyId, id), eq(accounts.proxyGroupId, row.groupId))
+    : eq(accounts.proxyId, id);
+  return db.select({ id: accounts.id, enabled: accounts.enabled }).from(accounts).where(where);
 }
 
 /** 通过代理建立到 host:port 的 TCP 隧道 */

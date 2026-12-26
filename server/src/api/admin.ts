@@ -5,7 +5,7 @@ import { requireSession, type AppEnv } from '../auth/index.js';
 import { config } from '../config.js';
 import { toolCatalog } from '../mcp/server.js';
 import { db } from '../db/index.js';
-import { accounts, apiKeys, folders, proxies, settings, type SendAlias } from '../db/schema.js';
+import { accounts, apiKeys, folders, proxies, proxyGroups, settings, type SendAlias } from '../db/schema.js';
 import { decryptSecret, encryptSecret, generateApiKey, sha256 } from '../lib/crypto.js';
 import { errorMessage } from '../lib/db-errors.js';
 import { syncEngine } from '../sync/engine.js';
@@ -13,7 +13,13 @@ import { describeGraphError, graphJson } from '../sync/graph.js';
 import { testImapConnection } from '../sync/imap.js';
 import { accountCredentials, type Credentials } from '../services/oauth.js';
 import { testSmtpConnection } from '../services/send.js';
-import { accountsUsingProxy, isNode, listProxies, proxyInput, proxyUrlById, proxyValues, publicProxy, releaseProxy, testProxy } from '../services/proxy.js';
+import { accountProxyUrl, accountsUsingProxy, isNode, listProxies, proxyInput, proxyUrlById, proxyValues, publicProxy, releaseProxy, testProxy } from '../services/proxy.js';
+import {
+  getProxyHealthMap,
+  listProxyGroups,
+  proxySelectionChanged,
+  recordProxyHealth,
+} from '../services/proxy-groups.js';
 import { parseNodeInput, readSubscription } from '../services/proxy-subscription.js';
 import { closeImapWriter } from '../sync/imap-writer.js';
 import { providers } from '../sync/providers.js';
@@ -72,6 +78,7 @@ const accountInput = z.object({
     .max(86_400)
     .nullish(),
   proxyId: z.number().int().positive().nullish(),
+  proxyGroupId: z.number().int().positive().nullish(),
   enabled: z.boolean().default(true),
   // 网页登录凭据、验证器密钥、国家/地区与描述（单独保存在 settings 表，不影响 IMAP secretEnc）
   accountPassword: z.string().max(500).optional(),
@@ -137,6 +144,23 @@ function normalizeAliases(
     out.push(name ? { email, name } : { email });
   }
   return { ok: true, aliases: out };
+}
+
+/** 并发测试一批节点，并把结果写入内存健康缓存供代理组选节点 */
+async function testProxiesBatch(rows: (typeof proxies.$inferSelect)[], target: string, concurrency = 8) {
+  const results: Array<{ id: number; name: string; ok: boolean; ms?: number; error?: string }> = [];
+  let index = 0;
+  const workers = Array.from({ length: Math.min(concurrency, rows.length) }, async () => {
+    while (index < rows.length) {
+      const p = rows[index++]!;
+      const r = await testProxy(p, target);
+      recordProxyHealth(p.id, r.ok, r.ok ? r.ms : undefined, r.ok ? undefined : r.error);
+      results.push({ id: p.id, name: p.name, ok: r.ok, ms: r.ok ? r.ms : undefined, error: r.ok ? undefined : r.error });
+    }
+  });
+  await Promise.all(workers);
+  results.sort((a, b) => a.id - b.id);
+  return { total: results.length, ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
 }
 
 function publicAccount(a: typeof accounts.$inferSelect, flags?: AccountVaultFlags) {
@@ -237,7 +261,7 @@ export const adminRoutes = new Hono<AppEnv>()
       if (existing?.protocol === 'graph') {
         try {
           const page = await graphJson<{ value: Array<{ displayName: string }> }>(
-            { ...existing, proxyId: Number(body.proxyId) || null },
+            { ...existing, proxyId: Number(body.proxyId) || null, proxyGroupId: Number(body.proxyGroupId) || null },
             '/me/mailFolders?$select=displayName&$top=100',
           );
           return c.json({ ok: true, graph: true, folders: page.value.map((f) => ({ path: f.displayName })), idle: false, condstore: false });
@@ -255,7 +279,7 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     if (!body.imapHost || !body.username || !creds)
       return c.json({ ok: false, error: L('请填写服务器、用户名和授权码', 'Enter the server, username and authorization code') }, 400);
-    const proxy = await proxyUrlById(Number(body.proxyId) || null).catch(() => null);
+    const proxy = await accountProxyUrl({ proxyId: Number(body.proxyId) || null, proxyGroupId: Number(body.proxyGroupId) || null }).catch(() => null);
     if (proxy === null) return c.json({ ok: false, error: L('代理启动失败，请检查节点配置', 'Proxy startup failed. Check the node configuration') });
     const result = await testImapConnection({
       host: String(body.imapHost),
@@ -299,7 +323,7 @@ export const adminRoutes = new Hono<AppEnv>()
       flags = await saveAccountVault(row!.id, { accountPassword, totpSecret, region, description });
     }
     if (row!.enabled) syncEngine.startAccount(row!.id);
-    if (row!.proxyId) void detectAccountGeo(row!.id).catch(() => {});
+    if (row!.proxyId || row!.proxyGroupId) void detectAccountGeo(row!.id).catch(() => {});
     return c.json(publicAccount(row!, flags), 201);
   })
   .patch('/accounts/:id', async (c) => {
@@ -349,11 +373,12 @@ export const adminRoutes = new Hono<AppEnv>()
         if (backfill && existing.enabled) syncEngine.startAccount(id);
         throw err;
       });
-      if (row.proxyId !== existing.proxyId) await closeImapWriter(id);
+      const proxyChanged = proxySelectionChanged(existing, row);
+      if (proxyChanged) await closeImapWriter(id);
       if (row.enabled) await syncEngine.restartAccount(id);
       else await syncEngine.stopAccount(id);
-      // 换了代理（或清空代理）后重新检测出口地区
-      if (row.proxyId !== existing.proxyId) void detectAccountGeo(id, { force: true }).catch(() => {});
+      // 换了代理或代理组（或清空）后重新检测出口地区
+      if (proxyChanged) void detectAccountGeo(id, { force: true }).catch(() => {});
     }
 
     const hasVaultChanges = Boolean(
@@ -491,9 +516,10 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json({ added, duplicates: parsed.nodes.length - added, skipped: parsed.skipped });
   })
   .post('/proxies', async (c) => {
-    const parsed = proxyInput.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = proxyInput.extend({ groupId: z.number().int().positive().nullable().optional() }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
-    const [row] = await db.insert(proxies).values(proxyValues(parsed.data)).returning();
+    const { groupId, ...basic } = parsed.data;
+    const [row] = await db.insert(proxies).values({ ...proxyValues(basic), ...(groupId ? { groupId } : {}) }).returning();
     return c.json(publicProxy(row!), 201);
   })
   .patch('/proxies/:id', async (c) => {
@@ -506,12 +532,14 @@ export const adminRoutes = new Hono<AppEnv>()
         .object({
           name: z.string().trim().min(1).max(100).optional(),
           node: z.string().trim().min(1).max(1024 * 1024).optional(),
+          groupId: z.number().int().positive().nullable().optional(),
         })
         .strict()
         .safeParse(body);
       if (!nodeBody.success) return c.json(badRequest(nodeBody.error), 400);
       const set: Partial<typeof proxies.$inferInsert> = {};
       if (nodeBody.data.name) set.name = nodeBody.data.name;
+      if (nodeBody.data.groupId !== undefined) set.groupId = nodeBody.data.groupId;
       if (nodeBody.data.node) {
         let parsed: ReturnType<typeof parseNodeInput>;
         try {
@@ -528,18 +556,27 @@ export const adminRoutes = new Hono<AppEnv>()
         if (!set.name) set.name = first.name;
       }
       if (!Object.keys(set).length) return c.json(publicProxy(prev));
+      const nodeConfigChanged = Boolean(nodeBody.data.node);
       const [updated] = await db.update(proxies).set(set).where(eq(proxies.id, id)).returning();
-      releaseProxy(prev);
-      for (const a of await accountsUsingProxy(id)) {
-        await closeImapWriter(a.id);
-        if (a.enabled) await syncEngine.restartAccount(a.id);
-        void detectAccountGeo(a.id, { force: true }).catch(() => {});
+      // 只改分组或名称不影响节点连接，无需重启使用中的邮箱或重启内核
+      if (nodeConfigChanged) {
+        releaseProxy(prev);
+        for (const a of await accountsUsingProxy(id)) {
+          await closeImapWriter(a.id);
+          if (a.enabled) await syncEngine.restartAccount(a.id);
+          void detectAccountGeo(a.id, { force: true }).catch(() => {});
+        }
       }
       return c.json(publicProxy(updated!));
     }
-    const parsed = proxyInput.safeParse(body);
+    const parsed = proxyInput.extend({ groupId: z.number().int().positive().nullable().optional() }).safeParse(body);
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
-    const [row] = await db.update(proxies).set(proxyValues(parsed.data, prev)).where(eq(proxies.id, id)).returning();
+    const { groupId, ...basic } = parsed.data;
+    const [row] = await db
+      .update(proxies)
+      .set({ ...proxyValues(basic, prev), ...(groupId !== undefined ? { groupId } : {}) })
+      .where(eq(proxies.id, id))
+      .returning();
     // 用这个代理的邮箱换新地址重连
     releaseProxy(prev);
     for (const a of await accountsUsingProxy(id)) {
@@ -576,7 +613,90 @@ export const adminRoutes = new Hono<AppEnv>()
       proxy = proxyValues(parsed.data, prev);
     } else if (prev) proxy = prev;
     else return c.json({ ok: false, error: L('代理不存在', 'Proxy not found') });
-    return c.json(await testProxy(proxy, target));
+    const result = await testProxy(proxy, target);
+    if (id && !body.host) recordProxyHealth(id, result.ok, result.ok ? result.ms : undefined, result.ok ? undefined : result.error);
+    return c.json(result);
+  })
+  // 批量测试节点：结果写入内存健康缓存，供代理组自动选节点使用
+  .post('/proxies/test-batch', async (c) => {
+    const body = z
+      .object({
+        ids: z.array(z.number().int().positive()).max(60).optional(),
+        target: z.string().trim().min(1).max(255).optional(),
+        groupId: z.number().int().positive().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    const target = body.data.target || 'imap.gmail.com:993';
+    const rows = body.data.ids?.length
+      ? await db.select().from(proxies).where(sql`"proxies"."id" IN (${sql.join(body.data.ids.map((id) => sql`${id}`), sql`, `)})`)
+      : body.data.groupId
+        ? await db.select().from(proxies).where(eq(proxies.groupId, body.data.groupId))
+        : await db.select().from(proxies).limit(60);
+    return c.json(await testProxiesBatch(rows, target));
+  })
+
+  .get('/proxy-groups', async (c) => c.json({ groups: await listProxyGroups(), health: getProxyHealthMap() }))
+  .post('/proxy-groups', async (c) => {
+    const body = z.object({ name: z.string().trim().min(1).max(100) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    const [row] = await db.insert(proxyGroups).values({ name: body.data.name }).returning();
+    return c.json(row!, 201);
+  })
+  .patch('/proxy-groups/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    const body = z.object({ name: z.string().trim().min(1).max(100) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    const [row] = await db.update(proxyGroups).set({ name: body.data.name }).where(eq(proxyGroups.id, id)).returning();
+    if (!row) return c.json({ error: 'not found' }, 404);
+    return c.json(row);
+  })
+  .delete('/proxy-groups/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    const affected = await db.select({ id: accounts.id, enabled: accounts.enabled }).from(accounts).where(eq(accounts.proxyGroupId, id));
+    const [deleted] = await db.delete(proxyGroups).where(eq(proxyGroups.id, id)).returning();
+    if (!deleted) return c.json({ error: 'not found' }, 404);
+    for (const a of affected) {
+      await closeImapWriter(a.id);
+      if (a.enabled) await syncEngine.restartAccount(a.id);
+      void detectAccountGeo(a.id, { force: true }).catch(() => {});
+    }
+    return c.json({ ok: true });
+  })
+  .post('/proxy-groups/:id/members', async (c) => {
+    const id = Number(c.req.param('id'));
+    const body = z
+      .object({
+        proxyIds: z.array(z.number().int().positive()).max(500),
+        mode: z.enum(['add', 'set', 'remove']).default('add'),
+      })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    const group = await db.query.proxyGroups.findFirst({ where: eq(proxyGroups.id, id) });
+    if (!group) return c.json({ error: 'not found' }, 404);
+    const ids = body.data.proxyIds;
+    if (!ids.length) {
+      if (body.data.mode === 'set') await db.update(proxies).set({ groupId: null }).where(eq(proxies.groupId, id));
+      return c.json({ ok: true, updated: body.data.mode === 'set' ? null : 0 });
+    }
+    const inIds = sql`"proxies"."id" IN (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`;
+    if (body.data.mode === 'set') {
+      await db.update(proxies).set({ groupId: null }).where(eq(proxies.groupId, id));
+    }
+    const groupId = body.data.mode === 'remove' ? null : id;
+    const rows = await db
+      .update(proxies)
+      .set({ groupId })
+      .where(body.data.mode === 'remove' || body.data.mode === 'add' ? inIds : sql`${inIds} OR "proxies"."group_id" = ${id}`)
+      .returning({ id: proxies.id });
+    return c.json({ ok: true, updated: rows.length });
+  })
+  .post('/proxy-groups/:id/test', async (c) => {
+    const id = Number(c.req.param('id'));
+    const body = z.object({ target: z.string().trim().min(1).max(255).optional() }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    const rows = await db.select().from(proxies).where(eq(proxies.groupId, id)).limit(60);
+    return c.json(await testProxiesBatch(rows, body.data.target || 'imap.gmail.com:993'));
   })
 
   .get('/mcp-tools', async (c) => c.json(await toolCatalog()))

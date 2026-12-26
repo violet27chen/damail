@@ -36,6 +36,8 @@ export type AccountSummary = {
   messageCount: number;
   /** 账号绑定的代理，null 表示直连 */
   proxyId?: number | null;
+  /** 账号绑定的代理组，与 proxyId 二选一 */
+  proxyGroupId?: number | null;
   /** 经代理出口检测到的地区（两位国家/地区代码）与出口 IP */
   geoRegion?: string | null;
   geoIp?: string | null;
@@ -88,6 +90,7 @@ export type Account = {
   /** 新发现的文件夹也自动开启同步 */
   autoSyncFolders: boolean;
   proxyId: number | null;
+  proxyGroupId: number | null;
   enabled: boolean;
   status: AccountSummary['status'];
   lastError: string | null;
@@ -860,11 +863,30 @@ export type ProxyItem = {
   port: number;
   username: string | null;
   hasPassword: boolean;
+  /** 所属代理组，null 表示未分组 */
+  groupId: number | null;
   /** 使用这个代理的邮箱数 */
   accountCount: number;
 };
 
+export type ProxyGroup = {
+  id: number;
+  name: string;
+  createdAt: string;
+  nodeCount: number;
+  accountCount: number;
+};
+
+export type ProxyHealth = { ok: boolean; at: number; ms?: number; error?: string };
+
 export type ProxyTestResult = { ok: true; ms: number } | { ok: false; error: string };
+
+export type ProxyBatchTestResult = {
+  total: number;
+  ok: number;
+  failed: number;
+  results: Array<{ id: number; name: string; ok: boolean; ms?: number; error?: string }>;
+};
 
 export type MailLayout = 'thread' | 'list';
 export type CurrentUser = { id: number; username: string; locale: Locale; mailLayout: MailLayout };

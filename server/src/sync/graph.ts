@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { accounts, type Account } from '../db/schema.js';
 import { accountCredentials, OAuthRefreshError } from '../services/oauth.js';
-import { fetchVia, proxyUrlById } from '../services/proxy.js';
+import { accountProxyUrl, fetchVia } from '../services/proxy.js';
 import { L } from '../i18n/index.js';
 import { describeDbError } from '../lib/db-errors.js';
 
@@ -47,7 +47,7 @@ async function loadAccount(account: Account | number) {
 /** 调 Graph 接口；限流（429/503/504）按 Retry-After 等待后重试，其他错误抛 GraphError */
 export async function graphFetch(acc: Account | number, pathOrUrl: string, req: GraphRequest = {}) {
   const account = await loadAccount(acc);
-  const proxy = req.via ? req.via.proxy : await proxyUrlById(account.proxyId);
+  const proxy = req.via ? req.via.proxy : await accountProxyUrl(account);
   const url = pathOrUrl.startsWith('https://') ? pathOrUrl : `${BASE}${pathOrUrl}`;
   for (let attempt = 0; ; attempt++) {
     const { accessToken } = await accountCredentials(account);

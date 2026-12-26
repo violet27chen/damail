@@ -12,7 +12,7 @@ import { accounts, drafts, folders, type Account, type Address, type Draft } fro
 import { describeDbError, errorMessage, loggableError } from '../lib/db-errors.js';
 import { audit } from '../lib/audit.js';
 import { accountCredentials, OAuthRefreshError } from './oauth.js';
-import { proxyUrlById } from './proxy.js';
+import { accountProxyUrl } from './proxy.js';
 import { bus } from '../lib/events.js';
 import { syncEngine } from '../sync/engine.js';
 import { describeGraphError, graphFetch } from '../sync/graph.js';
@@ -214,7 +214,7 @@ async function deliver(d: Draft) {
       secure: account.smtpSecure ?? true,
       username: account.username,
       ...(await accountCredentials(account)),
-      proxy: await proxyUrlById(account.proxyId),
+      proxy: await accountProxyUrl(account),
     });
     try {
       await transport.sendMail(mail);
