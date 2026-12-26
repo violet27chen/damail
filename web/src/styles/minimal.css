@@ -207,6 +207,26 @@
   grid-template-columns: 1fr;
 }
 
+/* 超过 8 个邮箱时自动用更密列宽减少行数，配合筛选框定位；8 个以内不生效 */
+.minimal-account-grid.is-dense:not(.is-single) {
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 8px;
+}
+
+.minimal-mailbox-filter {
+  width: 200px;
+}
+
+.minimal-mailbox-filter-empty {
+  grid-column: 1 / -1;
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #64748b;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 10px;
+}
+
 .minimal-account-grid.is-collapsed {
   display: none;
 }
@@ -1217,12 +1237,26 @@
   .minimal-account-grid.is-single {
     grid-template-columns: 1fr;
   }
+
+  .minimal-account-grid.is-dense:not(.is-single) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .minimal-mailbox-filter {
+    width: 180px;
+  }
 }
 
 @media (max-width: 700px) {
-  .minimal-account-grid {
+  .minimal-account-grid,
+  .minimal-account-grid.is-dense:not(.is-single) {
     grid-template-columns: 1fr;
     gap: 10px;
+  }
+
+  .minimal-mailbox-filter {
+    width: 100%;
+    flex: 1 1 100%;
   }
 }
 

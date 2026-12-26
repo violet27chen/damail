@@ -113,6 +113,7 @@ export function MinimalInboxPage() {
   }
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
+  const [mailboxFilter, setMailboxFilter] = useState('');
   const inboxStickyBarRef = useRef<HTMLDivElement | null>(null);
 
   const [searchInput, setSearchInput] = useState(qParam);
@@ -657,6 +658,28 @@ export function MinimalInboxPage() {
   const detail = parsedMessageId !== null ? detailQuery.data : undefined;
   const detailCopied = detail ? copiedKey === `email:${detail.accountEmail}` : false;
 
+  // 超过 8 个邮箱时启用更密列宽和筛选框；8 个及以内保持当前平铺原样
+  const denseMailboxes = accountList.length > 8;
+  const filterQuery = mailboxFilter.trim().toLowerCase();
+  const filteredAccountList = filterQuery
+    ? accountList.filter((a) => {
+        const manual = manualRegionOf(a);
+        const proxy = proxyRegionOf(a);
+        const haystack = [
+          a.email,
+          a.name ?? '',
+          vaultQuery.data?.accounts[String(a.id)]?.description ?? '',
+          manual ?? '',
+          manual ? formatRegionLabel(manual, locale) : '',
+          proxy ?? '',
+          proxy ? formatRegionLabel(proxy, locale) : '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(filterQuery);
+      })
+    : accountList;
+
   return (
     <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
       {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
@@ -664,9 +687,22 @@ export function MinimalInboxPage() {
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
             <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
-            <span className="minimal-accounts-count">{accountList.length}</span>
+            <span className="minimal-accounts-count">
+              {filterQuery ? `${filteredAccountList.length}/${accountList.length}` : accountList.length}
+            </span>
           </div>
           <div className="minimal-accounts-head-actions">
+            {denseMailboxes && (
+              <Input
+                size="small"
+                allowClear
+                className="minimal-mailbox-filter"
+                prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
+                placeholder={zh ? '筛选邮箱、备注、地区…' : 'Filter email, note, region…'}
+                value={mailboxFilter}
+                onChange={(e) => setMailboxFilter(e.target.value)}
+              />
+            )}
             {accountList.length > 1 && (
               <Button
                 type="text"
@@ -700,9 +736,9 @@ export function MinimalInboxPage() {
         </div>
 
         <div
-          className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${accountsCollapsed ? ' is-collapsed' : ''}`}
+          className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}${accountsCollapsed ? ' is-collapsed' : ''}`}
         >
-          {accountList.map((a) => {
+          {filteredAccountList.map((a) => {
             const active = activeAccount?.id === a.id;
             const copied = copiedKey === `email:${a.email}`;
             const localPart = a.email.split('@')[0]?.toLowerCase() ?? '';
@@ -876,6 +912,9 @@ export function MinimalInboxPage() {
               </div>
             );
           })}
+          {filterQuery && filteredAccountList.length === 0 && (
+            <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
+          )}
         </div>
       </aside>
 
