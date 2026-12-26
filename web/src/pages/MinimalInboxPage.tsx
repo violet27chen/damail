@@ -1522,6 +1522,22 @@ function MinimalDetailCard({
         </div>
       )}
       <div className="minimal-detail-body">
+        {showingTranslation &&
+          translation &&
+          (detail.html?.match(/<img\b/gi)?.length ?? 0) >= 2 &&
+          translation.body.replace(/\s+/g, '').length < 80 && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 10 }}
+              message={zh ? '这封邮件的正文主要是图片' : 'This email is mostly images'}
+              description={
+                zh
+                  ? '模型只能翻译邮件里的文字，图片海报上的文字不会被翻译，所以正文看起来还是原图。'
+                  : 'Only text nodes are translated; text inside embedded images stays in the original language.'
+              }
+            />
+          )}
         {showingTranslation && translation ? (
           <TranslationView
             message={detail}

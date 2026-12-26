@@ -18,15 +18,18 @@ type TranslateConfig = Awaited<ReturnType<typeof getTranslateAiConfig>>;
 
 // 纯文本邮件太长时只翻前面一段，避免输出被截断
 const MAX_TEXT_CHARS = 12_000;
-// HTML 邮件按文字片段分批翻译，每批的字数和总字数上限；超出的片段保留原文
-const BATCH_CHARS = 4_000;
+// HTML 邮件按文字片段分批翻译：控制每批字数和条数，避免小模型面对上百项漏返回 id；超总量的片段保留原文
+const BATCH_CHARS = 2_000;
+const BATCH_ITEMS = 40;
+const RETRY_BATCH_ITEMS = 20;
 const MAX_HTML_CHARS = 40_000;
 const CONCURRENCY = 4;
 
 // 系统提示词在 prompts 表（translate.text / translate.segment），按当前语言取
 
 const textSchema = z.object({ subject: z.string(), body: z.string() });
-const segmentSchema = z.object({ items: z.array(z.object({ id: z.string(), text: z.string() })) });
+// id 允许模型误输出为数字时自动转成字符串，避免整批 schema 校验失败
+const segmentSchema = z.object({ items: z.array(z.object({ id: z.coerce.string(), text: z.string() })) });
 
 export type TranslationBrief = Pick<MessageTranslation, 'language' | 'subject' | 'body' | 'html' | 'model' | 'createdAt'>;
 
@@ -88,8 +91,8 @@ function collectText(nodes: AnyNode[], out: Text[]) {
   }
 }
 
-/** 把片段按字数分批；超过总上限的片段不翻译 */
-function batches(items: Array<{ id: string; text: string }>) {
+/** 把片段按字数和条数分批；超过总上限的片段不翻译 */
+function batches(items: Array<{ id: string; text: string }>, maxItems = BATCH_ITEMS, maxChars = BATCH_CHARS) {
   const result: Array<typeof items> = [];
   let cur: typeof items = [];
   let size = 0;
@@ -97,7 +100,7 @@ function batches(items: Array<{ id: string; text: string }>) {
   for (const it of items) {
     total += it.text.length;
     if (total > MAX_HTML_CHARS) break;
-    if (cur.length && size + it.text.length > BATCH_CHARS) {
+    if (cur.length && (size + it.text.length > maxChars || cur.length >= maxItems)) {
       result.push(cur);
       cur = [];
       size = 0;
@@ -107,6 +110,25 @@ function batches(items: Array<{ id: string; text: string }>) {
   }
   if (cur.length) result.push(cur);
   return result;
+}
+
+async function translateSegmentGroup(cfg: TranslateConfig, group: Array<{ id: string; text: string }>) {
+  const out = await run(() =>
+    generateJson(prompt('translate.segment'), `目标语言：${cfg.language}\n\n${JSON.stringify(group)}`, segmentSchema, {
+      purpose: 'translate',
+      shape: '{"items": [{"id": "片段 id", "text": "译文"}]}',
+      maxTokens: 16_000,
+      effort: 'low',
+      config: cfg,
+    }),
+  );
+  const validIds = new Set(group.map((it) => it.id));
+  const map = new Map<string, string>();
+  for (const it of out.items) {
+    // 只采纳本批请求里的 id，忽略模型自行编造或合并后改写的 id
+    if (validIds.has(it.id) && it.text.trim()) map.set(it.id, it.text);
+  }
+  return map;
 }
 
 /** HTML 邮件：只替换文字节点，标签、样式、图片、链接都不动，排版和原邮件一样 */
@@ -124,19 +146,25 @@ async function translateHtml(cfg: TranslateConfig, subject: string, html: string
   for (let i = 0; i < groups.length; i += CONCURRENCY) {
     await Promise.all(
       groups.slice(i, i + CONCURRENCY).map(async (group) => {
-        const user = `目标语言：${cfg.language}\n\n${JSON.stringify(group)}`;
-        const out = await run(() =>
-          generateJson(prompt('translate.segment'), user, segmentSchema, {
-            purpose: 'translate',
-            shape: '{"items": [{"id": "片段 id", "text": "译文"}]}',
-            maxTokens: 16_000,
-            effort: 'low',
-            config: cfg,
-          }),
-        );
-        for (const it of out.items) translated.set(it.id, it.text);
+        const part = await translateSegmentGroup(cfg, group);
+        for (const [id, text] of part) translated.set(id, text);
       }),
     );
+  }
+
+  // 小模型长列表容易漏返回部分 id（导致只翻到标题、正文留原文）：对漏项拆成小批补翻最多两轮
+  for (let round = 0; round < 2; round++) {
+    const missing = items.filter((it) => !translated.get(it.id)?.trim());
+    if (!missing.length) break;
+    const retryGroups = batches(missing, RETRY_BATCH_ITEMS, BATCH_CHARS);
+    for (let i = 0; i < retryGroups.length; i += CONCURRENCY) {
+      await Promise.all(
+        retryGroups.slice(i, i + CONCURRENCY).map(async (group) => {
+          const part = await translateSegmentGroup(cfg, group);
+          for (const [id, text] of part) translated.set(id, text);
+        }),
+      );
+    }
   }
 
   for (const n of nodes) {
