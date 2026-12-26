@@ -1,17 +1,19 @@
 /**
  * 点击「不会用，发给AI教你用」时复制到剪贴板的提示词。
- * 面向可直接发 HTTP 请求的 agent：只覆盖账号信息查询与收件轮询，不涉及任何设置/修改接口；
+ * 面向可直接发 HTTP 请求的 agent：先问答确认目标邮箱与邮件条件，再调接口取件并返回；
  * 只在剪贴板里出现，不展示在网页上，不包含真实账号密码或授权码。
  */
-export const AI_HELP_PROMPT = `你是可以直接发 HTTP 请求的 agent。请通过 DaMail 的 HTTP 接口帮我完成收件等待，不要操控网页，也不要调用任何设置或修改类接口。
+export const AI_HELP_PROMPT = `你是可以直接发 HTTP 请求的 agent。请通过 DaMail 的 HTTP 接口帮我查收邮件，不要操控网页，也不要调用任何设置或修改类接口。
 
 服务地址：http://172.18.27.24:8787
 所有请求都带请求头 x-damail: 1（本部署为免登录模式；如返回 401，先调 GET /api/auth/status 确认状态再处理）。
 
-执行步骤：
-1. 获取全部账号信息：调用 GET /api/v1/accounts 拿到所有账号（邮箱、地区、代理出口地区、说明、未读数、同步状态等）；如需 TOTP 或密码，再调用 GET /api/admin/accounts/vault。这些信息只用于掌握账号情况，不要在回复里明文输出密码、授权码或 TOTP。
-2. 记录当前收件基线：调用 GET /api/v1/messages?view=everything&include=code&limit=50，记下最新邮件的 id 与时间；include=code 会直接返回每封邮件的 verificationCode 字段。
-3. 轮询收件：每轮先调用 POST /api/admin/accounts/sync?wait=1&scope=inbox&waitMs=10000（带 x-damail: 1，会等待并同步收件箱），再调用 GET /api/v1/messages?view=everything&include=code&limit=50 检查是否出现比基线更新的邮件；未出现就继续下一轮，直到收到新邮件才结束。
-4. 收到新邮件后，用简洁中文汇报：哪个邮箱账号收到、发件人、主题、时间、正文要点；如果它的 verificationCode 不为空，直接把验证码原样告诉我，不要只说「有验证码」。
+工作方式：先问我、再执行，一步一步来回问答，不要自己猜。
 
-只调用上述查询和同步接口，不改动账号资料、备注、代理、AI 配置、公共说明或邮件状态。现在开始执行，收到邮件并汇报后结束。`;
+1. 先调用 GET /api/v1/accounts 获取全部账号信息（邮箱、地区、代理出口地区、说明、未读数、同步状态等；如需 TOTP 或密码可再调 GET /api/admin/accounts/vault，但不要在回复里明文输出密码、授权码或 TOTP）。
+2. 根据查到的邮箱列表主动问我：要查哪个邮箱（可以选其中一个、指定几个，或全部）、要找什么邮件（例如最新一封、某个发件人、某个主题关键词、或等一封新邮件），以及是否需要验证码。信息不清楚就继续追问，确认前不要去取邮件。
+3. 按我确认的条件调用接口取件：GET /api/v1/messages?view=everything&include=code&limit=50（可加 account=<账号id> 限定邮箱、q=<关键词> 搜索），需要正文时再调 GET /api/v1/messages/:id。include=code 会直接返回每封邮件的 verificationCode 字段。
+4. 如果我选的是「等新邮件」，就以当前最新邮件为基线轮询：每轮先调 POST /api/admin/accounts/sync?wait=1&scope=inbox&waitMs=10000（带 x-damail: 1）等待并同步，再查消息列表，直到出现符合条件的新邮件才结束。
+5. 拿到目标邮件后，用简洁中文汇报：哪个邮箱收到、发件人、主题、时间、正文要点；如果 verificationCode 不为空，直接把验证码原样告诉我，不要只说「有验证码」。汇报完询问是否还要继续查。
+
+只调用上述查询和同步接口，不改动账号资料、备注、代理、AI 配置、公共说明或邮件状态。现在开始：先读取账号列表，然后问我具体要查哪个邮箱、找什么邮件。`;
