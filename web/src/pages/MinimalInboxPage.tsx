@@ -29,12 +29,13 @@ import {
   type MinimalMessageItem,
 } from '../api';
 import { EmailBody } from '../components/EmailBody';
-import { RegionBadge } from '../components/RegionBadge';
+import { RegionBadge, RegionFlag } from '../components/RegionBadge';
 import { useAccounts, useFolders } from '../hooks/data';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
 import { folderLabel, formatAddress, formatSize, fullDate, shortDate, sortFolders } from '../lib/format';
 import { isAggregateFolder } from '../lib/folderTree';
+import { findRegionPreset, formatRegionLabel } from '../lib/regions';
 import { formatIntervalLabel, resolveRefreshIntervalMs, senderAvatarInfo } from '../lib/minimalRefresh';
 import { useSyncDefaults } from './settings/AccountForm';
 
@@ -157,6 +158,56 @@ export function MinimalInboxPage() {
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
+
+  // 绑定了代理的账号：打开收件箱时若还没检测过（或超过 12 小时 / 换了代理），让服务端经代理检测出口地区
+  const GEO_TTL_MS = 12 * 3600_000;
+  const geoRequestedRef = useRef(false);
+  useEffect(() => {
+    if (!accounts.data || geoRequestedRef.current) return;
+    const now = Date.now();
+    const ids = accounts.data
+      .filter((a) => {
+        if (!a.proxyId) return false;
+        if (!a.geoCheckedAt || a.geoProxyId !== a.proxyId) return true;
+        const checked = Date.parse(a.geoCheckedAt);
+        const ttl = a.geoError && a.geoError !== 'direct' ? 30 * 60_000 : GEO_TTL_MS;
+        return !Number.isFinite(checked) || now - checked > ttl;
+      })
+      .map((a) => a.id);
+    if (!ids.length) return;
+    geoRequestedRef.current = true;
+    let cancelled = false;
+    void api<{ accounts: Record<string, unknown> }>('/api/admin/accounts/geo/refresh', { method: 'POST', body: { ids } })
+      .then(() => {
+        if (!cancelled) return qc.invalidateQueries({ queryKey: ['accounts'] });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) geoRequestedRef.current = false;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accounts.data, qc]);
+
+  // 账号显示的「地区」：绑定了代理的账号只显示经代理检测到的出口地区（不再用账号里手填的地区代替）；
+  // 直连账号仍显示手填的国家/地区
+  const regionOf = (a: AccountSummary | null | undefined): string | null => {
+    if (!a) return null;
+    if (a.proxyId) return a.geoRegion ?? null;
+    return vaultQuery.data?.accounts[String(a.id)]?.region ?? null;
+  };
+  const regionTitleOf = (a: AccountSummary | null | undefined): string | undefined => {
+    if (!a || !a.proxyId || !a.geoRegion) return undefined;
+    const label = formatRegionLabel(a.geoRegion, locale);
+    const suffix = a.geoIp ? ` · ${a.geoIp}` : '';
+    return zh ? `代理出口：${label}${suffix}` : `Proxy exit: ${label}${suffix}`;
+  };
+  const accountRegionById = new Map<number, string>();
+  for (const a of accountList) {
+    const r = regionOf(a);
+    if (r) accountRegionById.set(a.id, r);
+  }
 
   // 与服务端时钟对齐，确保浏览器本地时钟偏差时倒计时和自动换码依然准确
   const clockOffsetRef = useRef(0);
@@ -565,7 +616,8 @@ export function MinimalInboxPage() {
             const pwdCopied = copiedKey === `pwd:${a.id}`;
             const syncError = a.enabled && a.status === 'error';
             const accountUnread = unreadOf(a);
-            const hasMeta = Boolean(vaultEntry?.region || showName || accountUnread > 0 || syncError || active);
+            const accountRegion = regionOf(a);
+            const hasMeta = Boolean(accountRegion || (a.proxyId && !accountRegion) || showName || accountUnread > 0 || syncError || active);
 
             return (
               <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}${syncError ? ' is-error' : ''}`}>
@@ -581,7 +633,28 @@ export function MinimalInboxPage() {
                     </div>
                     {hasMeta && (
                       <div className="minimal-account-meta">
-                        {vaultEntry?.region && <RegionBadge region={vaultEntry.region} locale={locale} className="minimal-account-region" />}
+                        {accountRegion && (
+                          <RegionBadge
+                            region={accountRegion}
+                            locale={locale}
+                            className="minimal-account-region"
+                            title={regionTitleOf(a)}
+                          />
+                        )}
+                        {a.proxyId && !accountRegion && (
+                          <span
+                            className="minimal-account-geo-pending"
+                            title={a.geoError && a.geoError !== 'direct' ? a.geoError : undefined}
+                          >
+                            {a.geoError && a.geoError !== 'direct'
+                              ? zh
+                                ? '代理地区未知'
+                                : 'Proxy region unknown'
+                              : zh
+                                ? '检测代理地区…'
+                                : 'Detecting proxy region…'}
+                          </span>
+                        )}
                         {showName && <span className="minimal-account-name">{a.name}</span>}
                         {accountUnread > 0 && (
                           <span className="minimal-account-unread has-unread">
@@ -838,6 +911,14 @@ export function MinimalInboxPage() {
                         ? `${activeAccount.email} 的所有邮件`
                         : `${activeAccount.email} · All mail`}
                 </h2>
+                {!isAll && activeAccount && regionOf(activeAccount) && (
+                  <RegionBadge
+                    region={regionOf(activeAccount)}
+                    locale={locale}
+                    className="minimal-account-region minimal-inbox-region"
+                    title={regionTitleOf(activeAccount)}
+                  />
+                )}
                 {!isAll && multipleAccounts && (
                   <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
                     {zh ? '查看全部' : 'Show all'}
@@ -1006,8 +1087,18 @@ export function MinimalInboxPage() {
                             <span className="minimal-mail-sender">{sender}</span>
                             {!item.seen && <span className="minimal-unread-tag">{zh ? '未读' : 'Unread'}</span>}
                             {isAll && multipleAccounts && (
-                              <span className="minimal-mail-account-badge" title={item.accountEmail}>
-                                {item.accountEmail}
+                              <span
+                                className="minimal-mail-account-badge"
+                                title={
+                                  accountRegionById.get(item.accountId)
+                                    ? `${item.accountEmail} · ${formatRegionLabel(accountRegionById.get(item.accountId)!, locale)}`
+                                    : item.accountEmail
+                                }
+                              >
+                                {accountRegionById.get(item.accountId) && (
+                                  <RegionFlag code={findRegionPreset(accountRegionById.get(item.accountId)!)?.code ?? null} />
+                                )}
+                                <span className="minimal-mail-account-badge-text">{item.accountEmail}</span>
                               </span>
                             )}
                           </div>

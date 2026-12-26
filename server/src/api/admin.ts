@@ -31,6 +31,7 @@ import {
   type AccountVaultFlags,
 } from '../services/account-vault.js';
 import { parseTotpInput } from '../lib/totp.js';
+import { deleteAccountGeo, detectAccountGeo, detectAccountGeoBatch } from '../services/account-geo.js';
 
 const sendAliasInput = z.object({
   email: z
@@ -184,6 +185,13 @@ export const adminRoutes = new Hono<AppEnv>()
     c.header('Cache-Control', 'no-store');
     return c.json(await getAllAccountVaultStatus(rows.map((r) => r.id)));
   })
+  // 经账号绑定的代理检测出口地区（默认只补缺失/过期的，force 强制重测）
+  .post('/accounts/geo/refresh', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown; force?: unknown };
+    const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is number => Number.isInteger(x) && (x as number) > 0) : undefined;
+    const map = await detectAccountGeoBatch(ids, { force: body.force === true });
+    return c.json({ accounts: Object.fromEntries([...map].map(([id, geo]) => [String(id), geo])) });
+  })
   // 按需解密单个账号的网页登录密码（仅限网页会话，禁止缓存）
   .get('/accounts/:id/password', async (c) => {
     const id = Number(c.req.param('id'));
@@ -275,6 +283,7 @@ export const adminRoutes = new Hono<AppEnv>()
       flags = await saveAccountVault(row!.id, { accountPassword, totpSecret, region, description });
     }
     if (row!.enabled) syncEngine.startAccount(row!.id);
+    if (row!.proxyId) void detectAccountGeo(row!.id).catch(() => {});
     return c.json(publicAccount(row!, flags), 201);
   })
   .patch('/accounts/:id', async (c) => {
@@ -327,6 +336,8 @@ export const adminRoutes = new Hono<AppEnv>()
       if (row.proxyId !== existing.proxyId) await closeImapWriter(id);
       if (row.enabled) await syncEngine.restartAccount(id);
       else await syncEngine.stopAccount(id);
+      // 换了代理（或清空代理）后重新检测出口地区
+      if (row.proxyId !== existing.proxyId) void detectAccountGeo(id, { force: true }).catch(() => {});
     }
 
     const hasVaultChanges = Boolean(
@@ -353,6 +364,7 @@ export const adminRoutes = new Hono<AppEnv>()
     await syncEngine.stopAccount(id);
     await db.delete(accounts).where(eq(accounts.id, id));
     await deleteAccountVault(id);
+    await deleteAccountGeo(id);
     // 邮件记录随邮箱级联删除，原始邮件文件也一起删掉
     await removeAccountRaw(id).catch((err) => console.warn(`[raw] 删除邮箱 ${id} 的原始邮件失败`, err));
     return c.json({ ok: true });
@@ -487,6 +499,7 @@ export const adminRoutes = new Hono<AppEnv>()
     for (const a of await accountsUsingProxy(id)) {
       await closeImapWriter(a.id);
       if (a.enabled) await syncEngine.restartAccount(a.id);
+      void detectAccountGeo(a.id, { force: true }).catch(() => {});
     }
     return c.json(publicProxy(row!));
   })
@@ -499,6 +512,7 @@ export const adminRoutes = new Hono<AppEnv>()
     for (const a of using) {
       await closeImapWriter(a.id);
       if (a.enabled) await syncEngine.restartAccount(a.id);
+      void detectAccountGeo(a.id, { force: true }).catch(() => {});
     }
     return c.json({ ok: true });
   })

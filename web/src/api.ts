@@ -34,6 +34,14 @@ export type AccountSummary = {
   pollIntervalSec?: number | null;
   inboxUnread: number;
   messageCount: number;
+  /** 账号绑定的代理，null 表示直连 */
+  proxyId?: number | null;
+  /** 经代理出口检测到的地区（两位国家/地区代码）与出口 IP */
+  geoRegion?: string | null;
+  geoIp?: string | null;
+  geoCheckedAt?: string | null;
+  geoProxyId?: number | null;
+  geoError?: string | null;
 };
 
 export type MinimalMessageItem = {

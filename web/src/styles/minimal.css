@@ -866,6 +866,9 @@
 }
 
 .minimal-mail-account-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11.5px;
   font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -879,6 +882,24 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: none;
+}
+
+.minimal-mail-account-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-inbox-region {
+  font-size: 11.5px;
+  padding: 2px 7px;
+}
+
+.minimal-account-geo-pending {
+  font-size: 11.5px;
+  color: #94a3b8;
+  white-space: nowrap;
 }
 
 .minimal-mail-time {

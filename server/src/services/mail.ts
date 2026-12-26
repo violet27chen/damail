@@ -15,6 +15,7 @@ import { contactIndex, type ContactEntry } from '../lib/contact-index.js';
 import { L } from '../i18n/index.js';
 import { completeMessage } from './message-source.js';
 import { accountOrder } from './account-order.js';
+import { getAccountGeoMap } from './account-geo.js';
 import { runSearch } from './search-timeout.js';
 import { extractVerificationCode } from '../lib/verification-code.js';
 
@@ -850,7 +851,22 @@ const STATS_TTL_MS = 30_000;
 
 export async function listAccountsWithStats(scope: Scope, userId?: number) {
   const rows = await cached(`accounts|${userId ?? ''}`, STATS_TTL_MS, () => queryAccountsWithStats(userId));
-  return structuredClone(rows.filter((r) => inScope(scope, r.id)));
+  const visible = rows.filter((r) => inScope(scope, r.id));
+  // 代理出口地区单独读，不走统计缓存，检测完成后马上能看到
+  const geo = await getAccountGeoMap(visible.map((r) => r.id));
+  return structuredClone(
+    visible.map((r) => {
+      const g = geo.get(r.id);
+      return {
+        ...r,
+        geoRegion: g?.region ?? null,
+        geoIp: g?.ip ?? null,
+        geoCheckedAt: g?.checkedAt ?? null,
+        geoProxyId: g?.proxyId ?? null,
+        geoError: g?.error ?? null,
+      };
+    }),
+  );
 }
 
 async function queryAccountsWithStats(userId?: number) {
@@ -874,6 +890,7 @@ async function queryAccountsWithStats(userId?: number) {
       lastSyncAt: accounts.lastSyncAt,
       syncSinceDays: accounts.syncSinceDays,
       pollIntervalSec: accounts.pollIntervalSec,
+      proxyId: accounts.proxyId,
       inboxUnread: sql<number>`coalesce((
         SELECT sum(f.unread_count) FROM folders f
         WHERE f.account_id = "accounts"."id" AND (f.special_use = '\\Inbox' OR upper(f.path) = 'INBOX')

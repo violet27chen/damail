@@ -63,10 +63,12 @@ export function RegionBadge({
   region,
   locale,
   className,
+  title,
 }: {
   region: string | null | undefined;
   locale: 'zh-CN' | 'en';
   className?: string;
+  title?: string;
 }) {
   const val = region?.trim();
   if (!val) return null;
@@ -75,7 +77,7 @@ export function RegionBadge({
   return (
     <span
       className={className}
-      title={label}
+      title={title ?? label}
       style={
         className
           ? undefined
