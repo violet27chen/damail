@@ -111,6 +111,40 @@
   min-width: 0;
 }
 
+/* 面板能放进一屏时吸顶：向下滚动看邮件也能直接点账号切换，面板本身无内部滚动 */
+@media (min-width: 1024px) {
+  .minimal-accounts-section.is-sticky {
+    position: sticky;
+    top: 58px;
+    z-index: 12;
+    background: #eef2f7;
+    padding: 10px 0 12px;
+    margin-top: -10px;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  }
+}
+
+.minimal-jump-mailboxes {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 9px 16px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+}
+
+.minimal-jump-mailboxes:hover {
+  background: #1d4ed8;
+}
+
 .minimal-accounts-head {
   display: flex;
   align-items: center;
@@ -1179,6 +1213,10 @@
   }
 
   .minimal-workspace.is-detail-open .minimal-accounts-section {
+    display: none;
+  }
+
+  .minimal-jump-mailboxes {
     display: none;
   }
 

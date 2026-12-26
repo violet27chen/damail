@@ -113,6 +113,30 @@ export function MinimalInboxPage() {
   }
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
+  // 顶部邮箱面板在「能放进一屏」时吸顶，往下滚邮件也能随时点账号切换；
+  // 账号太多面板超过一屏时不强行吸顶（避免底部卡片够不到），改由右下角悬浮按钮一键回顶部。
+  const accountsSectionRef = useRef<HTMLElement | null>(null);
+  const [panelFitsViewport, setPanelFitsViewport] = useState(true);
+  const [showJumpToMailboxes, setShowJumpToMailboxes] = useState(false);
+  useEffect(() => {
+    const checkFit = () => {
+      const el = accountsSectionRef.current;
+      if (!el) return;
+      setPanelFitsViewport(el.offsetHeight <= window.innerHeight - 110);
+    };
+    const checkScroll = () => setShowJumpToMailboxes(window.scrollY > 420);
+    checkFit();
+    checkScroll();
+    window.addEventListener('resize', checkFit);
+    window.addEventListener('scroll', checkScroll, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkFit) : null;
+    if (accountsSectionRef.current) ro?.observe(accountsSectionRef.current);
+    return () => {
+      window.removeEventListener('resize', checkFit);
+      window.removeEventListener('scroll', checkScroll);
+      ro?.disconnect();
+    };
+  }, [accountList.length, accountsCollapsed]);
 
   const [searchInput, setSearchInput] = useState(qParam);
   useEffect(() => {
@@ -363,6 +387,7 @@ export function MinimalInboxPage() {
     const sp = new URLSearchParams();
     if (next !== 'all') sp.set('account', String(next));
     if (trimmedQ) sp.set('q', trimmedQ);
+    window.scrollTo({ top: 0 });
     setParams(sp);
   };
 
@@ -372,6 +397,7 @@ export function MinimalInboxPage() {
     // 收件箱也带上 folder 参数，才能明确选中它并只显示收件箱
     sp.set('folder', String(f.id));
     if (trimmedQ) sp.set('q', trimmedQ);
+    window.scrollTo({ top: 0 });
     setParams(sp);
   };
 
@@ -379,6 +405,7 @@ export function MinimalInboxPage() {
     const sp = new URLSearchParams();
     if (v !== 'everything') sp.set('view', v);
     if (trimmedQ) sp.set('q', trimmedQ);
+    window.scrollTo({ top: 0 });
     setParams(sp);
   };
 
@@ -648,7 +675,11 @@ export function MinimalInboxPage() {
   return (
     <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
       {/* 顶部邮箱面板：多列平铺所有账号，无需下滑即可看全；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
-      <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
+      <aside
+        ref={accountsSectionRef}
+        className={`minimal-accounts-section${panelFitsViewport ? ' is-sticky' : ' is-tall'}`}
+        aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}
+      >
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
             <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
@@ -866,6 +897,16 @@ export function MinimalInboxPage() {
           })}
         </div>
       </aside>
+
+      {!panelFitsViewport && showJumpToMailboxes && parsedMessageId === null && (
+        <button
+          type="button"
+          className="minimal-jump-mailboxes"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          {zh ? '↑ 返回邮箱切换账号' : '↑ Back to mailboxes'}
+        </button>
+      )}
 
       {/* 右侧收件箱列表或邮件详情 */}
       <section
