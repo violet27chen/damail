@@ -121,11 +121,12 @@ export const oauthPayloads = pgTable(
 export const proxies = pgTable('proxies', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   name: text().notNull(),
-  // http | https | socks5 | socks4
+  // http | https | socks5 | socks4 | ss | vmess | vless | trojan | hysteria2 | tuic
   protocol: text().notNull(),
   host: text().notNull(),
   port: integer().notNull(),
   username: text(),
+  // 订阅节点使用同一加密列存储完整连接参数，普通代理只存密码
   passwordEnc: text(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

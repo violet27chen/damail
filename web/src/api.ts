@@ -822,7 +822,8 @@ export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks4';
 export type ProxyItem = {
   id: number;
   name: string;
-  protocol: ProxyProtocol;
+  protocol: ProxyProtocol | 'ss' | 'vmess' | 'vless' | 'trojan' | 'hysteria2' | 'tuic';
+  isNode: boolean;
   host: string;
   port: number;
   username: string | null;

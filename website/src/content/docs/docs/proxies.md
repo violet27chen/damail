@@ -1,9 +1,17 @@
 ---
 title: Proxies
-description: Route DaMail's outbound connections through an HTTP or SOCKS proxy when the server can't reach a mail provider or service directly
+description: Import subscription nodes or add HTTP and SOCKS proxies and choose a connection for each mailbox
 ---
 
 Some servers can't reach certain services directly, for example a server in mainland China connecting to Gmail or `chatgpt.com`. For those, add a proxy under **Settings → Proxies**. You pick the proxy feature by feature, and everything else keeps connecting directly.
+
+## Import subscription nodes
+
+Open **Settings → Proxies → Import subscription** and paste an HTTPS subscription URL, Clash or Mihomo YAML, a Base64 list or individual links, one per line. Supported protocols include Shadowsocks, VMess, VLESS, Trojan, Hysteria2, TUIC, HTTP, HTTPS, SOCKS4 and SOCKS5.
+
+Each import accepts up to 500 entries and 1 MiB of content. It skips duplicates and unsupported entries, reads only the node settings and stores credentials encrypted. The subscription URL is used once. To update the list, import it again and choose a node under **Mail accounts → Edit → Proxy** for each mailbox.
+
+The Docker image includes Mihomo. When running from source, put Mihomo on `PATH` or set `MIHOMO_PATH` to its absolute executable path. DaMail starts a local proxy on first use and shares it among mailboxes using the same node.
 
 ## Add a proxy
 

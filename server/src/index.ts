@@ -8,6 +8,7 @@ import { purgeExpiredOAuthPayloads } from './oauth/adapter.js';
 import { loadMcpOAuthSettings } from './oauth/settings.js';
 import { startFollowUps, stopFollowUps } from './services/followups.js';
 import { startJobs, stopJobs } from './services/jobs.js';
+import { stopNodeTunnels } from './services/node-tunnel.js';
 import { backfillListInfo } from './services/subscriptions.js';
 import { backfillSecurity } from './services/security.js';
 import { collectRawGarbage } from './services/raw-gc.js';
@@ -75,6 +76,7 @@ async function shutdown(signal: string) {
   stopFollowUps();
   await syncEngine.stopAll();
   await closeImapWriters();
+  stopNodeTunnels();
   await pool.end();
   process.exit(0);
 }

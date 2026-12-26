@@ -76,3 +76,9 @@ export async function closeImapWriters() {
   await Promise.all([...writers.values()].map((w) => w.close()));
   writers.clear();
 }
+
+export async function closeImapWriter(accountId: number) {
+  const writer = writers.get(accountId);
+  writers.delete(accountId);
+  await writer?.close();
+}

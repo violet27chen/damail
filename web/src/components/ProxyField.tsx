@@ -13,7 +13,7 @@ export function ProxyField({ help }: { help: ReactNode }) {
       <Flex gap={12} align="center">
         {/* 清空时传 null，表示改回直连 */}
         <Form.Item name="proxyId" noStyle normalize={(v?: number | null) => v ?? null}>
-          <Select allowClear placeholder={t.accounts.direct} options={options} />
+          <Select allowClear showSearch optionFilterProp="label" placeholder={t.accounts.direct} options={options} style={{ minWidth: 0, flex: 1 }} />
         </Form.Item>
         <Link to="/settings/proxies" style={{ flex: 'none' }}>
           {t.accounts.manageProxies}

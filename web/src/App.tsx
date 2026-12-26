@@ -66,8 +66,7 @@ export function App() {
     <Routes>
       <Route element={<MinimalLayout user={status.data.user} noAuth={noAuth} />}>
         <Route path="/" element={<MinimalInboxPage />} />
-        <Route path="/settings/accounts" element={<MinimalSettingsPage noAuth={noAuth} />} />
-        <Route path="/settings/*" element={<Navigate to="/settings/accounts" replace />} />
+        <Route path="/settings/*" element={<MinimalSettingsPage noAuth={noAuth} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

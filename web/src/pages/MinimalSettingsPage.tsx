@@ -1,17 +1,19 @@
-import { ArrowLeftOutlined, KeyOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, GlobalOutlined, KeyOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Flex, Form, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { api } from '../api';
 import { AccountSettingsModal } from '../components/AccountSettings';
 import { t, useLocale } from '../i18n';
 import { publishIdentity } from '../lib/liveSession';
 import { AccountsPage } from './settings/AccountsPage';
+import { ProxiesPage } from './settings/ProxiesPage';
 
 /** 免登录模式下，每次进入设置都要验证管理员密码。 */
 export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
   const navigate = useNavigate();
+  const proxies = useLocation().pathname === '/settings/proxies';
   const qc = useQueryClient();
   const { message } = App.useApp();
   const locale = useLocale();
@@ -77,6 +79,9 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
         </Button>
         {(!noAuth || ttlMs) && (
           <Flex gap={8} wrap>
+            <Button icon={<GlobalOutlined />} onClick={() => navigate(proxies ? '/settings/accounts' : '/settings/proxies')}>
+              {proxies ? t.accounts.title : t.proxies.title}
+            </Button>
             <Button icon={<KeyOutlined />} onClick={() => setPasswordOpen(true)}>
               {t.auth.changeAdminPassword}
             </Button>
@@ -114,6 +119,8 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
               {zh ? '解锁设置' : 'Unlock settings'}
             </Button>
           </Form>
+        ) : proxies ? (
+          <ProxiesPage />
         ) : (
           <AccountsPage minimal />
         )}

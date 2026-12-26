@@ -1,4 +1,4 @@
-import { ApiOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { ApiOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Flex, Form, Input, InputNumber, Modal, Popconfirm, Select, Spin, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -19,15 +19,54 @@ const PROTOCOLS: { value: ProxyProtocol; label: string; port: number }[] = [
 
 const DEFAULT_TARGET = 'imap.gmail.com:993';
 
-type FormValues = { name: string; protocol: ProxyProtocol; host: string; port: number; username?: string; password?: string; target: string };
+type FormValues = { name: string; protocol: ProxyItem['protocol']; host: string; port: number; username?: string; password?: string; target: string };
 
 const address = (p: Pick<ProxyItem, 'protocol' | 'host' | 'port'>) => `${p.protocol}://${p.host.includes(':') ? `[${p.host}]` : p.host}:${p.port}`;
+
+function ImportSubscription({ onClose }: { onClose: () => void }) {
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const [loading, setLoading] = useState(false);
+  const [subscription, setSubscription] = useState('');
+  const [error, setError] = useState('');
+  const submit = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await api<{ added: number; duplicates: number; skipped: number }>('/api/admin/proxies/import', {
+        method: 'POST', body: { subscription },
+      });
+      await qc.invalidateQueries({ queryKey: ['proxies'] });
+      message.success(t.proxies.imported(result.added, result.duplicates, result.skipped));
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <Modal open title={t.proxies.import} onCancel={onClose} onOk={submit} okText={t.proxies.import}
+      confirmLoading={loading} okButtonProps={{ disabled: !subscription.trim() }} width={540}>
+      <Flex vertical gap={12}>
+        <Typography.Text type="secondary">{t.proxies.importHint}</Typography.Text>
+        <Input.TextArea
+          autoFocus rows={6} autoComplete="off" spellCheck={false} maxLength={1024 * 1024}
+          placeholder={t.proxies.importPlaceholder} value={subscription} disabled={loading}
+          onChange={(e) => setSubscription(e.target.value)}
+        />
+        {error && <Alert type="error" title={error} showIcon />}
+      </Flex>
+    </Modal>
+  );
+}
 
 export function ProxiesPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const isMobile = useIsMobile();
   const list = useProxies();
+  const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<ProxyItem | 'new' | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<number | 'form' | null>(null);
@@ -40,6 +79,7 @@ export function ProxiesPage() {
     setResult(null);
     form.resetFields();
     if (p === 'new') form.setFieldsValue({ protocol: 'socks5', port: 1080, target: DEFAULT_TARGET });
+    else if (p.isNode) form.setFieldsValue({ name: p.name, target: DEFAULT_TARGET });
     else form.setFieldsValue({ ...p, username: p.username ?? undefined, password: '', target: DEFAULT_TARGET });
   };
 
@@ -49,9 +89,9 @@ export function ProxiesPage() {
     const v = await form.validateFields();
     setSaving(true);
     try {
-      if (current) await api(`/api/admin/proxies/${current.id}`, { method: 'PATCH', body: body(v) });
+      if (current) await api(`/api/admin/proxies/${current.id}`, { method: 'PATCH', body: current.isNode ? { name: v.name } : body(v) });
       else await api('/api/admin/proxies', { method: 'POST', body: body(v) });
-      message.success(current?.accountCount ? t.proxies.savedReconnecting : t.common.saved);
+      message.success(current?.accountCount && !current.isNode ? t.proxies.savedReconnecting : t.common.saved);
       await qc.invalidateQueries({ queryKey: ['proxies'] });
       setEditing(null);
     } catch (e) {
@@ -66,7 +106,8 @@ export function ProxiesPage() {
     setTesting('form');
     setResult(null);
     try {
-      setResult(await api<ProxyTestResult>('/api/admin/proxies/test', { method: 'POST', body: { ...body(v), id: current?.id } }));
+      const data = current?.isNode ? { id: current.id, target: v.target } : { ...body(v), id: current?.id };
+      setResult(await api<ProxyTestResult>('/api/admin/proxies/test', { method: 'POST', body: data }));
     } catch (e) {
       setResult({ ok: false, error: (e as Error).message });
     } finally {
@@ -106,10 +147,12 @@ export function ProxiesPage() {
           </Typography.Title>
           <Typography.Text type="secondary">{t.proxies.desc}</Typography.Text>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
-          {t.proxies.add}
-        </Button>
+        <Flex gap={8} wrap>
+          <Button icon={<PlusOutlined />} onClick={() => open('new')}>{t.proxies.add}</Button>
+          <Button type="primary" icon={<DownloadOutlined />} onClick={() => setImporting(true)}>{t.proxies.import}</Button>
+        </Flex>
       </Flex>
+      {importing && <ImportSubscription onClose={() => setImporting(false)} />}
 
       {isMobile ? (
         list.isPending ? (
@@ -139,7 +182,7 @@ export function ProxiesPage() {
                   <div className="mobile-entity-meta-item is-full">
                     <span className="mobile-entity-meta-label">{t.proxies.auth}</span>
                     <span className="mobile-entity-meta-value">
-                      {p.username ? p.username : <Typography.Text type="secondary">{t.proxies.none}</Typography.Text>}
+                      {p.isNode ? t.proxies.node : p.username || t.proxies.none}
                     </span>
                   </div>
                 </div>
@@ -192,7 +235,7 @@ export function ProxiesPage() {
                   title: t.proxies.auth,
                   width: 160,
                   ellipsis: true,
-                  render: (_, p) => (p.username ? p.username : <Typography.Text type="secondary">{t.proxies.none}</Typography.Text>),
+                  render: (_, p) => (p.isNode ? t.proxies.node : p.username || t.proxies.none),
                 },
                 {
                   title: t.proxies.inUse,
@@ -252,28 +295,34 @@ export function ProxiesPage() {
           <Form.Item name="name" label={t.proxies.name} rules={[{ required: true, message: t.proxies.nameRequired }]}>
             <Input placeholder={t.proxies.namePlaceholder} />
           </Form.Item>
-          <Form.Item name="protocol" label={t.proxies.type}>
-            <Select
-              options={PROTOCOLS}
-              onChange={(v: ProxyProtocol) => {
-                // 端口还是上一个类型的默认值时跟着换
-                const prev = PROTOCOLS.find((p) => p.port === form.getFieldValue('port'));
-                if (prev) form.setFieldValue('port', PROTOCOLS.find((p) => p.value === v)!.port);
-              }}
-            />
-          </Form.Item>
-          <Form.Item name="host" label={t.proxies.host} rules={[{ required: true, message: t.proxies.hostRequired }]}>
-            <Input placeholder={t.proxies.hostPlaceholder} autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="port" label={t.proxies.port} rules={[{ required: true, message: t.proxies.portRequired }]}>
-            <InputNumber min={1} max={65535} style={{ width: isMobile ? '100%' : 160 }} />
-          </Form.Item>
-          <Form.Item name="username" label={t.proxies.username}>
-            <Input placeholder={t.proxies.noAuth} autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="password" label={t.proxies.password} tooltip={tip(t.accountForm.secretTip)}>
-            <Input.Password placeholder={current?.hasPassword ? t.proxies.passwordSaved : t.proxies.noAuth} autoComplete="new-password" />
-          </Form.Item>
+          {current?.isNode ? (
+            <Form.Item label={t.proxies.address}><Typography.Text code>{address(current)}</Typography.Text></Form.Item>
+          ) : (
+            <>
+              <Form.Item name="protocol" label={t.proxies.type}>
+                <Select
+                  options={PROTOCOLS}
+                  onChange={(v: ProxyProtocol) => {
+                    // 端口还是上一个类型的默认值时跟着换
+                    const prev = PROTOCOLS.find((p) => p.port === form.getFieldValue('port'));
+                    if (prev) form.setFieldValue('port', PROTOCOLS.find((p) => p.value === v)!.port);
+                  }}
+                />
+              </Form.Item>
+              <Form.Item name="host" label={t.proxies.host} rules={[{ required: true, message: t.proxies.hostRequired }]}>
+                <Input placeholder={t.proxies.hostPlaceholder} autoComplete="off" />
+              </Form.Item>
+              <Form.Item name="port" label={t.proxies.port} rules={[{ required: true, message: t.proxies.portRequired }]}>
+                <InputNumber min={1} max={65535} style={{ width: isMobile ? '100%' : 160 }} />
+              </Form.Item>
+              <Form.Item name="username" label={t.proxies.username}>
+                <Input placeholder={t.proxies.noAuth} autoComplete="off" />
+              </Form.Item>
+              <Form.Item name="password" label={t.proxies.password} tooltip={tip(t.accountForm.secretTip)}>
+                <Input.Password placeholder={current?.hasPassword ? t.proxies.passwordSaved : t.proxies.noAuth} autoComplete="new-password" />
+              </Form.Item>
+            </>
+          )}
           <Form.Item name="target" label={t.proxies.target} tooltip={tip(t.proxies.targetTip)} style={{ marginBottom: result ? 16 : 0 }}>
             <Input placeholder={DEFAULT_TARGET} />
           </Form.Item>

@@ -1,9 +1,17 @@
 ---
 title: 代理设置
-description: 服务器直连不上邮箱或外部服务时，让 DaMail 经 HTTP / SOCKS 代理连接
+description: 导入订阅节点或添加 HTTP / SOCKS 代理，按邮箱选择连接方式
 ---
 
 服务器直连不上某些服务时（比如国内服务器连 Gmail、访问 `chatgpt.com`），可以在「设置 → 代理设置」添加代理，让这些连接经代理转发。代理按需选用：没选代理的地方仍然直连。
+
+## 导入订阅节点
+
+在「设置 → 代理设置 → 导入订阅」粘贴 HTTPS 订阅地址、Clash / Mihomo YAML、Base64 节点列表或单个节点链接。多条链接每行一条。支持 Shadowsocks、VMess、VLESS、Trojan、Hysteria2、TUIC，以及 HTTP、HTTPS、SOCKS4 和 SOCKS5。
+
+一次最多导入 500 条，内容不超过 1 MiB。导入时跳过重复和不支持的节点，只读取节点配置。订阅地址仅用于当次下载，节点凭据加密保存。订阅更新后可再次导入，再在「邮箱管理 → 编辑 → 代理选择」为各邮箱选用节点。
+
+Docker 镜像内置 Mihomo。直接运行源码时，请将 Mihomo 放入 `PATH` 或通过 `MIHOMO_PATH` 指定可执行文件的绝对路径。首次使用某个节点时启动对应的本地代理，使用同一节点的邮箱共用这个连接入口。
 
 ## 添加代理
 

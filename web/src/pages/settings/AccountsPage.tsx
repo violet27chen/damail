@@ -8,7 +8,7 @@ import { TotpQrImportModal } from '../../components/TotpQrImportModal';
 import { RegionBadge } from '../../components/RegionBadge';
 import { useSearchParams } from 'react-router';
 import { api, type Account, type AccountSummary, type Folder } from '../../api';
-import { useAccounts, useFolders } from '../../hooks/data';
+import { useAccounts, useFolders, useProxies } from '../../hooks/data';
 import { useIsMobile } from '../../hooks/viewport';
 import { folderTree, fromNow } from '../../lib/format';
 import { isAggregateFolder, isGmailAllMail, isSystemFolder, type FolderNode } from '../../lib/folderTree';
@@ -190,6 +190,9 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
   const locale = useLocale();
   const [params, setParams] = useSearchParams();
   const summaries = useAccounts();
+  const proxies = useProxies();
+  const proxyNames = new Map(proxies.data?.map((p) => [p.id, p.name]));
+  const proxyLabel = (id: number | null) => id && proxyNames.has(id) ? `${t.accounts.proxy} · ${proxyNames.get(id)}` : null;
   const accounts = useQuery({ queryKey: ['admin-accounts'], queryFn: () => api<Account[]>('/api/admin/accounts') });
   const defaultPoll = useSyncDefaults().data?.pollIntervalSec;
   const [editing, setEditing] = useState<Account | null>(null);
@@ -260,6 +263,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
           render: (_, a) => (
             <Flex vertical>
               <Typography.Text strong>{a.name}</Typography.Text>
+              {a.proxyId && <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{proxyLabel(a.proxyId)}</Typography.Text>}
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {a.email}
                 <RegionBadge region={a.region} locale={locale} />
@@ -491,6 +495,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                         )}
                       </div>
                       <div className="mobile-entity-sub">{a.email}</div>
+                      {a.proxyId && <div className="mobile-entity-sub">{proxyLabel(a.proxyId)}</div>}
                       {a.description && (
                         <div className="mobile-entity-sub" style={{ marginTop: 2 }} title={a.description}>
                           {a.description}

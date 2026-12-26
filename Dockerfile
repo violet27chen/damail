@@ -17,6 +17,7 @@ RUN --mount=type=bind,target=/repo \
     fi
 RUN pnpm --filter server build && pnpm --filter web build
 
+FROM metacubex/mihomo:v1.19.36 AS mihomo
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production \
@@ -25,6 +26,7 @@ ENV NODE_ENV=production \
     PORT=8787
 COPY --from=build /src/server/dist ./dist
 COPY --from=build /src/web/dist ./web
+COPY --from=mihomo /mihomo /usr/local/bin/mihomo
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data

@@ -13,7 +13,9 @@ import { describeGraphError, graphJson } from '../sync/graph.js';
 import { testImapConnection } from '../sync/imap.js';
 import { accountCredentials, type Credentials } from '../services/oauth.js';
 import { testSmtpConnection } from '../services/send.js';
-import { accountsUsingProxy, listProxies, proxyInput, proxyUrl, proxyUrlById, proxyValues, publicProxy, testProxy } from '../services/proxy.js';
+import { accountsUsingProxy, isNode, listProxies, proxyInput, proxyUrlById, proxyValues, publicProxy, releaseProxy, testProxy } from '../services/proxy.js';
+import { parseSubscription, readSubscription } from '../services/proxy-subscription.js';
+import { closeImapWriter } from '../sync/imap-writer.js';
 import { providers } from '../sync/providers.js';
 import { isGmailAllMail } from '../sync/status.js';
 import { iconDomain, senderIcon } from '../services/sender-icons.js';
@@ -229,7 +231,8 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     if (!body.imapHost || !body.username || !creds)
       return c.json({ ok: false, error: L('请填写服务器、用户名和授权码', 'Enter the server, username and authorization code') }, 400);
-    const proxy = await proxyUrlById(Number(body.proxyId) || null);
+    const proxy = await proxyUrlById(Number(body.proxyId) || null).catch(() => null);
+    if (proxy === null) return c.json({ ok: false, error: L('代理启动失败，请检查节点配置', 'Proxy startup failed. Check the node configuration') });
     const result = await testImapConnection({
       host: String(body.imapHost),
       port: Number(body.imapPort ?? 993),
@@ -321,6 +324,7 @@ export const adminRoutes = new Hono<AppEnv>()
         if (backfill && existing.enabled) syncEngine.startAccount(id);
         throw err;
       });
+      if (row.proxyId !== existing.proxyId) await closeImapWriter(id);
       if (row.enabled) await syncEngine.restartAccount(id);
       else await syncEngine.stopAccount(id);
     }
@@ -416,6 +420,33 @@ export const adminRoutes = new Hono<AppEnv>()
   })
 
   .get('/proxies', async (c) => c.json(await listProxies()))
+  .post('/proxies/import', requireAccountManagement, async (c) => {
+    const body = z.object({ subscription: z.string().trim().min(1).max(1024 * 1024) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: L('请填写订阅地址或节点内容', 'Enter a subscription URL or node list') }, 400);
+    let parsed: ReturnType<typeof parseSubscription>;
+    try {
+      parsed = parseSubscription(await readSubscription(body.data.subscription));
+    } catch {
+      return c.json({ error: L('无法读取订阅，请检查地址或内容格式', 'Could not read the subscription. Check the URL or format') }, 400);
+    }
+    if (!parsed.nodes.length) return c.json({ error: L('没有找到支持的节点', 'No supported nodes found') }, 400);
+    const added = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('damail:proxy-import'))`);
+      const existing = await tx.select().from(proxies);
+      const identity = (p: typeof proxies.$inferSelect | (typeof parsed.nodes)[number]) =>
+        JSON.stringify([p.name, p.protocol, p.host, p.port, p.username, p.passwordEnc && decryptSecret(p.passwordEnc)]);
+      const known = new Set(existing.map(identity));
+      const rows = parsed.nodes.filter((p) => {
+        const key = identity(p);
+        if (known.has(key)) return false;
+        known.add(key);
+        return true;
+      });
+      if (rows.length) await tx.insert(proxies).values(rows);
+      return rows.length;
+    });
+    return c.json({ added, duplicates: parsed.nodes.length - added, skipped: parsed.skipped });
+  })
   .post('/proxies', requireAccountManagement, async (c) => {
     const parsed = proxyInput.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json(badRequest(parsed.error), 400);
@@ -424,21 +455,36 @@ export const adminRoutes = new Hono<AppEnv>()
   })
   .patch('/proxies/:id', requireAccountManagement, async (c) => {
     const id = Number(c.req.param('id'));
-    const parsed = proxyInput.safeParse(await c.req.json().catch(() => ({})));
-    if (!parsed.success) return c.json(badRequest(parsed.error), 400);
     const prev = await db.query.proxies.findFirst({ where: eq(proxies.id, id) });
     if (!prev) return c.json({ error: 'not found' }, 404);
+    const body = await c.req.json().catch(() => ({}));
+    if (isNode(prev)) {
+      const rename = proxyInput.pick({ name: true }).strict().safeParse(body);
+      if (!rename.success) return c.json(badRequest(rename.error), 400);
+      const [updated] = await db.update(proxies).set(rename.data).where(eq(proxies.id, id)).returning();
+      return c.json(publicProxy(updated!));
+    }
+    const parsed = proxyInput.safeParse(body);
+    if (!parsed.success) return c.json(badRequest(parsed.error), 400);
     const [row] = await db.update(proxies).set(proxyValues(parsed.data, prev)).where(eq(proxies.id, id)).returning();
     // 用这个代理的邮箱换新地址重连
-    for (const a of await accountsUsingProxy(id)) if (a.enabled) await syncEngine.restartAccount(a.id);
+    releaseProxy(prev);
+    for (const a of await accountsUsingProxy(id)) {
+      await closeImapWriter(a.id);
+      if (a.enabled) await syncEngine.restartAccount(a.id);
+    }
     return c.json(publicProxy(row!));
   })
   .delete('/proxies/:id', requireAccountManagement, async (c) => {
     const id = Number(c.req.param('id'));
     const using = await accountsUsingProxy(id);
     // 外键 ON DELETE SET NULL：删掉后这些邮箱改为直连
-    await db.delete(proxies).where(eq(proxies.id, id));
-    for (const a of using) if (a.enabled) await syncEngine.restartAccount(a.id);
+    const [deleted] = await db.delete(proxies).where(eq(proxies.id, id)).returning();
+    if (deleted) releaseProxy(deleted);
+    for (const a of using) {
+      await closeImapWriter(a.id);
+      if (a.enabled) await syncEngine.restartAccount(a.id);
+    }
     return c.json({ ok: true });
   })
   // 测试已保存的代理（id）或表单里还没保存的配置；编辑时密码留空就用已保存的
@@ -447,14 +493,15 @@ export const adminRoutes = new Hono<AppEnv>()
     const target = typeof body.target === 'string' && body.target ? body.target : 'imap.gmail.com:993';
     const id = Number(body.id) || null;
     const prev = id ? await db.query.proxies.findFirst({ where: eq(proxies.id, id) }) : undefined;
-    let url: string;
+    let proxy;
     if (body.host) {
+      if (prev && isNode(prev)) return c.json({ ok: false, error: L('请测试已保存的节点', 'Test the saved node') });
       const parsed = proxyInput.safeParse(body);
       if (!parsed.success) return c.json({ ok: false, error: badRequest(parsed.error).error });
-      url = proxyUrl(proxyValues(parsed.data, prev));
-    } else if (prev) url = proxyUrl(prev);
+      proxy = proxyValues(parsed.data, prev);
+    } else if (prev) proxy = prev;
     else return c.json({ ok: false, error: L('代理不存在', 'Proxy not found') });
-    return c.json(await testProxy(url, target));
+    return c.json(await testProxy(proxy, target));
   })
 
   .get('/mcp-tools', async (c) => c.json(await toolCatalog()))

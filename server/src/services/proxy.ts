@@ -8,8 +8,10 @@ import { db } from '../db/index.js';
 import { accounts, proxies, type Proxy } from '../db/schema.js';
 import { decryptSecret, encryptSecret } from '../lib/crypto.js';
 import { L } from '../i18n/index.js';
+import { nodeTunnel, stopNodeTunnel } from './node-tunnel.js';
 
 export const PROXY_PROTOCOLS = ['http', 'https', 'socks5', 'socks4'] as const;
+export const isNode = (p: Pick<Proxy, 'protocol'>) => !PROXY_PROTOCOLS.some((s) => s === p.protocol);
 
 export const proxyInput = z.object({
   name: z
@@ -34,7 +36,7 @@ export type ProxyInput = z.infer<typeof proxyInput>;
 
 export function publicProxy(p: Proxy) {
   const { passwordEnc, ...rest } = p;
-  return { ...rest, hasPassword: Boolean(passwordEnc) };
+  return { ...rest, hasPassword: Boolean(passwordEnc), isNode: isNode(p) };
 }
 
 export async function listProxies() {
@@ -69,7 +71,18 @@ export function proxyUrl(p: Pick<Proxy, 'protocol' | 'host' | 'port' | 'username
 export async function proxyUrlById(id: number | null | undefined) {
   if (!id) return undefined;
   const row = await db.query.proxies.findFirst({ where: eq(proxies.id, id) });
-  return row ? proxyUrl(row) : undefined;
+  return row ? resolveProxy(row) : undefined;
+}
+
+export async function resolveProxy(row: Pick<Proxy, 'protocol' | 'host' | 'port' | 'username' | 'passwordEnc'>) {
+  return isNode(row) ? nodeTunnel(row) : proxyUrl(row);
+}
+
+export function releaseProxy(row: Proxy) {
+  const url = isNode(row) ? stopNodeTunnel(row.passwordEnc) : proxyUrl(row);
+  if (!url) return;
+  void agents.get(url)?.destroy();
+  agents.delete(url);
 }
 
 export async function accountsUsingProxy(id: number) {
@@ -82,7 +95,7 @@ export async function openTunnel(url: string, host: string, port: number, timeou
   const u = new URL(url);
   const protocol = u.protocol.replace(/:$/, '');
   const proxyHost = u.hostname.replace(/^\[|\]$/g, '');
-  const proxyPort = Number(u.port);
+  const proxyPort = Number(u.port) || (protocol === 'https' ? 443 : 80);
   const username = decodeURIComponent(u.username);
   const password = decodeURIComponent(u.password);
 
@@ -180,12 +193,28 @@ export async function fetchVia(
 }
 
 /** 测试代理：经代理连到目标地址，返回用时 */
-export async function testProxy(url: string, target: string) {
+export async function testProxy(proxy: Pick<Proxy, 'protocol' | 'host' | 'port' | 'username' | 'passwordEnc'>, target: string) {
   const m = /^([\w.-]+):(\d{1,5})$/.exec(target.trim());
   if (!m) return { ok: false as const, error: L('目标地址格式应为 主机:端口，例如 imap.gmail.com:993', 'Target must be host:port, e.g. imap.gmail.com:993') };
   const started = Date.now();
   try {
-    const socket = await openTunnel(url, m[1]!, Number(m[2]));
+    const host = m[1]!;
+    const port = Number(m[2]);
+    const socket = await openTunnel(await resolveProxy(proxy), host, port);
+    // SOCKS 入口可能在上游握手之前就确认成功。对隐式 TLS 端口验证到目标服务器的握手。
+    if (isNode(proxy) && [443, 465, 993, 995].includes(port)) {
+      const secure = tls.connect({ socket, ...(net.isIP(host) ? {} : { servername: host }) });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          secure.setTimeout(15_000, () => reject(new Error('Proxy connection timed out')));
+          secure.once('secureConnect', resolve);
+          secure.once('error', reject);
+          secure.once('close', () => reject(new Error('Proxy connection closed')));
+        });
+      } finally {
+        secure.destroy();
+      }
+    }
     socket.destroy();
     return { ok: true as const, ms: Date.now() - started };
   } catch (err) {
