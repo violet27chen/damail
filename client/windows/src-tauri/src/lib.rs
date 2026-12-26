@@ -79,7 +79,7 @@ fn monitor_connection(app: tauri::AppHandle, win: WebviewWindow, setup_url: Stri
         let script = OVERLAY_JS
             .replace("__ONLINE__", if online { "true" } else { "false" })
             .replace("__SETUP_URL__", &js_string(&setup_url));
-        let _ = win.evaluate_script(&script);
+        let _ = win.eval(&script);
     }
 }
 
@@ -97,7 +97,7 @@ pub fn run() {
                     .url()
                     .map(|u| format!("{}/index.html?change=1", u.origin().ascii_serialization()))
                     .unwrap_or_else(|_| "tauri://localhost/index.html?change=1".to_string());
-                let _ = win.evaluate_script(&format!(
+                let _ = win.eval(&format!(
                     "window.__DAMAIL_SETUP_URL__ = {};",
                     js_string(&setup_url)
                 ));
