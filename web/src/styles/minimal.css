@@ -1019,10 +1019,19 @@
 }
 
 .minimal-list-footer {
-  padding: 12px 0 4px;
+  padding: 16px 0 8px;
+  min-height: 20px;
   text-align: center;
   border-top: none;
   background: transparent;
+}
+
+.minimal-list-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #94a3b8;
 }
 
 .minimal-empty {

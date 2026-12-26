@@ -311,6 +311,31 @@ export function MinimalInboxPage() {
     staleTime: 2000,
   });
 
+  // 滚动自动加载下一页：列表随窗口滚动，哨兵接近视口底部（提前 400px）就触发拉取。
+  // 拉完一页后如果内容还没撑出滚动空间（哨兵仍在视口附近），会接着自动拉下一页，直到能滚动或没有更多。
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const loadingMoreRef = useRef(false);
+  const hasNextPage = Boolean(messagesQuery.hasNextPage);
+  const isFetchingNextPage = messagesQuery.isFetchingNextPage;
+  const fetchNextPage = messagesQuery.fetchNextPage;
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasNextPage || isFetchingNextPage) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (loadingMoreRef.current || !entries.some((e) => e.isIntersecting)) return;
+        loadingMoreRef.current = true;
+        void fetchNextPage().finally(() => {
+          loadingMoreRef.current = false;
+        });
+      },
+      { rootMargin: '0px 0px 400px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
   const detailQuery = useQuery({
     queryKey: ['minimal-message', parsedMessageId],
     enabled: parsedMessageId !== null,
@@ -1170,15 +1195,28 @@ export function MinimalInboxPage() {
                     </div>
                   );
                 })}
-                {messagesQuery.hasNextPage && (
-                  <div className="minimal-list-footer">
-                    <Button loading={messagesQuery.isFetchingNextPage} onClick={() => void messagesQuery.fetchNextPage()}>
-                      {zh ? '加载更多' : 'Load more'}
-                    </Button>
-                  </div>
-                )}
               </div>
             )}
+            {/* 常驻哨兵节点：不要放进上面的条件分支里，否则切标签重建 DOM 后要重新挂观察器 */}
+            <div ref={loadMoreRef} className="minimal-list-footer" aria-live="polite">
+              {!messagesQuery.isPending && !messagesQuery.isError && items.length > 0 &&
+                (messagesQuery.isFetchingNextPage ? (
+                  <span className="minimal-list-status">
+                    <Spin size="small" />
+                    {zh ? '正在加载更多…' : 'Loading more…'}
+                  </span>
+                ) : hasNextPage ? (
+                  typeof IntersectionObserver === 'undefined' ? (
+                    <Button size="small" onClick={() => void messagesQuery.fetchNextPage()}>
+                      {zh ? '加载更多' : 'Load more'}
+                    </Button>
+                  ) : (
+                    <span className="minimal-list-status">{zh ? '向下滚动自动加载更多' : 'Scroll down to load more'}</span>
+                  )
+                ) : (
+                  <span className="minimal-list-status">{zh ? '已加载全部邮件' : 'All emails loaded'}</span>
+                ))}
+            </div>
           </>
         )}
       </section>
