@@ -40,6 +40,7 @@ export function TranslationView({
   onOriginal,
   onRetranslate,
   defaultAllowRemote = false,
+  hideOriginalLink = false,
 }: {
   message: MessageDetail;
   translation: Translation;
@@ -47,6 +48,7 @@ export function TranslationView({
   onOriginal: () => void;
   onRetranslate: () => void;
   defaultAllowRemote?: boolean;
+  hideOriginalLink?: boolean;
 }) {
   const { token } = theme.useToken();
   // 正文组件按 message 生成 iframe 内容，换成新对象会重新加载，要记住
@@ -70,9 +72,11 @@ export function TranslationView({
           {translation.subject && <> · {translation.subject}</>}
         </Typography.Text>
         <Space size={12} style={{ flex: 'none' }}>
-          <Typography.Link style={{ fontSize: 12 }} onClick={onOriginal}>
-            {t.editor.viewOriginal}
-          </Typography.Link>
+          {!hideOriginalLink && (
+            <Typography.Link style={{ fontSize: 12 }} onClick={onOriginal}>
+              {t.editor.viewOriginal}
+            </Typography.Link>
+          )}
           <Typography.Link style={{ fontSize: 12 }} disabled={loading} onClick={onRetranslate}>
             {loading ? t.editor.translating : t.editor.retranslate}
           </Typography.Link>

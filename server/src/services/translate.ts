@@ -1,5 +1,4 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import render from 'dom-serializer';
 import { isTag, isText, type AnyNode, type Text } from 'domhandler';
 import { convert as htmlToText } from 'html-to-text';
 import { parseDocument } from 'htmlparser2';
@@ -131,9 +130,13 @@ async function translateSegmentGroup(cfg: TranslateConfig, group: Array<{ id: st
   return map;
 }
 
-/** HTML 邮件：只替换文字节点，标签、样式、图片、链接都不动，排版和原邮件一样 */
+function escapeHtmlText(s: string) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
+}
+
+/** HTML 邮件：在原字符串上原位替换文字节点内容，不重排/重序列化 HTML，标签、样式、布局属性完全保持原样 */
 async function translateHtml(cfg: TranslateConfig, subject: string, html: string) {
-  const doc = parseDocument(html);
+  const doc = parseDocument(html, { withStartIndices: true, withEndIndices: true });
   const nodes: Text[] = [];
   collectText(doc.children, nodes);
 
@@ -167,6 +170,7 @@ async function translateHtml(cfg: TranslateConfig, subject: string, html: string
     }
   }
 
+  const replacements: Array<{ start: number; end: number; html: string }> = [];
   for (const n of nodes) {
     const src = n.data.trim();
     const t = translated.get(idOf.get(src)!);
@@ -174,9 +178,14 @@ async function translateHtml(cfg: TranslateConfig, subject: string, html: string
     // 保留原来首尾的空白，避免和相邻的链接、加粗粘在一起；译文边上是中日韩文字时不需要空格
     const [, lead, , trail] = n.data.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
     const text = t.trim();
-    n.data = `${CJK.test(text[0] ?? '') ? '' : lead}${text}${CJK.test(text.at(-1) ?? '') ? '' : trail}`;
+    const val = `${CJK.test(text[0] ?? '') ? '' : lead}${text}${CJK.test(text.at(-1) ?? '') ? '' : trail}`;
+    if (typeof n.startIndex !== 'number' || typeof n.endIndex !== 'number' || n.startIndex < 0 || n.endIndex < n.startIndex) continue;
+    replacements.push({ start: n.startIndex, end: n.endIndex + 1, html: escapeHtmlText(val) });
   }
-  const out = render(doc, { encodeEntities: 'utf8' });
+  // 从后往前替换，前面的下标不受影响
+  replacements.sort((a, b) => b.start - a.start);
+  let out = html;
+  for (const r of replacements) out = out.slice(0, r.start) + r.html + out.slice(r.end);
   return {
     subject: (translated.get('0') ?? subject).trim(),
     body: htmlToText(out, { wordwrap: false, selectors: [{ selector: 'img', format: 'skip' }] }),
