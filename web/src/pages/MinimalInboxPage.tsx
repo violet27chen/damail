@@ -15,7 +15,7 @@ import {
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Flex, Input, Spin, Tag } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   api,
@@ -117,12 +117,15 @@ export function MinimalInboxPage() {
   // 账号太多面板超过一屏时不强行吸顶（避免底部卡片够不到），改由右下角悬浮按钮一键回顶部。
   const accountsSectionRef = useRef<HTMLElement | null>(null);
   const [panelFitsViewport, setPanelFitsViewport] = useState(true);
+  const [accountsPanelHeight, setAccountsPanelHeight] = useState(0);
   const [showJumpToMailboxes, setShowJumpToMailboxes] = useState(false);
   useEffect(() => {
     const checkFit = () => {
       const el = accountsSectionRef.current;
       if (!el) return;
-      setPanelFitsViewport(el.offsetHeight <= window.innerHeight - 110);
+      const fits = window.innerWidth >= 1024 && el.offsetHeight <= window.innerHeight - 110;
+      setPanelFitsViewport(fits);
+      setAccountsPanelHeight(fits ? el.offsetHeight : 0);
     };
     const checkScroll = () => setShowJumpToMailboxes(window.scrollY > 420);
     checkFit();
@@ -999,6 +1002,10 @@ export function MinimalInboxPage() {
           </div>
         ) : (
           <>
+            <div
+              className="minimal-inbox-sticky-bar"
+              style={{ '--accounts-bar-h': `${accountsPanelHeight}px` } as CSSProperties}
+            >
             <div className="minimal-inbox-head">
               <div className="minimal-inbox-title-wrap">
                 <h2 className="minimal-inbox-title">
@@ -1138,6 +1145,7 @@ export function MinimalInboxPage() {
                   onPressEnter={(e) => submitSearch((e.target as HTMLInputElement).value)}
                 />
               </div>
+            </div>
             </div>
 
             {messagesQuery.isPending ? (

@@ -118,8 +118,8 @@
     top: 58px;
     z-index: 12;
     background: #eef2f7;
-    padding: 10px 0 12px;
-    margin-top: -10px;
+    padding: 0 0 12px;
+    margin-top: 0;
     border-bottom: 1px solid rgba(15, 23, 42, 0.06);
   }
 }
@@ -660,6 +660,25 @@
 }
 
 /* 右侧收件箱：主视觉舞台 */
+/* 标题 + 分类标签固定吸顶：紧贴顶部邮箱面板（若吸顶）下方，不互相遮挡 */
+.minimal-inbox-sticky-bar {
+  position: sticky;
+  top: calc(58px + var(--accounts-bar-h, 0px));
+  z-index: 11;
+  background: #eef2f7;
+  padding: 10px 0 12px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.minimal-inbox-sticky-bar .minimal-inbox-head {
+  margin-bottom: 10px;
+}
+
+.minimal-inbox-sticky-bar .minimal-filter-bar {
+  margin-bottom: 0;
+}
+
 .minimal-inbox-head {
   display: flex;
   align-items: center;
