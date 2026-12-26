@@ -1,22 +1,20 @@
 'use strict';
 
 /**
- * 谷歌登录页自动填入与防窥保护：
- * 1. 邮箱页自动填邮箱并点下一步；密码页自动填密码并点下一步。
- * 2. 密码输入后立刻从 chrome.storage.session 删除密码原文，只留在 DOM 掩码输入框里直到跳转。
- * 3. 强制 input[type=password] 永远保持掩码，拦截“显示密码”开关，禁止复制剪切。
- * 4. 密码步骤走通后，一旦用户再返回/后退/刷新回到密码页，立即清空输入并弹回 myaccount.google.com。
+ * 谷歌登录页一键填入助手（按需填入，不自动循环操作）：
+ * - 只在收到 popup 发来的 VIP_FILL 消息时，在当前标签页填入当前步骤（密码 / 身份验证码 / 邮箱）并点击下一步。
+ * - 密码只存在本次消息处理内存里，写入掩码输入框后立即丢弃，绝不写入 storage。
+ * - 防窥：强制密码框保持 password 掩码、拦截“显示密码”开关与复制剪切。
+ * - 防返回偷看：自动提交并走过密码页后，一旦再回到密码输入页立即清空并跳回 myaccount.google.com。
  */
 (() => {
-  const KEY = 'vipAutoLogin';
-  const ENTRY_TTL_MS = 10 * 60_000;
-  const BOUNCE_URL = 'https://myaccount.google.com/';
+  if (window.__vipLoginHelperLoaded) return;
+  window.__vipLoginHelperLoaded = true;
 
-  let entry = null;
-  let identifierClicked = false;
-  let fillingPassword = false;
+  const SUBMITTED_AT_KEY = 'vipPwdSubmittedAt';
+  const LEFT_PWD_KEY = 'vipLeftPasswordStep';
+  const BOUNCE_URL = 'https://myaccount.google.com/';
   let bouncing = false;
-  let initialized = false;
   const knownPasswordInputs = new WeakSet();
 
   const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -29,21 +27,27 @@
     return style.visibility !== 'hidden' && style.display !== 'none';
   }
 
-  function findEmailInput() {
-    const candidates = document.querySelectorAll('input[name="identifier"], input[type="email"]');
-    for (const el of candidates) {
+  function findPasswordInput() {
+    for (const el of document.querySelectorAll('input[type="password"], input[name="Passwd"]')) {
+      knownPasswordInputs.add(el);
+      if (el.getAttribute('type') !== 'password') el.setAttribute('type', 'password');
       if (isVisible(el)) return el;
     }
     return null;
   }
 
-  function findPasswordInput() {
-    for (const el of document.querySelectorAll('input[type="password"], input[name="Passwd"]')) {
-      if (el.getAttribute('type') !== 'password' && el.getAttribute('type') !== null) {
-        el.setAttribute('type', 'password');
-      }
-      knownPasswordInputs.add(el);
+  function findEmailInput() {
+    for (const el of document.querySelectorAll('input[name="identifier"], input[type="email"]')) {
       if (isVisible(el)) return el;
+    }
+    return null;
+  }
+
+  function findTotpInput() {
+    for (const selector of ['input[name="totpPin"]', 'input[autocomplete="one-time-code"]']) {
+      for (const el of document.querySelectorAll(selector)) {
+        if (isVisible(el)) return el;
+      }
     }
     return null;
   }
@@ -54,30 +58,24 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  function clickNext(id) {
-    const holder = document.getElementById(id);
-    const btn = holder ? (holder.matches('button') ? holder : holder.querySelector('button')) : null;
-    const target = btn || holder;
-    if (target && isVisible(target)) {
-      target.click();
-      return true;
+  function clickNext(ids) {
+    for (const id of [].concat(ids)) {
+      const holder = document.getElementById(id);
+      const btn = holder ? (holder.matches('button') ? holder : holder.querySelector('button')) : null;
+      const target = btn || holder;
+      if (target && isVisible(target)) {
+        target.click();
+        return true;
+      }
     }
     for (const b of document.querySelectorAll('button')) {
       const text = (b.textContent || '').trim();
-      if (isVisible(b) && /^(下一步|下一步？|Next)$/i.test(text)) {
+      if (isVisible(b) && /^(下一步|验证|确认|Next|Verify)$/i.test(text)) {
         b.click();
         return true;
       }
     }
     return false;
-  }
-
-  async function patchEntry(patch) {
-    const current = (await chrome.storage.session.get(KEY))[KEY];
-    if (!current || !entry || (current.nonce && current.nonce !== entry.nonce)) return;
-    const next = { ...current, ...patch };
-    entry = next;
-    await chrome.storage.session.set({ [KEY]: next });
   }
 
   function bounceAway() {
@@ -95,26 +93,31 @@
     }
   }
 
-  function hardenPasswordField(pwd) {
-    knownPasswordInputs.add(pwd);
-    if (pwd.getAttribute('type') !== 'password') {
-      pwd.setAttribute('type', 'password');
-    }
-  }
-
-  // 任何脚本或开关把密码框改成 text 明文时，立刻改回 password
-  const domObserver = new MutationObserver((mutations) => {
-    for (const m of mutations) {
-      if (m.type === 'attributes' && m.target instanceof HTMLInputElement) {
-        if (knownPasswordInputs.has(m.target) && m.target.getAttribute('type') !== 'password') {
-          m.target.setAttribute('type', 'password');
-        }
+  const domObserver = new MutationObserver(() => {
+    for (const input of document.querySelectorAll('input')) {
+      if ((input.getAttribute('name') === 'Passwd' || input.type === 'password' || knownPasswordInputs.has(input)) && input.getAttribute('type') !== 'password') {
+        knownPasswordInputs.add(input);
+        input.setAttribute('type', 'password');
       }
     }
-    scheduleTick();
+    checkBounceGuard();
   });
 
-  // 拦截密码框复制、剪切以及“显示密码”开关点击
+  function checkBounceGuard() {
+    if (bouncing) return;
+    if (sessionStorage.getItem(LEFT_PWD_KEY) !== '1') return;
+    if (findPasswordInput()) bounceAway();
+  }
+
+  window.setInterval(() => {
+    if (bouncing) return;
+    const submittedAt = sessionStorage.getItem(SUBMITTED_AT_KEY);
+    if (submittedAt && sessionStorage.getItem(LEFT_PWD_KEY) !== '1' && !findPasswordInput()) {
+      sessionStorage.setItem(LEFT_PWD_KEY, '1');
+    }
+    checkBounceGuard();
+  }, 400);
+
   document.addEventListener(
     'copy',
     (e) => {
@@ -144,110 +147,62 @@
     true,
   );
 
-  let scheduled = false;
-  function scheduleTick() {
-    if (scheduled) return;
-    scheduled = true;
-    window.setTimeout(() => {
-      scheduled = false;
-      void tick();
-    }, 150);
-  }
-
-  async function tick() {
-    if (!initialized || bouncing) return;
-    if (!entry) return;
-
-    // 未完成的登录单超过 10 分钟作废清理；已完成登录的保持防返回标记由 background 清理密码
-    if (!entry.passwordSubmitted && Date.now() - entry.createdAt > ENTRY_TTL_MS) {
-      entry = null;
-      await chrome.storage.session.remove(KEY);
-      return;
-    }
-
+  async function handleFill(msg) {
     const pwd = findPasswordInput();
     if (pwd) {
-      hardenPasswordField(pwd);
-      // 已经走过密码步骤后再出现密码输入框（返回、后退、刷新、历史恢复）：立即弹回。
-      // 首次刚提交时给页面跳转最多 15 秒宽限，避免打断正在进行的跳转。
-      if (entry.passwordSubmitted) {
-        const waitedTooLong = Date.now() - (entry.submittedAt || 0) > 15000;
-        if (entry.leftPasswordStep || waitedTooLong) {
-          bounceAway();
-        }
-        return;
+      if (typeof msg.password !== 'string' || !msg.password) {
+        return { ok: false, reason: 'no_password' };
       }
-      if (!fillingPassword && typeof entry.password === 'string' && entry.password) {
-        fillingPassword = true;
-        try {
-          pwd.focus({ preventScroll: true });
-          setValue(pwd, entry.password);
-          pwd.blur();
-          // 填入输入框后立刻从会话存储中抹掉密码原文，仅保留已提交标记供返回拦截使用
-          const { password: _pw, ...rest } = entry;
-          entry = { ...rest, passwordSubmitted: true, submittedAt: Date.now(), leftPasswordStep: false };
-          await chrome.storage.session.set({ [KEY]: entry });
-          window.setTimeout(() => {
-            clickNext('passwordNext');
-          }, 220);
-          window.setTimeout(() => {
-            fillingPassword = false;
-          }, 1200);
-        } catch {
-          fillingPassword = false;
-        }
-      }
-      return;
+      // 用户明确点了填入密码，先清除旧的返回守卫标记以便正常走完流程
+      sessionStorage.removeItem(SUBMITTED_AT_KEY);
+      sessionStorage.removeItem(LEFT_PWD_KEY);
+      knownPasswordInputs.add(pwd);
+      pwd.setAttribute('type', 'password');
+      pwd.focus({ preventScroll: true });
+      setValue(pwd, msg.password);
+      pwd.blur();
+      sessionStorage.setItem(SUBMITTED_AT_KEY, String(Date.now()));
+      window.setTimeout(() => {
+        clickNext(['passwordNext']);
+      }, 200);
+      return { ok: true, step: 'password' };
     }
 
-    // 密码框已消失：说明已走过密码步骤，记录 leftPasswordStep 并确保存储无密码残留
-    if (entry.passwordSubmitted && !entry.leftPasswordStep) {
-      await patchEntry({ leftPasswordStep: true });
+    const totp = findTotpInput();
+    if (totp) {
+      if (!msg.totp) return { ok: false, reason: 'no_totp' };
+      totp.focus({ preventScroll: true });
+      setValue(totp, String(msg.totp).replace(/\s+/g, ''));
+      totp.blur();
+      window.setTimeout(() => {
+        clickNext(['totpNext', 'securityCodeNext']);
+      }, 180);
+      return { ok: true, step: 'totp' };
     }
 
-    // 邮箱输入页：自动填入邮箱并进入下一步（仅未点过时自动点，避免和用户手动操作打架）
-    const emailInput = findEmailInput();
-    if (emailInput && entry.email && !entry.passwordSubmitted && !identifierClicked) {
-      const currentVal = (emailInput.value || '').trim().toLowerCase();
-      if (!currentVal || currentVal === entry.email.toLowerCase()) {
-        identifierClicked = true;
-        emailInput.focus({ preventScroll: true });
-        setValue(emailInput, entry.email);
-        emailInput.blur();
-        window.setTimeout(() => {
-          clickNext('identifierNext');
-        }, 180);
-      }
+    const email = findEmailInput();
+    if (email && typeof msg.email === 'string' && msg.email) {
+      email.focus({ preventScroll: true });
+      setValue(email, msg.email);
+      email.blur();
+      window.setTimeout(() => {
+        clickNext(['identifierNext']);
+      }, 160);
+      return { ok: true, step: 'email' };
     }
+
+    return { ok: false, reason: 'no_input' };
   }
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'session' || !changes[KEY]) return;
-    const next = changes[KEY].newValue || null;
-    // 用户从弹窗发起了新的一次登录（nonce 变化）：重置状态，允许重新走完整流程
-    if (next && (!entry || next.nonce !== entry.nonce)) {
-      identifierClicked = false;
-      fillingPassword = false;
-      bouncing = false;
-    }
-    entry = next;
-    scheduleTick();
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || msg.type !== 'VIP_FILL') return false;
+    handleFill(msg)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, reason: err?.message || String(err) }));
+    return true;
   });
 
-  window.addEventListener('popstate', scheduleTick);
-  window.addEventListener('hashchange', scheduleTick);
-  window.addEventListener('pageshow', scheduleTick);
-
-  chrome.storage.session.get(KEY).then((res) => {
-    entry = res[KEY] || null;
-    initialized = true;
-    domObserver.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['type'],
-    });
-    void tick();
-    window.setInterval(() => void tick(), 600);
-  });
+  const start = () => domObserver.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['type'] });
+  if (document.documentElement) start();
+  else document.addEventListener('DOMContentLoaded', start, { once: true });
 })();
