@@ -3,6 +3,7 @@ import {
   CheckOutlined,
   CopyOutlined,
   DownloadOutlined,
+  EditOutlined,
   ExclamationCircleOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
@@ -14,7 +15,7 @@ import {
   TagOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Input, Select, Spin, Tag } from 'antd';
+import { Alert, App, Button, Empty, Flex, Input, Popover, Select, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -114,6 +115,9 @@ export function MinimalInboxPage() {
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
   const [mailboxFilter, setMailboxFilter] = useState('');
+  const [descEditId, setDescEditId] = useState<number | null>(null);
+  const [descDraft, setDescDraft] = useState('');
+  const [savingDesc, setSavingDesc] = useState(false);
   const inboxStickyBarRef = useRef<HTMLDivElement | null>(null);
 
   const [searchInput, setSearchInput] = useState(qParam);
@@ -191,6 +195,65 @@ export function MinimalInboxPage() {
       cancelled = true;
     };
   }, [accounts.data, qc]);
+
+  // 卡片上直接编辑账号说明（只更新保险库备注字段，后端不会重启邮箱同步）
+  const openDescEditor = (id: number, current?: string | null) => {
+    setDescEditId(id);
+    setDescDraft(current ?? '');
+  };
+  const saveAccountDescription = async (a: AccountSummary, nextText: string) => {
+    if (savingDesc) return;
+    setSavingDesc(true);
+    try {
+      await api(`/api/admin/accounts/${a.id}`, {
+        method: 'PATCH',
+        body: { description: nextText.trim() || null },
+      });
+      await qc.invalidateQueries({ queryKey: ['account-vault'] });
+      void qc.invalidateQueries({ queryKey: ['admin-accounts'] });
+      setDescEditId(null);
+      message.success(zh ? '账号说明已保存' : 'Account note saved');
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setSavingDesc(false);
+    }
+  };
+  const renderDescEditor = (a: AccountSummary, current?: string | null) => (
+    <div className="minimal-desc-editor" onClick={(e) => e.stopPropagation()}>
+      <Input
+        autoFocus
+        maxLength={200}
+        value={descDraft}
+        onChange={(e) => setDescDraft(e.target.value)}
+        onPressEnter={() => void saveAccountDescription(a, descDraft)}
+        placeholder={zh ? '如：ChatGPT 主号 / 只收 Claude 验证码' : 'e.g. ChatGPT main / Claude OTP only'}
+      />
+      <div className="minimal-desc-editor-actions">
+        {current ? (
+          <Button
+            type="link"
+            size="small"
+            danger
+            disabled={savingDesc}
+            onClick={() => void saveAccountDescription(a, '')}
+            style={{ paddingInline: 0, marginRight: 'auto' }}
+          >
+            {zh ? '清空' : 'Clear'}
+          </Button>
+        ) : null}
+        <Button size="small" disabled={savingDesc} onClick={() => setDescEditId(null)}>
+          {zh ? '取消' : 'Cancel'}
+        </Button>
+        <Button type="primary" size="small" loading={savingDesc} onClick={() => void saveAccountDescription(a, descDraft)}>
+          {zh ? '保存' : 'Save'}
+        </Button>
+      </div>
+      <div className="minimal-desc-editor-tip">
+        {zh ? '建议写这个号独有的用途或限制，共性能力不用每张都重复。' : 'Best for what makes this account different.'}
+      </div>
+    </div>
+  );
 
   // 两个地区分别显示：账号里手填的「国家/地区」+ 账号绑定的代理经代理出口检测到的真实地区
   const manualRegionOf = (a: AccountSummary | null | undefined): string | null => {
@@ -791,6 +854,26 @@ export function MinimalInboxPage() {
                         {active && (
                           <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
                         )}
+                        {!vaultEntry?.description && !totp && !vaultEntry?.hasPassword && (
+                          <Popover
+                            open={descEditId === a.id}
+                            onOpenChange={(open) => {
+                              if (open) openDescEditor(a.id, null);
+                              else if (descEditId === a.id) setDescEditId(null);
+                            }}
+                            trigger="click"
+                            placement="bottomLeft"
+                            content={renderDescEditor(a, null)}
+                          >
+                            <button
+                              type="button"
+                              className="minimal-account-add-desc"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              + {zh ? '说明' : 'Note'}
+                            </button>
+                          </Popover>
+                        )}
                       </div>
                     )}
                   </button>
@@ -810,14 +893,25 @@ export function MinimalInboxPage() {
                 </div>
 
                 {vaultEntry?.description && (
-                  <div
-                    className="minimal-account-desc"
-                    title={vaultEntry.description}
-                    onClick={() => setAccount(a.id)}
+                  <Popover
+                    open={descEditId === a.id}
+                    onOpenChange={(open) => {
+                      if (open) openDescEditor(a.id, vaultEntry.description);
+                      else if (descEditId === a.id) setDescEditId(null);
+                    }}
+                    trigger="click"
+                    placement="bottomLeft"
+                    content={renderDescEditor(a, vaultEntry.description)}
                   >
-                    <TagOutlined className="minimal-account-desc-icon" aria-hidden="true" />
-                    <span className="minimal-account-desc-text">{vaultEntry.description}</span>
-                  </div>
+                    <div
+                      className="minimal-account-desc"
+                      title={zh ? `${vaultEntry.description}\n（点击修改说明）` : `${vaultEntry.description} (click to edit)`}
+                    >
+                      <TagOutlined className="minimal-account-desc-icon" aria-hidden="true" />
+                      <span className="minimal-account-desc-text">{vaultEntry.description}</span>
+                      <EditOutlined className="minimal-account-desc-edit" aria-hidden="true" />
+                    </div>
+                  </Popover>
                 )}
 
                 {syncError && (
@@ -906,6 +1000,27 @@ export function MinimalInboxPage() {
                           {pwdCopied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
                         </Button>
                       </div>
+                    )}
+
+                    {!vaultEntry?.description && (
+                      <Popover
+                        open={descEditId === a.id}
+                        onOpenChange={(open) => {
+                          if (open) openDescEditor(a.id, null);
+                          else if (descEditId === a.id) setDescEditId(null);
+                        }}
+                        trigger="click"
+                        placement="bottomLeft"
+                        content={renderDescEditor(a, null)}
+                      >
+                        <button
+                          type="button"
+                          className="minimal-account-add-desc"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          + {zh ? '说明' : 'Note'}
+                        </button>
+                      </Popover>
                     )}
                   </div>
                 )}
