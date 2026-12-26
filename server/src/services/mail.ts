@@ -28,6 +28,7 @@ export type ListOptions = {
   scope: Scope;
   view?: View;
   accountId?: number;
+  vip?: boolean;
   folderId?: number;
   q?: string;
   cursor?: string;
@@ -60,6 +61,9 @@ async function buildFilters(opts: ListOptions): Promise<SQL[]> {
   const { scope } = opts;
   if (scope.accountIds) conds.push(scope.accountIds.length ? inArray(messages.accountId, scope.accountIds) : sql`false`);
   if (opts.accountId) conds.push(eq(messages.accountId, opts.accountId));
+  if (opts.vip !== undefined) {
+    conds.push(inArray(messages.accountId, db.select({ id: accounts.id }).from(accounts).where(eq(accounts.vip, opts.vip))));
+  }
   if (opts.folderId) conds.push(eq(messages.folderId, opts.folderId));
 
   const q = parseSearchQuery(opts.q);

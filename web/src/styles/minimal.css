@@ -255,8 +255,112 @@
   border-radius: 10px;
 }
 
-.minimal-account-grid.is-collapsed {
+.minimal-account-grid.is-collapsed,
+.minimal-account-groups.is-collapsed {
   display: none;
+}
+
+/* VIP 专区与普通邮箱完全分块，不排在同一网格里 */
+.minimal-vip-zone {
+  padding: 10px 11px 11px;
+  border-radius: 16px;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  background: linear-gradient(135deg, rgba(254, 243, 199, 0.55) 0%, rgba(255, 251, 235, 0.28) 100%);
+}
+
+.minimal-vip-zone-head,
+.minimal-zone-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.minimal-vip-zone-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #92400e;
+  font-size: 13px;
+  letter-spacing: 0.3px;
+}
+
+.minimal-vip-zone-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: #92400e;
+  background: rgba(251, 191, 36, 0.28);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 18px;
+}
+
+.minimal-regular-zone + .minimal-regular-zone,
+.minimal-vip-zone + .minimal-regular-zone {
+  margin-top: 12px;
+}
+
+.minimal-zone-head {
+  color: #475569;
+  margin: 0 0 8px;
+}
+
+.minimal-zone-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  background: rgba(15, 23, 42, 0.06);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 18px;
+}
+
+/* 邮件列表分区标题 */
+.minimal-mail-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
+  border-radius: 11px;
+  background: rgba(248, 250, 252, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.minimal-mail-group-head.is-vip {
+  margin-top: 2px;
+  background: linear-gradient(135deg, #fef3c7 0%, #fffbeb 100%);
+  border-color: rgba(217, 119, 6, 0.38);
+}
+
+.minimal-mail-group-head.is-regular {
+  margin-top: 22px;
+  border-top: 2px solid rgba(100, 116, 139, 0.22);
+}
+
+.minimal-mail-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.minimal-mail-group-head.is-vip .minimal-mail-group-title {
+  color: #92400e;
+}
+
+.minimal-mail-group-unread {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  background: rgba(255, 255, 255, 0.75);
+  padding: 1px 8px;
+  border-radius: 999px;
 }
 
 .minimal-account-card {

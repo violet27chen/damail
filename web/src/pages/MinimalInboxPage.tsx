@@ -53,6 +53,103 @@ import { useSyncDefaults } from './settings/AccountForm';
 
 type MessagePage = { items: MinimalMessageItem[]; nextCursor: string | null };
 
+type MinimalMessageParams = {
+  account?: number;
+  folder?: number | null;
+  view?: AllView;
+  vip?: boolean;
+  q: string;
+};
+
+type MessageListQuery = {
+  isPending: boolean;
+  isError: boolean;
+  error: Error | null;
+  data?: { pages: MessagePage[] };
+  hasNextPage?: boolean;
+  isFetchingNextPage: boolean;
+  fetchNextPage: () => Promise<unknown>;
+};
+
+/** 独立的分页邮件查询：普通邮箱与 VIP 分区各自分页、互不混排 */
+function useMinimalMessages(params: MinimalMessageParams, refreshMs: number, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: ['minimal-messages', params],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => {
+      const sp = new URLSearchParams();
+      sp.set('limit', '30');
+      sp.set('include', 'code');
+      // 选了文件夹就按文件夹查；否则显示所有已同步文件夹的邮件（含垃圾箱、已删除）
+      if (params.folder != null) sp.set('folder', String(params.folder));
+      else {
+        if (params.account != null) sp.set('account', String(params.account));
+        sp.set('view', params.view ?? 'everything');
+      }
+      if (params.vip !== undefined) sp.set('vip', params.vip ? '1' : '0');
+      if (params.q) sp.set('q', params.q);
+      if (pageParam) sp.set('cursor', pageParam);
+      return api<MessagePage>(`/api/v1/messages?${sp.toString()}`);
+    },
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    refetchInterval: refreshMs,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    staleTime: 2000,
+  });
+}
+
+/** 单个列表区块底部的常驻哨兵：接近视口底部时自动加载该区块的下一页 */
+function MessageLoadMoreFooter({ query, zh }: { query: MessageListQuery; zh: boolean }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const loadingRef = useRef(false);
+  const hasNext = Boolean(query.hasNextPage);
+  const isFetchingNext = query.isFetchingNextPage;
+  const fetchNext = query.fetchNextPage;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !hasNext || isFetchingNext) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (loadingRef.current || !entries.some((e) => e.isIntersecting)) return;
+        loadingRef.current = true;
+        void fetchNext().finally(() => {
+          loadingRef.current = false;
+        });
+      },
+      { rootMargin: '0px 0px 400px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasNext, isFetchingNext, fetchNext]);
+
+  return (
+    <div ref={ref} className="minimal-list-footer" aria-live="polite">
+      {!query.isPending && !query.isError &&
+        (query.data?.pages.some((p) => p.items.length > 0) ? (
+          isFetchingNext ? (
+            <span className="minimal-list-status">
+              <Spin size="small" />
+              {zh ? '正在加载更多…' : 'Loading more…'}
+            </span>
+          ) : hasNext ? (
+            typeof IntersectionObserver === 'undefined' ? (
+              <Button size="small" onClick={() => void query.fetchNextPage()}>
+                {zh ? '加载更多' : 'Load more'}
+              </Button>
+            ) : (
+              <span className="minimal-list-status">{zh ? '向下滚动自动加载更多' : 'Scroll down to load more'}</span>
+            )
+          ) : (
+            <span className="minimal-list-status">{zh ? '已加载全部邮件' : 'All emails loaded'}</span>
+          )
+        ) : null)}
+    </div>
+  );
+}
+
 type AllView = 'everything' | 'inbox' | 'junk' | 'trash';
 const ALL_VIEWS: AllView[] = ['everything', 'inbox', 'junk', 'trash'];
 
@@ -166,6 +263,20 @@ export function MinimalInboxPage() {
     return own.length ? own.reduce((n, f) => n + f.unreadCount, 0) : a.inboxUnread || 0;
   };
   const totalUnread = accountList.reduce((sum, a) => sum + unreadOf(a), 0);
+  const allViewUnread = (onlyVip?: boolean) => {
+    const idSet = new Set(accountList.filter((a) => onlyVip === undefined || Boolean(a.vip) === onlyVip).map((a) => a.id));
+    return visibleFolders
+      .filter((f) => {
+        if (!idSet.has(f.accountId)) return false;
+        if (allView === 'everything') return true;
+        if (allView === 'inbox') return isInboxFolder(f);
+        if (allView === 'junk') return f.specialUse === '\\Junk';
+        return f.specialUse === '\\Trash';
+      })
+      .reduce((sum, f) => sum + f.unreadCount, 0);
+  };
+  const vipUnread = allViewUnread(true);
+  const regularUnread = allViewUnread(false);
 
   const listEnabled = accounts.isSuccess && accountList.length > 0;
 
@@ -374,55 +485,30 @@ export function MinimalInboxPage() {
     void vaultQuery.refetch();
   }, [nowMs, vaultQuery]);
 
-  const messagesQuery = useInfiniteQuery({
-    queryKey: ['minimal-messages', { account: activeAccount ? activeAccount.id : 'all', folder: folderId, view: isAll ? allView : undefined, q: trimmedQ }],
-    enabled: listEnabled && parsedMessageId === null,
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => {
-      const sp = new URLSearchParams();
-      sp.set('limit', '30');
-      sp.set('include', 'code');
-      // 选了文件夹就按文件夹查；否则显示所有文件夹的邮件（含垃圾箱、已删除），全部收件箱和单个邮箱都一样
-      if (folderId !== null) sp.set('folder', String(folderId));
-      else {
-        if (!isAll && activeAccount) sp.set('account', String(activeAccount.id));
-        sp.set('view', isAll ? allView : 'everything');
-      }
-      if (trimmedQ) sp.set('q', trimmedQ);
-      if (pageParam) sp.set('cursor', pageParam);
-      return api<MessagePage>(`/api/v1/messages?${sp.toString()}`);
-    },
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: refreshMs,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    staleTime: 2000,
-  });
-
-  // 滚动自动加载下一页：列表随窗口滚动，哨兵接近视口底部（提前 400px）就触发拉取。
-  // 拉完一页后如果内容还没撑出滚动空间（哨兵仍在视口附近），会接着自动拉下一页，直到能滚动或没有更多。
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
-  const loadingMoreRef = useRef(false);
-  const hasNextPage = Boolean(messagesQuery.hasNextPage);
-  const isFetchingNextPage = messagesQuery.isFetchingNextPage;
-  const fetchNextPage = messagesQuery.fetchNextPage;
-  useEffect(() => {
-    const el = loadMoreRef.current;
-    if (!el || !hasNextPage || isFetchingNextPage) return;
-    if (typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (loadingMoreRef.current || !entries.some((e) => e.isIntersecting)) return;
-        loadingMoreRef.current = true;
-        void fetchNextPage().finally(() => {
-          loadingMoreRef.current = false;
-        });
-      },
-      { rootMargin: '0px 0px 400px 0px' },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  // VIP 账号与服务器 / 普通邮箱分开拉取：只要 VIP 和普通邮箱同时存在且处于“全部”视图，就分成上下两个独立列表
+  const vipAccounts = accountList.filter((a) => a.vip);
+  const regularAccounts = accountList.filter((a) => !a.vip);
+  const hasSplitMessages = isAll && vipAccounts.length > 0 && regularAccounts.length > 0;
+  const baseMessageParams: MinimalMessageParams = {
+    folder: folderId ?? undefined,
+    account: folderId === null && activeAccount ? activeAccount.id : undefined,
+    view: isAll ? allView : 'everything',
+    q: trimmedQ,
+  };
+  const singleMessagesQuery = useMinimalMessages(baseMessageParams, refreshMs, listEnabled && parsedMessageId === null && !hasSplitMessages);
+  const vipMessagesQuery = useMinimalMessages(
+    { view: allView, vip: true, q: trimmedQ },
+    refreshMs,
+    listEnabled && parsedMessageId === null && hasSplitMessages,
+  );
+  const regularMessagesQuery = useMinimalMessages(
+    { view: allView, vip: false, q: trimmedQ },
+    refreshMs,
+    listEnabled && parsedMessageId === null && hasSplitMessages,
+  );
+  const messagesFetching = hasSplitMessages
+    ? vipMessagesQuery.isFetching || regularMessagesQuery.isFetching
+    : singleMessagesQuery.isFetching;
 
   const detailQuery = useQuery({
     queryKey: ['minimal-message', parsedMessageId],
@@ -679,7 +765,11 @@ export function MinimalInboxPage() {
         qc.invalidateQueries({ queryKey: ['accounts'] }),
         qc.invalidateQueries({ queryKey: ['folders'] }),
         vaultQuery.refetch(),
-        parsedMessageId !== null ? detailQuery.refetch() : messagesQuery.refetch(),
+        parsedMessageId !== null
+          ? detailQuery.refetch()
+          : hasSplitMessages
+            ? Promise.all([vipMessagesQuery.refetch(), regularMessagesQuery.refetch()])
+            : singleMessagesQuery.refetch(),
       ]);
       const elapsed = Date.now() - startedAt;
       if (elapsed < 350) await new Promise((r) => window.setTimeout(r, 350 - elapsed));
@@ -697,7 +787,6 @@ export function MinimalInboxPage() {
     }
   };
 
-  const items = messagesQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const multipleAccounts = accountList.length > 1;
   // 除了已加载的分页，还要结合文件夹未读数判断：第一页都读完但后面页还有未读时，按钮也不能灰掉
   const unreadInScope =
@@ -718,7 +807,7 @@ export function MinimalInboxPage() {
         : activeAccount
           ? unreadOf(activeAccount)
           : totalUnread;
-  const canMarkRead = items.some((i) => !i.seen) || unreadInScope > 0;
+  const canMarkRead = unreadInScope > 0;
 
   const onMarkAllRead = async () => {
     if (markingRead) return;
@@ -803,73 +892,10 @@ export function MinimalInboxPage() {
         return haystack.includes(filterQuery);
       })
     : accountList;
+  const filteredVip = filteredAccountList.filter((a) => a.vip);
+  const filteredRegular = filteredAccountList.filter((a) => !a.vip);
 
-  return (
-    <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
-      {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
-      <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
-        <div className="minimal-accounts-head">
-          <div className="minimal-accounts-title-wrap">
-            <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
-            <span className="minimal-accounts-count">
-              {filterQuery ? `${filteredAccountList.length}/${accountList.length}` : accountList.length}
-            </span>
-          </div>
-          <div className="minimal-accounts-head-actions">
-            {denseMailboxes && (
-              <Input
-                size="small"
-                allowClear
-                className="minimal-mailbox-filter"
-                prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
-                placeholder={zh ? '筛选邮箱、备注、地区…' : 'Filter email, note, region…'}
-                value={mailboxFilter}
-                onChange={(e) => setMailboxFilter(e.target.value)}
-              />
-            )}
-            {accountList.length > 1 && (
-              <Button
-                type="text"
-                size="small"
-                className="minimal-accounts-collapse-btn"
-                aria-expanded={!accountsCollapsed}
-                onClick={() => setAccountsCollapsed((v) => !v)}
-              >
-                {accountsCollapsed
-                  ? zh
-                    ? `展开全部 (${accountList.length})`
-                    : `Expand (${accountList.length})`
-                  : zh
-                    ? '收起'
-                    : 'Collapse'}
-              </Button>
-            )}
-            {multipleAccounts && (
-              <Button
-                type={isAll ? 'primary' : 'default'}
-                size="small"
-                className="minimal-all-btn"
-                aria-pressed={isAll}
-                onClick={() => setAccount('all')}
-              >
-                {zh ? '全部收件箱' : 'All inboxes'}
-                {totalUnread > 0 && <span className="minimal-all-count">{totalUnread > 99 ? '99+' : totalUnread}</span>}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {globalNoteText && !accountsCollapsed && (
-          <div className="minimal-global-note" role="note">
-            <InfoCircleOutlined className="minimal-global-note-icon" aria-hidden="true" />
-            <span className="minimal-global-note-text">{globalNoteText}</span>
-          </div>
-        )}
-
-        <div
-          className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}${accountsCollapsed ? ' is-collapsed' : ''}`}
-        >
-          {filteredAccountList.map((a) => {
+  const renderAccountCard = (a: AccountSummary) => {
             const active = activeAccount?.id === a.id;
             const copied = copiedKey === `email:${a.email}`;
             const localPart = a.email.split('@')[0]?.toLowerCase() ?? '';
@@ -1109,11 +1135,221 @@ export function MinimalInboxPage() {
                 )}
               </div>
             );
-          })}
-          {filterQuery && filteredAccountList.length === 0 && (
-            <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
-          )}
+  };
+
+  const renderMessageResults = (query: MessageListQuery, showBadge: boolean) => {
+    const rows = query.data?.pages.flatMap((pg) => pg.items) ?? [];
+    if (query.isPending) {
+      return (
+        <div className="minimal-empty">
+          <Spin />
         </div>
+      );
+    }
+    if (query.isError) {
+      return <Alert type="error" showIcon title={query.error?.message} />;
+    }
+    if (rows.length === 0) {
+      return (
+        <div className="minimal-empty">
+          <Empty
+            description={
+              trimmedQ
+                ? zh
+                  ? '没有找到匹配的邮件'
+                  : 'No matching emails'
+                : zh
+                  ? '暂无邮件，新邮件会自动显示'
+                  : 'No emails yet. New mail appears automatically.'
+            }
+          />
+        </div>
+      );
+    }
+    return (
+      <div className="minimal-mail-list">
+        {rows.map((item) => {
+                  const sender = item.fromName || item.fromAddress || (zh ? '(未知发件人)' : '(Unknown sender)');
+                  const subject = item.subject || (zh ? '(无主题)' : '(No subject)');
+                  const snippet = item.snippet?.trim();
+                  const code = item.verificationCode?.trim() || null;
+                  const codeCopied = code ? copiedKey === `mailcode:${item.id}` : false;
+                  return (
+                    <div
+                      key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      className={`minimal-mail-row${!item.seen ? ' is-unread' : ''}`}
+                      onClick={() => openMessage(item.id)}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          openMessage(item.id);
+                        }
+                      }}
+                    >
+                      <div className="minimal-mail-avatar">
+                        <SenderAvatar address={item.fromAddress} name={sender} size={38} />
+                      </div>
+                      <div className="minimal-mail-content">
+                        <div className="minimal-mail-row-top">
+                          <div className="minimal-mail-sender-group">
+                            {!item.seen && <span className="minimal-unread-dot" aria-hidden="true" />}
+                            <span className="minimal-mail-sender">{sender}</span>
+                            {!item.seen && <span className="minimal-unread-tag">{zh ? '未读' : 'Unread'}</span>}
+                            {showBadge && (
+                              <span
+                                className="minimal-mail-account-badge"
+                                title={
+                                  accountRegionById.get(item.accountId)
+                                    ? `${item.accountEmail} · ${formatRegionLabel(accountRegionById.get(item.accountId)!, locale)}`
+                                    : item.accountEmail
+                                }
+                              >
+                                {accountRegionById.get(item.accountId) && (
+                                  <RegionFlag code={findRegionPreset(accountRegionById.get(item.accountId)!)?.code ?? null} />
+                                )}
+                                <span className="minimal-mail-account-badge-text">{item.accountEmail}</span>
+                              </span>
+                            )}
+                          </div>
+                          <span className="minimal-mail-time">{shortDate(item.date)}</span>
+                        </div>
+                        <div className="minimal-mail-subject-row">
+                          <div className="minimal-mail-subject" title={subject}>
+                            {subject}
+                          </div>
+                          {code && (
+                            <button
+                              type="button"
+                              className={`minimal-mail-code-btn${codeCopied ? ' is-copied' : ''}`}
+                              aria-label={zh ? `复制验证码 ${code}` : `Copy verification code ${code}`}
+                              title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onCopyMailCode(item.id, code, !item.seen);
+                              }}
+                            >
+                              <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
+                              <span className="minimal-mail-code-val">{code}</span>
+                              <span className="minimal-mail-code-icon">{codeCopied ? <CheckOutlined /> : <CopyOutlined />}</span>
+                            </button>
+                          )}
+                        </div>
+                        {snippet && <div className="minimal-mail-snippet-line">{snippet}</div>}
+                      </div>
+                    </div>
+                  );
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
+      {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
+      <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
+        <div className="minimal-accounts-head">
+          <div className="minimal-accounts-title-wrap">
+            <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
+            <span className="minimal-accounts-count">
+              {filterQuery ? `${filteredAccountList.length}/${accountList.length}` : accountList.length}
+            </span>
+          </div>
+          <div className="minimal-accounts-head-actions">
+            {denseMailboxes && (
+              <Input
+                size="small"
+                allowClear
+                className="minimal-mailbox-filter"
+                prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
+                placeholder={zh ? '筛选邮箱、备注、地区…' : 'Filter email, note, region…'}
+                value={mailboxFilter}
+                onChange={(e) => setMailboxFilter(e.target.value)}
+              />
+            )}
+            {accountList.length > 1 && (
+              <Button
+                type="text"
+                size="small"
+                className="minimal-accounts-collapse-btn"
+                aria-expanded={!accountsCollapsed}
+                onClick={() => setAccountsCollapsed((v) => !v)}
+              >
+                {accountsCollapsed
+                  ? zh
+                    ? `展开全部 (${accountList.length})`
+                    : `Expand (${accountList.length})`
+                  : zh
+                    ? '收起'
+                    : 'Collapse'}
+              </Button>
+            )}
+            {multipleAccounts && (
+              <Button
+                type={isAll ? 'primary' : 'default'}
+                size="small"
+                className="minimal-all-btn"
+                aria-pressed={isAll}
+                onClick={() => setAccount('all')}
+              >
+                {zh ? '全部收件箱' : 'All inboxes'}
+                {totalUnread > 0 && <span className="minimal-all-count">{totalUnread > 99 ? '99+' : totalUnread}</span>}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {globalNoteText && !accountsCollapsed && (
+          <div className="minimal-global-note" role="note">
+            <InfoCircleOutlined className="minimal-global-note-icon" aria-hidden="true" />
+            <span className="minimal-global-note-text">{globalNoteText}</span>
+          </div>
+        )}
+
+        {vipAccounts.length === 0 ? (
+          /* 没有 VIP 账号时完全保持原版单网格布局 */
+          <div
+            className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}${accountsCollapsed ? ' is-collapsed' : ''}`}
+          >
+            {filteredAccountList.map(renderAccountCard)}
+            {filterQuery && filteredAccountList.length === 0 && (
+              <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
+            )}
+          </div>
+        ) : (
+          <div className={`minimal-account-groups${accountsCollapsed ? ' is-collapsed' : ''}`}>
+            {filteredVip.length > 0 && (
+              <div className="minimal-vip-zone">
+                <div className="minimal-vip-zone-head">
+                  <span className="minimal-vip-zone-title">
+                    <CrownFilled /> VIP
+                  </span>
+                  <span className="minimal-vip-zone-count">{filteredVip.length}</span>
+                </div>
+                <div className={`minimal-account-grid${filteredVip.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}`}>
+                  {filteredVip.map(renderAccountCard)}
+                </div>
+              </div>
+            )}
+            {filteredRegular.length > 0 && (
+              <div className="minimal-regular-zone">
+                {filteredVip.length > 0 && (
+                  <div className="minimal-zone-head">
+                    <span>{zh ? '普通邮箱' : 'Regular mailboxes'}</span>
+                    <span className="minimal-zone-count">{filteredRegular.length}</span>
+                  </div>
+                )}
+                <div className={`minimal-account-grid${filteredRegular.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}`}>
+                  {filteredRegular.map(renderAccountCard)}
+                </div>
+              </div>
+            )}
+            {filterQuery && filteredAccountList.length === 0 && (
+              <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
+            )}
+          </div>
+        )}
       </aside>
 
       {/* 右侧收件箱列表或邮件详情 */}
@@ -1204,7 +1440,7 @@ export function MinimalInboxPage() {
                         const unread = unreadOf(a);
                         return {
                           value: a.id,
-                          label: `${a.email}${unread > 0 ? ` (${unread > 99 ? '99+' : unread} 未读)` : ''}`,
+                          label: `${a.vip ? '[VIP] ' : ''}${a.email}${unread > 0 ? ` (${unread > 99 ? '99+' : unread} 未读)` : ''}`,
                         };
                       }),
                     ]}
@@ -1228,7 +1464,7 @@ export function MinimalInboxPage() {
                 <Button
                   size="middle"
                   loading={refreshing}
-                  icon={<ReloadOutlined spin={!refreshing && messagesQuery.isFetching} />}
+                  icon={<ReloadOutlined spin={!refreshing && messagesFetching} />}
                   onClick={() => void onRefresh()}
                 >
                   {refreshing ? (zh ? '刷新中…' : 'Refreshing…') : zh ? '刷新' : 'Refresh'}
@@ -1331,123 +1567,38 @@ export function MinimalInboxPage() {
             </div>
             </div>
 
-            {messagesQuery.isPending ? (
-              <div className="minimal-empty">
-                <Spin />
-              </div>
-            ) : messagesQuery.isError ? (
-              <Alert type="error" showIcon title={messagesQuery.error.message} />
-            ) : items.length === 0 ? (
-              <div className="minimal-empty">
-                <Empty
-                  description={
-                    trimmedQ
-                      ? zh
-                        ? '没有找到匹配的邮件'
-                        : 'No matching emails'
-                      : zh
-                        ? '暂无邮件，新邮件会自动显示'
-                        : 'No emails yet. New mail appears automatically.'
-                  }
-                />
-              </div>
-            ) : (
-              <div className="minimal-mail-list">
-                {items.map((item) => {
-                  const sender = item.fromName || item.fromAddress || (zh ? '(未知发件人)' : '(Unknown sender)');
-                  const subject = item.subject || (zh ? '(无主题)' : '(No subject)');
-                  const snippet = item.snippet?.trim();
-                  const code = item.verificationCode?.trim() || null;
-                  const codeCopied = code ? copiedKey === `mailcode:${item.id}` : false;
-                  return (
-                    <div
-                      key={item.id}
-                      role="button"
-                      tabIndex={0}
-                      className={`minimal-mail-row${!item.seen ? ' is-unread' : ''}`}
-                      onClick={() => openMessage(item.id)}
-                      onKeyDown={(e) => {
-                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                          e.preventDefault();
-                          openMessage(item.id);
-                        }
-                      }}
-                    >
-                      <div className="minimal-mail-avatar">
-                        <SenderAvatar address={item.fromAddress} name={sender} size={38} />
-                      </div>
-                      <div className="minimal-mail-content">
-                        <div className="minimal-mail-row-top">
-                          <div className="minimal-mail-sender-group">
-                            {!item.seen && <span className="minimal-unread-dot" aria-hidden="true" />}
-                            <span className="minimal-mail-sender">{sender}</span>
-                            {!item.seen && <span className="minimal-unread-tag">{zh ? '未读' : 'Unread'}</span>}
-                            {isAll && multipleAccounts && (
-                              <span
-                                className="minimal-mail-account-badge"
-                                title={
-                                  accountRegionById.get(item.accountId)
-                                    ? `${item.accountEmail} · ${formatRegionLabel(accountRegionById.get(item.accountId)!, locale)}`
-                                    : item.accountEmail
-                                }
-                              >
-                                {accountRegionById.get(item.accountId) && (
-                                  <RegionFlag code={findRegionPreset(accountRegionById.get(item.accountId)!)?.code ?? null} />
-                                )}
-                                <span className="minimal-mail-account-badge-text">{item.accountEmail}</span>
-                              </span>
-                            )}
-                          </div>
-                          <span className="minimal-mail-time">{shortDate(item.date)}</span>
-                        </div>
-                        <div className="minimal-mail-subject-row">
-                          <div className="minimal-mail-subject" title={subject}>
-                            {subject}
-                          </div>
-                          {code && (
-                            <button
-                              type="button"
-                              className={`minimal-mail-code-btn${codeCopied ? ' is-copied' : ''}`}
-                              aria-label={zh ? `复制验证码 ${code}` : `Copy verification code ${code}`}
-                              title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void onCopyMailCode(item.id, code, !item.seen);
-                              }}
-                            >
-                              <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
-                              <span className="minimal-mail-code-val">{code}</span>
-                              <span className="minimal-mail-code-icon">{codeCopied ? <CheckOutlined /> : <CopyOutlined />}</span>
-                            </button>
-                          )}
-                        </div>
-                        {snippet && <div className="minimal-mail-snippet-line">{snippet}</div>}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            {/* 常驻哨兵节点：不要放进上面的条件分支里，否则切标签重建 DOM 后要重新挂观察器 */}
-            <div ref={loadMoreRef} className="minimal-list-footer" aria-live="polite">
-              {!messagesQuery.isPending && !messagesQuery.isError && items.length > 0 &&
-                (messagesQuery.isFetchingNextPage ? (
-                  <span className="minimal-list-status">
-                    <Spin size="small" />
-                    {zh ? '正在加载更多…' : 'Loading more…'}
+            {hasSplitMessages ? (
+              <>
+                <div className="minimal-mail-group-head is-vip">
+                  <span className="minimal-mail-group-title">
+                    <CrownFilled /> VIP {zh ? '邮件' : 'mail'}
                   </span>
-                ) : hasNextPage ? (
-                  typeof IntersectionObserver === 'undefined' ? (
-                    <Button size="small" onClick={() => void messagesQuery.fetchNextPage()}>
-                      {zh ? '加载更多' : 'Load more'}
-                    </Button>
-                  ) : (
-                    <span className="minimal-list-status">{zh ? '向下滚动自动加载更多' : 'Scroll down to load more'}</span>
-                  )
-                ) : (
-                  <span className="minimal-list-status">{zh ? '已加载全部邮件' : 'All emails loaded'}</span>
-                ))}
-            </div>
+                  {vipUnread > 0 && (
+                    <span className="minimal-mail-group-unread">
+                      {zh ? `${vipUnread > 99 ? '99+' : vipUnread} 未读` : `${vipUnread > 99 ? '99+' : vipUnread} unread`}
+                    </span>
+                  )}
+                </div>
+                {renderMessageResults(vipMessagesQuery, true)}
+                <MessageLoadMoreFooter query={vipMessagesQuery} zh={zh} />
+
+                <div className="minimal-mail-group-head is-regular">
+                  <span className="minimal-mail-group-title">{zh ? '普通邮箱邮件' : 'Regular mail'}</span>
+                  {regularUnread > 0 && (
+                    <span className="minimal-mail-group-unread">
+                      {zh ? `${regularUnread > 99 ? '99+' : regularUnread} 未读` : `${regularUnread > 99 ? '99+' : regularUnread} unread`}
+                    </span>
+                  )}
+                </div>
+                {renderMessageResults(regularMessagesQuery, true)}
+                <MessageLoadMoreFooter query={regularMessagesQuery} zh={zh} />
+              </>
+            ) : (
+              <>
+                {renderMessageResults(singleMessagesQuery, isAll && multipleAccounts)}
+                <MessageLoadMoreFooter query={singleMessagesQuery} zh={zh} />
+              </>
+            )}
           </>
         )}
       </section>

@@ -1,16 +1,16 @@
-import { sql } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { accounts, settings } from '../db/schema.js';
 
 const orderKey = (userId: number) => `account-order:${userId}`;
 
-/** 只对网页登录用户应用偏好。未排序的邮箱排在最后，按添加顺序显示。 */
+/** VIP 账号始终排在最前；其余只对网页登录用户应用偏好，未排序的邮箱排在最后按添加顺序显示。 */
 export function accountOrder(userId?: number) {
-  if (userId === undefined) return [accounts.id];
+  if (userId === undefined) return [desc(accounts.vip), accounts.id];
   const position = sql`array_position(ARRAY(
     SELECT jsonb_array_elements_text(value->'ids')::int FROM settings WHERE key = ${orderKey(userId)}
   ), ${accounts.id}) NULLS LAST`;
-  return [position, accounts.id];
+  return [desc(accounts.vip), position, accounts.id];
 }
 
 export async function saveAccountOrder(userId: number, ids: number[]) {

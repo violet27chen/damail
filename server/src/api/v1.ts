@@ -184,6 +184,7 @@ export const v1Routes = new Hono<AppEnv>()
         include: c.req.query('include')?.split(',').filter((x): x is SearchInclude => x === 'attachments' || x === 'text' || x === 'code'),
         view: view && VIEWS.has(view) ? view : undefined,
         accountId: num(c.req.query('account')),
+        vip: c.req.query('vip') === '1' ? true : c.req.query('vip') === '0' ? false : undefined,
         folderId: num(c.req.query('folder')),
         q: c.req.query('q'),
         cursor: c.req.query('cursor'),
