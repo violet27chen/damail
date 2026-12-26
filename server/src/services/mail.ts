@@ -21,7 +21,7 @@ import { extractVerificationCode } from '../lib/verification-code.js';
 /** 访问范围：API Key 可以限定只能看某些账户，null 表示全部 */
 export type Scope = { accountIds: number[] | null };
 
-export type View = 'inbox' | 'important' | 'sent' | 'junk' | 'starred' | 'unread' | 'all' | 'waiting' | 'risky' | 'archive' | 'everything';
+export type View = 'inbox' | 'important' | 'sent' | 'junk' | 'starred' | 'unread' | 'all' | 'waiting' | 'risky' | 'archive' | 'everything' | 'trash';
 
 export type ListOptions = {
   scope: Scope;
@@ -73,6 +73,7 @@ async function buildFilters(opts: ListOptions): Promise<SQL[]> {
     else if (view === 'sent') conds.push(sql`${folders.specialUse} = '\\Sent'`);
     else if (view === 'archive') conds.push(isArchivedSql());
     else if (view === 'junk') conds.push(sql`${folders.specialUse} = '\\Junk'`);
+    else if (view === 'trash') conds.push(sql`${folders.specialUse} = '\\Trash'`);
     // 跨文件夹的视图和搜索不含垃圾箱、垃圾邮件，要看用 folder:trash / folder:junk；
     // 只看验证码分类时算上垃圾邮件，验证码常被误判进去
     else if (onlyVerification(q.category)) conds.push(sql`coalesce(${folders.specialUse}, '') <> '\\Trash'`);

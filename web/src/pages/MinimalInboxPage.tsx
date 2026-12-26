@@ -40,6 +40,9 @@ import { useSyncDefaults } from './settings/AccountForm';
 
 type MessagePage = { items: MinimalMessageItem[]; nextCursor: string | null };
 
+type AllView = 'everything' | 'inbox' | 'junk' | 'trash';
+const ALL_VIEWS: AllView[] = ['everything', 'inbox', 'junk', 'trash'];
+
 function formatTotpDisplay(code: string) {
   if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
   if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
@@ -85,19 +88,28 @@ export function MinimalInboxPage() {
       : null;
   const isAll = !matchedAccount && !folderId;
   const activeAccount = matchedAccount;
+  // 全部邮箱视图的分类：全部邮件 / 收件箱 / 垃圾邮件 / 已删除
+  const viewParam = params.get('view');
+  const allView: AllView = viewParam && ALL_VIEWS.includes(viewParam as AllView) ? (viewParam as AllView) : 'everything';
+  const isInboxFolder = (f: Folder) => f.specialUse === '\\Inbox' || f.path.toUpperCase() === 'INBOX';
   // 当前邮箱已同步的文件夹（收件箱、垃圾箱、已删除等），供切换查看
-  const accountFolders = activeAccount
-    ? sortFolders(
-        folderList.filter(
-          (f) =>
-            f.accountId === activeAccount.id &&
-            f.syncEnabled &&
-            !isAggregateFolder(f) &&
-            // 极简界面没有发信功能，不显示已发送和草稿箱
-            !['\\Sent', '\\Drafts'].includes(f.specialUse ?? ''),
-        ),
-      )
-    : [];
+  // 极简界面没有发信功能，不显示已发送和草稿箱
+  const visibleFolders = folderList.filter(
+    (f) => f.syncEnabled && !isAggregateFolder(f) && !['\\Sent', '\\Drafts'].includes(f.specialUse ?? ''),
+  );
+  const accountFolders = activeAccount ? sortFolders(visibleFolders.filter((f) => f.accountId === activeAccount.id)) : [];
+  // 全部邮箱视图下各分类的邮件数
+  const allCounts: Record<AllView, number> = { everything: 0, inbox: 0, junk: 0, trash: 0 };
+  if (accountList.length) {
+    const ids = new Set(accountList.map((a) => a.id));
+    for (const f of visibleFolders) {
+      if (!ids.has(f.accountId)) continue;
+      allCounts.everything += f.localCount;
+      if (isInboxFolder(f)) allCounts.inbox += f.localCount;
+      if (f.specialUse === '\\Junk') allCounts.junk += f.localCount;
+      if (f.specialUse === '\\Trash') allCounts.trash += f.localCount;
+    }
+  }
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
 
@@ -183,7 +195,7 @@ export function MinimalInboxPage() {
   }, [nowMs, vaultQuery]);
 
   const messagesQuery = useInfiniteQuery({
-    queryKey: ['minimal-messages', { account: activeAccount ? activeAccount.id : 'all', folder: folderId, q: trimmedQ }],
+    queryKey: ['minimal-messages', { account: activeAccount ? activeAccount.id : 'all', folder: folderId, view: isAll ? allView : undefined, q: trimmedQ }],
     enabled: listEnabled && parsedMessageId === null,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => {
@@ -194,7 +206,7 @@ export function MinimalInboxPage() {
       if (folderId !== null) sp.set('folder', String(folderId));
       else {
         if (!isAll && activeAccount) sp.set('account', String(activeAccount.id));
-        sp.set('view', 'everything');
+        sp.set('view', isAll ? allView : 'everything');
       }
       if (trimmedQ) sp.set('q', trimmedQ);
       if (pageParam) sp.set('cursor', pageParam);
@@ -242,6 +254,13 @@ export function MinimalInboxPage() {
     sp.set('account', String(f.accountId));
     // 收件箱也带上 folder 参数，才能明确选中它并只显示收件箱
     sp.set('folder', String(f.id));
+    if (trimmedQ) sp.set('q', trimmedQ);
+    setParams(sp);
+  };
+
+  const setAllView = (v: AllView) => {
+    const sp = new URLSearchParams();
+    if (v !== 'everything') sp.set('view', v);
     if (trimmedQ) sp.set('q', trimmedQ);
     setParams(sp);
   };
@@ -431,7 +450,9 @@ export function MinimalInboxPage() {
       const res = await api<{ updated?: number }>('/api/v1/threads/mark-read', {
         method: 'POST',
         body: {
-          ...(folderId !== null ? { folder: folderId } : { view: 'everything', ...(activeAccount ? { account: activeAccount.id } : {}) }),
+          ...(folderId !== null
+            ? { folder: folderId }
+            : { view: isAll ? allView : 'everything', ...(activeAccount ? { account: activeAccount.id } : {}) }),
           ...(trimmedQ ? { q: trimmedQ } : {}),
         },
       });
@@ -799,8 +820,20 @@ export function MinimalInboxPage() {
                     ? `${activeAccount?.email ?? ''} · ${folderLabel(activeFolder)}`
                     : isAll || !activeAccount
                       ? zh
-                        ? '全部收件箱'
-                        : 'All inboxes'
+                        ? allView === 'everything'
+                          ? '全部邮件'
+                          : allView === 'inbox'
+                            ? '全部收件箱'
+                            : allView === 'junk'
+                              ? '全部垃圾邮件'
+                              : '全部已删除'
+                        : allView === 'everything'
+                          ? 'All mail'
+                          : allView === 'inbox'
+                            ? 'All inboxes'
+                            : allView === 'junk'
+                              ? 'All junk'
+                              : 'All deleted'
                       : zh
                         ? `${activeAccount.email} 的所有邮件`
                         : `${activeAccount.email} · All mail`}
@@ -834,6 +867,34 @@ export function MinimalInboxPage() {
                 </Button>
               </div>
             </div>
+
+            {isAll && (
+              <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换分类' : 'Categories'}>
+                {(
+                  [
+                    ['everything', zh ? '全部' : 'All', allCounts.everything],
+                    ['inbox', zh ? '收件箱' : 'Inbox', allCounts.inbox],
+                    ['junk', zh ? '垃圾邮件' : 'Junk', allCounts.junk],
+                    ['trash', zh ? '已删除' : 'Deleted', allCounts.trash],
+                  ] as Array<[AllView, string, number]>
+                ).map(([key, label, n]) => {
+                  const active = allView === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`minimal-folder-tab${active ? ' is-active' : ''}`}
+                      onClick={() => setAllView(key)}
+                    >
+                      <span>{label}</span>
+                      {n > 0 && <span className="minimal-folder-tab-count">{n > 99 ? '99+' : n}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {activeAccount && accountFolders.length > 1 && (
               <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换文件夹' : 'Folders'}>
