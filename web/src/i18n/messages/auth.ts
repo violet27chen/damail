@@ -44,6 +44,7 @@ const zh = {
   typeWords: ['Gmail', 'Outlook', 'QQ 邮箱', '163 邮箱', '企业邮箱', 'iCloud'],
   // 账号设置
   accountTitle: '账号设置',
+  changeAdminPassword: '修改管理员密码',
   savedLoggedOut: '已保存，其他设备上的登录已失效',
   usernameEmpty: '用户名不能为空',
   currentPassword: '当前密码',
@@ -100,6 +101,7 @@ const en: typeof zh = {
   typeTail: 'into one inbox',
   typeWords: ['Gmail', 'Outlook', 'iCloud', 'Yahoo Mail', 'work mail', 'QQ Mail'],
   accountTitle: 'Account settings',
+  changeAdminPassword: 'Change administrator password',
   savedLoggedOut: 'Saved. You have been signed out on other devices',
   usernameEmpty: 'Username cannot be empty',
   currentPassword: 'Current password',

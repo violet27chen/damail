@@ -1,10 +1,11 @@
-import { ArrowLeftOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, KeyOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Flex, Form, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../api';
-import { useLocale } from '../i18n';
+import { AccountSettingsModal } from '../components/AccountSettings';
+import { t, useLocale } from '../i18n';
 import { publishIdentity } from '../lib/liveSession';
 import { AccountsPage } from './settings/AccountsPage';
 
@@ -16,6 +17,7 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
   const locale = useLocale();
   const zh = locale === 'zh-CN';
   const [ttlMs, setTtlMs] = useState<number | null>(null);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(false);
@@ -27,16 +29,20 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
 
   useEffect(() => {
     if (!ttlMs) return;
-    const timer = window.setTimeout(() => setTtlMs(null), ttlMs);
-    const onPageHide = () => setTtlMs(null);
-    window.addEventListener('pagehide', onPageHide);
+    const timer = window.setTimeout(lock, ttlMs);
+    window.addEventListener('pagehide', lock);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pagehide', lock);
       qc.removeQueries({ queryKey: ['admin-accounts'] });
       void api('/api/auth/management', { method: 'DELETE' }).catch(() => {});
     };
   }, [ttlMs, qc]);
+
+  function lock() {
+    setPasswordOpen(false);
+    setTtlMs(null);
+  }
 
   const unlock = async ({ password }: { password: string }) => {
     setPending(true);
@@ -69,15 +75,21 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
         <Button size="large" icon={<ArrowLeftOutlined />} onClick={() => navigate('/')}>
           {zh ? '返回收件箱' : 'Back to inbox'}
         </Button>
-        {!noAuth && (
-          <Button danger icon={<LogoutOutlined />} onClick={() => void logout()}>
-            {zh ? '退出登录' : 'Sign out'}
-          </Button>
-        )}
-        {noAuth && ttlMs && (
-          <Button icon={<LockOutlined />} onClick={() => setTtlMs(null)}>
-            {zh ? '锁定设置' : 'Lock settings'}
-          </Button>
+        {(!noAuth || ttlMs) && (
+          <Flex gap={8} wrap>
+            <Button icon={<KeyOutlined />} onClick={() => setPasswordOpen(true)}>
+              {t.auth.changeAdminPassword}
+            </Button>
+            {noAuth ? (
+              <Button icon={<LockOutlined />} onClick={lock}>
+                {zh ? '锁定设置' : 'Lock settings'}
+              </Button>
+            ) : (
+              <Button danger icon={<LogoutOutlined />} onClick={() => void logout()}>
+                {zh ? '退出登录' : 'Sign out'}
+              </Button>
+            )}
+          </Flex>
         )}
       </Flex>
 
@@ -106,6 +118,11 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
           <AccountsPage minimal />
         )}
       </div>
+      <AccountSettingsModal
+        open={passwordOpen}
+        onClose={() => setPasswordOpen(false)}
+        onPasswordChanged={lock}
+      />
     </div>
   );
 }

@@ -1,9 +1,9 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
   clearSession, findNoAuthAdmin, issueNoAuthSession, issueSession, lockManagement, readSession,
-  requireSession, revokeSessions, unlockManagement, type AppEnv,
+  requireAccountManagement, requireSession, revokeSessions, unlockManagement, type AppEnv,
 } from '../auth/index.js';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
@@ -171,7 +171,7 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
   // 修改用户名 / 密码，都要验证当前密码；改密码后其他设备的登录失效，当前设备重新签发会话
-  .put('/account', requireSession(), async (c) => {
+  .put('/account', requireSession(), requireAccountManagement, async (c) => {
     const body = accountUpdate.safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) return c.json({ error: body.error.issues[0]?.message }, 400);
     const { currentPassword, username, newPassword } = body.data;
@@ -192,11 +192,16 @@ export const authRoutes = new Hono<AppEnv>()
       .update(users)
       // 改密码时纪元也加一：其他设备的会话失效，并保证「纪元相同 = 密码哈希相同」，会话缓存只需比较纪元
       .set({ ...(renamed ? { username } : {}), ...(newPassword ? { passwordHash: await hashPassword(newPassword), sessionEpoch: sql`${users.sessionEpoch} + 1` } : {}) })
-      .where(eq(users.id, user.id))
+      // 并发改密时，只有仍持有当前密码的请求能更新。
+      .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
       .returning();
-    if (newPassword) await issueSession(c, updated!);
+    if (!updated) return c.json({ error: t().common.auth.wrongCurrentPassword }, 409);
+    if (newPassword) {
+      lockManagement(c);
+      await issueSession(c, updated, { noAuth: config.noAuth });
+    }
     audit(`user:${user.id}`, 'user.update', { detail: { username: renamed ? username : undefined, password: Boolean(newPassword) } });
-    return c.json(publicUser(updated!));
+    return c.json(publicUser(updated));
   })
   // 界面语言：跟账号走，换设备也一样；通知、报告、AI 回答也按它生成
   .put('/locale', requireSession(), async (c) => {

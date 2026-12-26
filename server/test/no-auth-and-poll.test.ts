@@ -204,6 +204,33 @@ describe('DAMAIL_NO_AUTH=true', () => {
     }
   });
 
+  test('修改管理密码需要当前密码，成功后旧密码与所有旧管理授权失效', async () => {
+    const web = new Browser(env.base);
+    const other = new Browser(env.base);
+    const newPassword = 'new administrator password';
+    const change = (currentPassword: string, next: string) =>
+      web.request('/api/auth/account', webPost('PUT', { currentPassword, newPassword: next }));
+    const unlock = (browser: Browser, password: string) =>
+      browser.request('/api/auth/management', webPost('POST', { password }));
+    await web.request('/api/auth/status');
+    await other.request('/api/auth/status');
+    assert.equal((await change(PASSWORD, newPassword)).status, 403);
+    assert.equal((await unlock(web, PASSWORD)).status, 200);
+    assert.equal((await unlock(other, PASSWORD)).status, 200);
+    assert.equal((await change('wrong', newPassword)).status, 400);
+    assert.equal((await change(PASSWORD, 'short')).status, 400);
+    assert.equal((await change(PASSWORD, newPassword)).status, 200);
+    assert.equal(web.cookies.has('dm_management'), false);
+    const patch = webPost('PATCH', { enabled: true });
+    const account = `/api/admin/accounts/${env.accounts.work.id}`;
+    assert.equal((await web.request(account, patch)).status, 403);
+    assert.equal((await other.request(account, patch)).status, 403);
+    assert.equal((await web.request('/api/v1/messages')).status, 200);
+    assert.equal((await unlock(web, PASSWORD)).status, 403);
+    assert.equal((await unlock(web, newPassword)).status, 200);
+    assert.equal((await web.request(account, patch)).status, 200);
+  });
+
   test('没有管理员账号时仍走创建流程，创建后免登录立即生效', async () => {
     await env.db.delete(env.schema.users);
     const fresh = new Browser(env.base);
