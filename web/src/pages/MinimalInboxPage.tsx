@@ -184,6 +184,12 @@ export function MinimalInboxPage() {
     return resolveRefreshIntervalMs(data, matched ? matched.id : null, defaultPollSec);
   });
   const accountList = accounts.data ?? [];
+  const vipAccounts = accountList.filter((a) => a.vip);
+  const regularAccounts = accountList.filter((a) => !a.vip);
+  const hasVipAccounts = vipAccounts.length > 0;
+  // 默认停留在普通邮箱视图；URL 带 vip=1 时进入 VIP 独立视图。没有 VIP 账号时永远走原版普通视图
+  const vipMode = params.get('vip') === '1' && hasVipAccounts;
+  const scopeAccounts = hasVipAccounts ? (vipMode ? vipAccounts : regularAccounts) : accountList;
 
   const folders = useFolders();
   const folderList = folders.data ?? [];
@@ -210,8 +216,8 @@ export function MinimalInboxPage() {
   const accountFolders = activeAccount ? sortFolders(visibleFolders.filter((f) => f.accountId === activeAccount.id)) : [];
   // 全部邮箱视图下各分类的邮件数
   const allCounts: Record<AllView, number> = { everything: 0, inbox: 0, junk: 0, trash: 0 };
-  if (accountList.length) {
-    const ids = new Set(accountList.map((a) => a.id));
+  if (scopeAccounts.length) {
+    const ids = new Set(scopeAccounts.map((a) => a.id));
     for (const f of visibleFolders) {
       if (!ids.has(f.accountId)) continue;
       allCounts.everything += f.localCount;
@@ -262,9 +268,9 @@ export function MinimalInboxPage() {
     );
     return own.length ? own.reduce((n, f) => n + f.unreadCount, 0) : a.inboxUnread || 0;
   };
-  const totalUnread = accountList.reduce((sum, a) => sum + unreadOf(a), 0);
-  const allViewUnread = (onlyVip?: boolean) => {
-    const idSet = new Set(accountList.filter((a) => onlyVip === undefined || Boolean(a.vip) === onlyVip).map((a) => a.id));
+  const totalUnread = scopeAccounts.reduce((sum, a) => sum + unreadOf(a), 0);
+  const scopeUnread = () => {
+    const idSet = new Set(scopeAccounts.map((a) => a.id));
     return visibleFolders
       .filter((f) => {
         if (!idSet.has(f.accountId)) return false;
@@ -275,8 +281,6 @@ export function MinimalInboxPage() {
       })
       .reduce((sum, f) => sum + f.unreadCount, 0);
   };
-  const vipUnread = allViewUnread(true);
-  const regularUnread = allViewUnread(false);
 
   const listEnabled = accounts.isSuccess && accountList.length > 0;
 
@@ -485,30 +489,16 @@ export function MinimalInboxPage() {
     void vaultQuery.refetch();
   }, [nowMs, vaultQuery]);
 
-  // VIP 账号与服务器 / 普通邮箱分开拉取：只要 VIP 和普通邮箱同时存在且处于“全部”视图，就分成上下两个独立列表
-  const vipAccounts = accountList.filter((a) => a.vip);
-  const regularAccounts = accountList.filter((a) => !a.vip);
-  const hasSplitMessages = isAll && vipAccounts.length > 0 && regularAccounts.length > 0;
-  const baseMessageParams: MinimalMessageParams = {
+  // 普通邮箱与 VIP 是互不干扰的两个独立视图：当前视图只拉本范围的邮件，另一范围不占空间也不混入
+  const messagesParams: MinimalMessageParams = {
     folder: folderId ?? undefined,
     account: folderId === null && activeAccount ? activeAccount.id : undefined,
     view: isAll ? allView : 'everything',
+    vip: isAll && hasVipAccounts ? vipMode : undefined,
     q: trimmedQ,
   };
-  const singleMessagesQuery = useMinimalMessages(baseMessageParams, refreshMs, listEnabled && parsedMessageId === null && !hasSplitMessages);
-  const vipMessagesQuery = useMinimalMessages(
-    { view: allView, vip: true, q: trimmedQ },
-    refreshMs,
-    listEnabled && parsedMessageId === null && hasSplitMessages,
-  );
-  const regularMessagesQuery = useMinimalMessages(
-    { view: allView, vip: false, q: trimmedQ },
-    refreshMs,
-    listEnabled && parsedMessageId === null && hasSplitMessages,
-  );
-  const messagesFetching = hasSplitMessages
-    ? vipMessagesQuery.isFetching || regularMessagesQuery.isFetching
-    : singleMessagesQuery.isFetching;
+  const messagesQuery = useMinimalMessages(messagesParams, refreshMs, listEnabled && parsedMessageId === null);
+  const messagesFetching = messagesQuery.isFetching;
 
   const detailQuery = useQuery({
     queryKey: ['minimal-message', parsedMessageId],
@@ -541,12 +531,30 @@ export function MinimalInboxPage() {
     window.scrollTo({ top: Math.max(0, Math.round(top)) });
   };
 
+  const keepMode = (sp: URLSearchParams) => {
+    if (vipMode) sp.set('vip', '1');
+    return sp;
+  };
+
+  const setScopeMode = (nextVip: boolean) => {
+    if (nextVip === vipMode) return;
+    const sp = new URLSearchParams(params);
+    if (nextVip) sp.set('vip', '1');
+    else sp.delete('vip');
+    sp.delete('account');
+    sp.delete('folder');
+    sp.delete('view');
+    sp.delete('message');
+    scrollToInboxTop();
+    setParams(sp);
+  };
+
   const setAccount = (next: 'all' | number) => {
     const sp = new URLSearchParams();
     if (next !== 'all') sp.set('account', String(next));
     if (trimmedQ) sp.set('q', trimmedQ);
     scrollToInboxTop();
-    setParams(sp);
+    setParams(keepMode(sp));
   };
 
   const setFolder = (f: Folder) => {
@@ -556,7 +564,7 @@ export function MinimalInboxPage() {
     sp.set('folder', String(f.id));
     if (trimmedQ) sp.set('q', trimmedQ);
     scrollToInboxTop();
-    setParams(sp);
+    setParams(keepMode(sp));
   };
 
   const setAllView = (v: AllView) => {
@@ -564,7 +572,7 @@ export function MinimalInboxPage() {
     if (v !== 'everything') sp.set('view', v);
     if (trimmedQ) sp.set('q', trimmedQ);
     scrollToInboxTop();
-    setParams(sp);
+    setParams(keepMode(sp));
   };
 
   const openMessage = (id: number) => {
@@ -765,11 +773,7 @@ export function MinimalInboxPage() {
         qc.invalidateQueries({ queryKey: ['accounts'] }),
         qc.invalidateQueries({ queryKey: ['folders'] }),
         vaultQuery.refetch(),
-        parsedMessageId !== null
-          ? detailQuery.refetch()
-          : hasSplitMessages
-            ? Promise.all([vipMessagesQuery.refetch(), regularMessagesQuery.refetch()])
-            : singleMessagesQuery.refetch(),
+        parsedMessageId !== null ? detailQuery.refetch() : messagesQuery.refetch(),
       ]);
       const elapsed = Date.now() - startedAt;
       if (elapsed < 350) await new Promise((r) => window.setTimeout(r, 350 - elapsed));
@@ -793,17 +797,7 @@ export function MinimalInboxPage() {
     folderId !== null
       ? (activeFolder?.unreadCount ?? 0)
       : isAll
-        ? visibleFolders
-            .filter((f) =>
-              allView === 'everything'
-                ? true
-                : allView === 'inbox'
-                  ? isInboxFolder(f)
-                  : allView === 'junk'
-                    ? f.specialUse === '\\Junk'
-                    : f.specialUse === '\\Trash',
-            )
-            .reduce((sum, f) => sum + f.unreadCount, 0)
+        ? scopeUnread()
         : activeAccount
           ? unreadOf(activeAccount)
           : totalUnread;
@@ -818,7 +812,11 @@ export function MinimalInboxPage() {
         body: {
           ...(folderId !== null
             ? { folder: folderId }
-            : { view: isAll ? allView : 'everything', ...(activeAccount ? { account: activeAccount.id } : {}) }),
+            : {
+                view: isAll ? allView : 'everything',
+                ...(activeAccount ? { account: activeAccount.id } : {}),
+                ...(isAll && hasVipAccounts ? { vip: vipMode } : {}),
+              }),
           ...(trimmedQ ? { q: trimmedQ } : {}),
         },
       });
@@ -872,10 +870,10 @@ export function MinimalInboxPage() {
   const detail = parsedMessageId !== null ? detailQuery.data : undefined;
 
   // 超过 8 个邮箱时启用更密列宽和筛选框；8 个及以内保持当前平铺原样
-  const denseMailboxes = accountList.length > 8;
+  const denseMailboxes = scopeAccounts.length > 8;
   const filterQuery = mailboxFilter.trim().toLowerCase();
   const filteredAccountList = filterQuery
-    ? accountList.filter((a) => {
+    ? scopeAccounts.filter((a) => {
         const manual = manualRegionOf(a);
         const proxy = proxyRegionOf(a);
         const haystack = [
@@ -891,9 +889,7 @@ export function MinimalInboxPage() {
           .toLowerCase();
         return haystack.includes(filterQuery);
       })
-    : accountList;
-  const filteredVip = filteredAccountList.filter((a) => a.vip);
-  const filteredRegular = filteredAccountList.filter((a) => !a.vip);
+    : scopeAccounts;
 
   const renderAccountCard = (a: AccountSummary) => {
             const active = activeAccount?.id === a.id;
@@ -1253,8 +1249,30 @@ export function MinimalInboxPage() {
           <div className="minimal-accounts-title-wrap">
             <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
             <span className="minimal-accounts-count">
-              {filterQuery ? `${filteredAccountList.length}/${accountList.length}` : accountList.length}
+              {filterQuery ? `${filteredAccountList.length}/${scopeAccounts.length}` : scopeAccounts.length}
             </span>
+            {hasVipAccounts && (
+              <div className="minimal-scope-switch" role="tablist" aria-label={zh ? '邮箱分组' : 'Mailbox group'}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!vipMode}
+                  className={`minimal-scope-btn${!vipMode ? ' is-active' : ''}`}
+                  onClick={() => setScopeMode(false)}
+                >
+                  {zh ? '普通邮箱' : 'Regular'}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={vipMode}
+                  className={`minimal-scope-btn is-vip${vipMode ? ' is-active' : ''}`}
+                  onClick={() => setScopeMode(true)}
+                >
+                  <CrownFilled /> VIP
+                </button>
+              </div>
+            )}
           </div>
           <div className="minimal-accounts-head-actions">
             {denseMailboxes && (
@@ -1268,7 +1286,7 @@ export function MinimalInboxPage() {
                 onChange={(e) => setMailboxFilter(e.target.value)}
               />
             )}
-            {accountList.length > 1 && (
+            {scopeAccounts.length > 1 && (
               <Button
                 type="text"
                 size="small"
@@ -1278,8 +1296,8 @@ export function MinimalInboxPage() {
               >
                 {accountsCollapsed
                   ? zh
-                    ? `展开全部 (${accountList.length})`
-                    : `Expand (${accountList.length})`
+                    ? `展开全部 (${scopeAccounts.length})`
+                    : `Expand (${scopeAccounts.length})`
                   : zh
                     ? '收起'
                     : 'Collapse'}
@@ -1307,49 +1325,14 @@ export function MinimalInboxPage() {
           </div>
         )}
 
-        {vipAccounts.length === 0 ? (
-          /* 没有 VIP 账号时完全保持原版单网格布局 */
-          <div
-            className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}${accountsCollapsed ? ' is-collapsed' : ''}`}
-          >
-            {filteredAccountList.map(renderAccountCard)}
-            {filterQuery && filteredAccountList.length === 0 && (
-              <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
-            )}
-          </div>
-        ) : (
-          <div className={`minimal-account-groups${accountsCollapsed ? ' is-collapsed' : ''}`}>
-            {filteredVip.length > 0 && (
-              <div className="minimal-vip-zone">
-                <div className="minimal-vip-zone-head">
-                  <span className="minimal-vip-zone-title">
-                    <CrownFilled /> VIP
-                  </span>
-                  <span className="minimal-vip-zone-count">{filteredVip.length}</span>
-                </div>
-                <div className={`minimal-account-grid${filteredVip.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}`}>
-                  {filteredVip.map(renderAccountCard)}
-                </div>
-              </div>
-            )}
-            {filteredRegular.length > 0 && (
-              <div className="minimal-regular-zone">
-                {filteredVip.length > 0 && (
-                  <div className="minimal-zone-head">
-                    <span>{zh ? '普通邮箱' : 'Regular mailboxes'}</span>
-                    <span className="minimal-zone-count">{filteredRegular.length}</span>
-                  </div>
-                )}
-                <div className={`minimal-account-grid${filteredRegular.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}`}>
-                  {filteredRegular.map(renderAccountCard)}
-                </div>
-              </div>
-            )}
-            {filterQuery && filteredAccountList.length === 0 && (
-              <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
-            )}
-          </div>
-        )}
+        <div
+          className={`minimal-account-grid${scopeAccounts.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}${accountsCollapsed ? ' is-collapsed' : ''}`}
+        >
+          {filteredAccountList.map(renderAccountCard)}
+          {filterQuery && filteredAccountList.length === 0 && (
+            <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
+          )}
+        </div>
       </aside>
 
       {/* 右侧收件箱列表或邮件详情 */}
@@ -1391,8 +1374,10 @@ export function MinimalInboxPage() {
                 <h2 className="minimal-inbox-title">
                   {activeFolder
                     ? `${activeAccount?.email ?? ''} · ${folderLabel(activeFolder)}`
-                    : isAll || !activeAccount
-                      ? zh
+                    : isAll && hasVipAccounts && vipMode
+                      ? `VIP · ${zh ? (allView === 'everything' ? '全部邮件' : allView === 'inbox' ? '全部收件箱' : allView === 'junk' ? '全部垃圾邮件' : '全部已删除') : allView === 'everything' ? 'All mail' : allView === 'inbox' ? 'All inboxes' : allView === 'junk' ? 'All junk' : 'All deleted'}`
+                      : isAll || !activeAccount
+                        ? zh
                         ? allView === 'everything'
                           ? '全部邮件'
                           : allView === 'inbox'
@@ -1567,38 +1552,8 @@ export function MinimalInboxPage() {
             </div>
             </div>
 
-            {hasSplitMessages ? (
-              <>
-                <div className="minimal-mail-group-head is-vip">
-                  <span className="minimal-mail-group-title">
-                    <CrownFilled /> VIP {zh ? '邮件' : 'mail'}
-                  </span>
-                  {vipUnread > 0 && (
-                    <span className="minimal-mail-group-unread">
-                      {zh ? `${vipUnread > 99 ? '99+' : vipUnread} 未读` : `${vipUnread > 99 ? '99+' : vipUnread} unread`}
-                    </span>
-                  )}
-                </div>
-                {renderMessageResults(vipMessagesQuery, true)}
-                <MessageLoadMoreFooter query={vipMessagesQuery} zh={zh} />
-
-                <div className="minimal-mail-group-head is-regular">
-                  <span className="minimal-mail-group-title">{zh ? '普通邮箱邮件' : 'Regular mail'}</span>
-                  {regularUnread > 0 && (
-                    <span className="minimal-mail-group-unread">
-                      {zh ? `${regularUnread > 99 ? '99+' : regularUnread} 未读` : `${regularUnread > 99 ? '99+' : regularUnread} unread`}
-                    </span>
-                  )}
-                </div>
-                {renderMessageResults(regularMessagesQuery, true)}
-                <MessageLoadMoreFooter query={regularMessagesQuery} zh={zh} />
-              </>
-            ) : (
-              <>
-                {renderMessageResults(singleMessagesQuery, isAll && multipleAccounts)}
-                <MessageLoadMoreFooter query={singleMessagesQuery} zh={zh} />
-              </>
-            )}
+            {renderMessageResults(messagesQuery, isAll && multipleAccounts)}
+            <MessageLoadMoreFooter query={messagesQuery} zh={zh} />
           </>
         )}
       </section>

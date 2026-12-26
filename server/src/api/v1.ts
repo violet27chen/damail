@@ -372,6 +372,7 @@ export const v1Routes = new Hono<AppEnv>()
       .object({
         view: z.string().optional(),
         account: z.number().int().optional(),
+        vip: z.boolean().optional(),
         folder: z.number().int().optional(),
         q: z.string().max(MAX_QUERY_LENGTH, { error: queryTooLong }).optional(),
       })
@@ -381,6 +382,7 @@ export const v1Routes = new Hono<AppEnv>()
       scope,
       view: input.view && THREAD_VIEWS.has(input.view as View) ? (input.view as View) : undefined,
       accountId: input.account,
+      vip: input.vip,
       folderId: input.folder,
       q: input.q,
     });
