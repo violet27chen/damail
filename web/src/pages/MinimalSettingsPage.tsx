@@ -1,19 +1,56 @@
-import { ArrowLeftOutlined, LogoutOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Flex } from 'antd';
+import { Alert, App, Button, Flex, Form, Input } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../api';
 import { useLocale } from '../i18n';
 import { publishIdentity } from '../lib/liveSession';
 import { AccountsPage } from './settings/AccountsPage';
 
-/** 极简设置页：仅保留账号管理，并在免登录开启时给出明确警告 */
+/** 免登录模式下，每次进入设置都要验证管理员密码。 */
 export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const locale = useLocale();
   const zh = locale === 'zh-CN';
+  const [ttlMs, setTtlMs] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!ttlMs) return;
+    const timer = window.setTimeout(() => setTtlMs(null), ttlMs);
+    const onPageHide = () => setTtlMs(null);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', onPageHide);
+      qc.removeQueries({ queryKey: ['admin-accounts'] });
+      void api('/api/auth/management', { method: 'DELETE' }).catch(() => {});
+    };
+  }, [ttlMs, qc]);
+
+  const unlock = async ({ password }: { password: string }) => {
+    setPending(true);
+    setError('');
+    try {
+      const grant = await api<{ ttlMs: number }>('/api/auth/management', { method: 'POST', body: { password } });
+      if (mounted.current) setTtlMs(grant.ttlMs);
+      else await api('/api/auth/management', { method: 'DELETE' });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPending(false);
+    }
+  };
 
   const logout = async () => {
     try {
@@ -37,24 +74,37 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
             {zh ? '退出登录' : 'Sign out'}
           </Button>
         )}
+        {noAuth && ttlMs && (
+          <Button icon={<LockOutlined />} onClick={() => setTtlMs(null)}>
+            {zh ? '锁定设置' : 'Lock settings'}
+          </Button>
+        )}
       </Flex>
 
-      {noAuth && (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 16, borderRadius: 10 }}
-          title={zh ? '免登录已开启，局域网内任何人都能查看全部邮箱' : 'No-auth mode is enabled; anyone on your LAN can view all mailboxes'}
-          description={
-            zh
-              ? '当前设置了 DAMAIL_NO_AUTH=true，请仅在可信局域网内使用，切勿将此服务暴露到公网。'
-              : 'DAMAIL_NO_AUTH=true is active. Use only on a trusted LAN and never expose this instance to the public internet.'
-          }
-        />
-      )}
-
       <div className="minimal-settings-card">
-        <AccountsPage minimal />
+        {noAuth && !ttlMs ? (
+          <Form
+            layout="vertical"
+            onFinish={unlock}
+            disabled={pending}
+            style={{ maxWidth: 400, margin: '32px auto', padding: '0 24px' }}
+          >
+            <h2>{zh ? '账号管理' : 'Manage accounts'}</h2>
+            <Form.Item
+              name="password"
+              label={zh ? '管理密码' : 'Administrator password'}
+              rules={[{ required: true, message: zh ? '请输入管理密码' : 'Enter the administrator password' }]}
+            >
+              <Input.Password autoFocus autoComplete="current-password" maxLength={200} />
+            </Form.Item>
+            {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
+            <Button block type="primary" htmlType="submit" loading={pending}>
+              {zh ? '解锁设置' : 'Unlock settings'}
+            </Button>
+          </Form>
+        ) : (
+          <AccountsPage minimal />
+        )}
       </div>
     </div>
   );

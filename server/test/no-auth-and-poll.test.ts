@@ -108,9 +108,53 @@ describe('DAMAIL_NO_AUTH=true', () => {
     assert.match(interactionHtml, /\/login"/);
   });
 
+  test('免登录可查看邮箱和邮件，但账号管理需要管理员密码，锁定后再次拒绝修改', async () => {
+    const web = new Browser(env.base);
+    const id = env.accounts.work.id;
+    const account = `/api/admin/accounts/${id}`;
+    await web.request('/api/auth/status');
+    const patch = webPost('PATCH', { name: 'blocked' });
+    for (const [path, method] of [
+      ['/api/admin/accounts', 'POST'],
+      ['/api/admin/accounts/test', 'POST'],
+      ['/api/admin/accounts/order', 'PUT'],
+      [account, 'PATCH'],
+      [account, 'DELETE'],
+      [`${account}/signature`, 'PUT'],
+      [`${account}/folders/enable-all`, 'POST'],
+      [`${account}/auto-sync-folders`, 'PUT'],
+      ['/api/admin/folders/1', 'PATCH'],
+      ['/api/admin/proxies/1', 'DELETE'],
+      ['/api/admin/oauth/google', 'PUT'],
+      ['/api/oauth/google/start', 'GET'],
+    ] as const) {
+      const res = await web.request(path, method === 'GET' ? {} : webPost(method, {}));
+      assert.equal(res.status, 403, `${method} ${path}`);
+    }
+    assert.equal((await web.request('/api/admin/accounts/vault')).status, 200);
+    assert.equal((await web.request(`${account}/password`)).status, 200);
+    assert.equal((await web.request(`${account}/sync`, webPost('POST', {}))).status, 409); // 测试环境禁用同步
+    assert.equal((await web.request('/api/auth/management', webPost('POST', { password: 'wrong' }))).status, 403);
+    assert.equal((await web.request(account, patch)).status, 403);
+    const grant = await web.request('/api/auth/management', webPost('POST', { password: PASSWORD }));
+    assert.equal(grant.status, 200);
+    assert.equal(grant.headers.get('cache-control'), 'no-store');
+    assert.equal((await web.request(account, webPost('PATCH', { name: 'managed' }))).status, 200);
+    const other = new Browser(env.base);
+    await other.request('/api/auth/status');
+    other.cookies.set('dm_management', web.cookies.get('dm_management')!);
+    assert.equal((await other.request(account, patch)).status, 403);
+    assert.equal((await web.request('/api/auth/management', webPost('DELETE', {}))).status, 200);
+    assert.equal((await web.request(account, patch)).status, 403);
+    assert.equal((await web.request('/api/v1/messages')).status, 200);
+    const row = await env.db.query.accounts.findFirst({ where: eq(env.schema.accounts.id, id) });
+    assert.equal(row?.name, 'managed');
+  });
+
   test('秒级同步间隔支持 5/10/30 秒并持久化，小于 5 秒返回 400', async () => {
     const web = new Browser(env.base);
     await web.request('/api/auth/status');
+    assert.equal((await web.request('/api/auth/management', webPost('POST', { password: PASSWORD }))).status, 200);
 
     for (const sec of [5, 10, 30]) {
       const res = await web.request(`/api/admin/accounts/${env.accounts.work.id}`, webPost('PATCH', { pollIntervalSec: sec }));
