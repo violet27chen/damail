@@ -370,7 +370,7 @@
     shadow.innerHTML = `
       <style>
         .card {
-          position: fixed; right: 16px; bottom: 16px; width: 290px;
+          position: fixed; right: 20px; bottom: 76px; width: 290px;
           background: #ffffff; color: #0f172a; border-radius: 14px;
           box-shadow: 0 10px 32px rgba(15, 23, 42, 0.22);
           border: 1px solid rgba(15, 23, 42, 0.12);

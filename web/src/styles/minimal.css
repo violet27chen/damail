@@ -1780,3 +1780,239 @@
   color: #bae0ff !important;
   background: #1e3352 !important;
 }
+
+/* 自动登录扩展推荐横幅：显眼但不臃肿，支持一键直接下载 */
+.minimal-ext-promo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, #eff6ff 0%, #eef4ff 45%, #fffbeb 100%);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
+  box-sizing: border-box;
+}
+
+.minimal-ext-promo-icon {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 25px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.minimal-ext-promo-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.minimal-ext-promo-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+
+.minimal-ext-promo-desc {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.55;
+}
+
+.minimal-ext-promo-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.minimal-ext-promo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+  transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.minimal-ext-promo-btn:hover {
+  color: #ffffff;
+  filter: brightness(1.05);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.34);
+}
+
+.minimal-ext-promo-btn:active {
+  transform: translateY(1px);
+}
+
+.minimal-ext-promo-close {
+  color: #64748b;
+}
+
+[data-theme='dark'] .minimal-ext-promo {
+  background: linear-gradient(120deg, #17253b 0%, #1e293b 55%, #2b2410 100%);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+[data-theme='dark'] .minimal-ext-promo-title {
+  color: #f1f5f9;
+}
+
+[data-theme='dark'] .minimal-ext-promo-desc {
+  color: #94a3b8;
+}
+
+@media (max-width: 900px) {
+  .minimal-ext-promo {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+  }
+
+  .minimal-ext-promo-body {
+    flex: 1 1 calc(100% - 64px);
+  }
+
+  .minimal-ext-promo-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .minimal-ext-promo-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* 自动登录扩展推荐横幅：显眼但不臃肿，支持一键直接下载 */
+.minimal-ext-promo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, #eff6ff 0%, #eef4ff 45%, #fffbeb 100%);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
+  box-sizing: border-box;
+}
+
+.minimal-ext-promo-icon {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 25px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.minimal-ext-promo-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.minimal-ext-promo-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+
+.minimal-ext-promo-desc {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.55;
+}
+
+.minimal-ext-promo-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.minimal-ext-promo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+  transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.minimal-ext-promo-btn:hover {
+  color: #ffffff;
+  filter: brightness(1.05);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.34);
+}
+
+.minimal-ext-promo-btn:active {
+  transform: translateY(1px);
+}
+
+.minimal-ext-promo-close {
+  color: #64748b;
+}
+
+[data-theme='dark'] .minimal-ext-promo {
+  background: linear-gradient(120deg, #17253b 0%, #1e293b 55%, #2b2410 100%);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+[data-theme='dark'] .minimal-ext-promo-title {
+  color: #f1f5f9;
+}
+
+[data-theme='dark'] .minimal-ext-promo-desc {
+  color: #94a3b8;
+}
+
+@media (max-width: 900px) {
+  .minimal-ext-promo {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+  }
+
+  .minimal-ext-promo-body {
+    flex: 1 1 calc(100% - 64px);
+  }
+
+  .minimal-ext-promo-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .minimal-ext-promo-btn {
+    flex: 1 1 auto;
+  }
+}

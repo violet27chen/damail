@@ -2,6 +2,7 @@ import {
   ArrowLeftOutlined,
   CheckOutlined,
   ChromeOutlined,
+  CloseOutlined,
   CopyOutlined,
   CrownFilled,
   DesktopOutlined,
@@ -255,6 +256,19 @@ export function MinimalInboxPage() {
   const [retryingAccountId, setRetryingAccountId] = useState<number | null>(null);
   const [markingRead, setMarkingRead] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [extPromoDismissed, setExtPromoDismissed] = useState(() => {
+    try {
+      return localStorage.getItem('damail_ext_promo_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const dismissExtPromo = () => {
+    setExtPromoDismissed(true);
+    try {
+      localStorage.setItem('damail_ext_promo_dismissed', '1');
+    } catch {}
+  };
   const markedReadRef = useRef(new Set<number>());
 
   const refreshMs = resolveRefreshIntervalMs(accountList, activeAccount ? activeAccount.id : null, defaultPollSec);
@@ -1247,6 +1261,45 @@ export function MinimalInboxPage() {
 
   return (
     <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
+      {parsedMessageId === null && !extPromoDismissed && (
+        <section className="minimal-ext-promo" aria-label={zh ? '浏览器自动登录扩展推荐' : 'Browser auto-login extension'}>
+          <div className="minimal-ext-promo-icon" aria-hidden="true">
+            <ChromeOutlined />
+          </div>
+          <div className="minimal-ext-promo-body">
+            <div className="minimal-ext-promo-title">
+              {zh ? '装个浏览器扩展，登录谷歌不用手输密码' : 'One-click Google login browser extension'}
+            </div>
+            <div className="minimal-ext-promo-desc">
+              {zh
+                ? '在谷歌登录页右下角点「开始登录」选一个账号，自动输邮箱、密码、身份验证码直接进账号；所有账号动态验证码都能实时查看、点击复制。'
+                : 'Click "开始登录" in the bottom-right widget on any Google sign-in page to auto-fill email, password and TOTP. Live TOTP codes for all accounts.'}
+            </div>
+          </div>
+          <div className="minimal-ext-promo-actions">
+            <a
+              className="minimal-ext-promo-btn"
+              href="/downloads/damail-vip-login-extension.zip"
+              download="706-谷歌邮箱助手.zip"
+            >
+              <DownloadOutlined aria-hidden="true" />
+              <span>{zh ? '下载自动登录扩展' : 'Download extension'}</span>
+            </a>
+            <Button size="middle" onClick={() => setDownloadOpen(true)}>
+              {zh ? '安装说明' : 'Setup guide'}
+            </Button>
+            <Button
+              type="text"
+              size="small"
+              className="minimal-ext-promo-close"
+              icon={<CloseOutlined />}
+              aria-label={zh ? '关闭扩展推荐' : 'Dismiss'}
+              title={zh ? '不再显示此推荐（可随时点工具栏「自动登录扩展」下载）' : 'Hide this banner'}
+              onClick={dismissExtPromo}
+            />
+          </div>
+        </section>
+      )}
       {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
       <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
@@ -1426,7 +1479,7 @@ export function MinimalInboxPage() {
                   {zh ? '一键已读' : 'Mark read'}
                 </Button>
                 <Button size="middle" icon={<DownloadOutlined />} onClick={() => setDownloadOpen(true)}>
-                  {zh ? '客户端 / 扩展' : 'Apps & ext'}
+                  {zh ? '自动登录扩展' : 'Auto-login ext'}
                 </Button>
                 <Button
                   size="middle"
