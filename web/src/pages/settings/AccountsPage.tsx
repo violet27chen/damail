@@ -197,12 +197,11 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
   const groups = useProxyGroups();
   const proxyNames = new Map(proxies.data?.map((p) => [p.id, p.name]));
   const groupNames = new Map(groups.data?.groups.map((g) => [g.id, g.name]));
-  const proxyLabel = (id: number | null, groupId?: number | null) =>
-    id && proxyNames.has(id)
-      ? `${t.accounts.proxy} · ${proxyNames.get(id)}`
-      : groupId && groupNames.has(groupId)
-        ? `${zh ? '代理组' : 'Proxy group'} · ${groupNames.get(groupId)}`
-        : null;
+  const proxyLabel = (id: number | null, groupId?: number | null) => {
+    if (groupId) return `${zh ? '代理组（自动选节点）' : 'Proxy group (auto)'} · ${groupNames.get(groupId) ?? `#${groupId}`}`;
+    if (id) return `${t.accounts.proxy} · ${proxyNames.get(id) ?? `#${id}`}`;
+    return null;
+  };
   const accounts = useQuery({ queryKey: ['admin-accounts'], queryFn: () => api<Account[]>('/api/admin/accounts') });
   const defaultPoll = useSyncDefaults().data?.pollIntervalSec;
   const [editing, setEditing] = useState<Account | null>(null);
@@ -273,7 +272,9 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
           render: (_, a) => (
             <Flex vertical>
               <Typography.Text strong>{a.name}</Typography.Text>
-              {a.proxyId && <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{proxyLabel(a.proxyId, a.proxyGroupId)}</Typography.Text>}
+              {proxyLabel(a.proxyId, a.proxyGroupId) && (
+                <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{proxyLabel(a.proxyId, a.proxyGroupId)}</Typography.Text>
+              )}
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {a.email}
                 <RegionBadge region={a.region} locale={locale} />
@@ -505,7 +506,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                         )}
                       </div>
                       <div className="mobile-entity-sub">{a.email}</div>
-                      {a.proxyId && <div className="mobile-entity-sub">{proxyLabel(a.proxyId, a.proxyGroupId)}</div>}
+                      {proxyLabel(a.proxyId, a.proxyGroupId) && <div className="mobile-entity-sub">{proxyLabel(a.proxyId, a.proxyGroupId)}</div>}
                       {a.description && (
                         <div className="mobile-entity-sub" style={{ marginTop: 2 }} title={a.description}>
                           {a.description}

@@ -40,7 +40,7 @@ export function ProxyField({ help, withGroups }: { help: ReactNode; withGroups?:
             allowClear
             showSearch
             optionFilterProp="label"
-            placeholder={t.accounts.direct}
+            placeholder={withGroups ? (zh ? '固定节点（选了代理组可留空）' : 'Fixed node (optional)') : t.accounts.direct}
             options={options}
             style={{ minWidth: 0, flex: 1 }}
             onChange={(v) => {
