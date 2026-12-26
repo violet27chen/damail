@@ -1529,6 +1529,7 @@ function MinimalDetailCard({
             loading={loading}
             onOriginal={() => setShowOriginal(true)}
             onRetranslate={() => void translate(true)}
+            defaultAllowRemote
           />
         ) : (
           <EmailBody key={detail.id} message={detail} defaultAllowRemote />

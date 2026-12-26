@@ -311,7 +311,7 @@ function ChannelModal({ channel, onCancel, onOk }: { channel: ChannelDraft; onCa
         await api<{ models: string[]; syncedAt: string }>('/api/admin/ai/models/sync', { method: 'POST', body: { channel: toChannelInput(draft()) } }),
       );
     } catch (e) {
-      message.error((e as Error).message);
+      message.error((e as Error).message, 7);
     } finally {
       setSyncing(false);
     }
@@ -642,7 +642,7 @@ export function AiSettingsPage() {
       message.success(t.common.saved);
       await Promise.all([qc.invalidateQueries({ queryKey: ['ai-settings'] }), qc.invalidateQueries({ queryKey: ['assistant-models'] })]);
     } catch (e) {
-      message.error((e as Error).message);
+      message.error((e as Error).message, 7);
     } finally {
       setSaving(false);
     }

@@ -39,12 +39,14 @@ export function TranslationView({
   loading,
   onOriginal,
   onRetranslate,
+  defaultAllowRemote = false,
 }: {
   message: MessageDetail;
   translation: Translation;
   loading: boolean;
   onOriginal: () => void;
   onRetranslate: () => void;
+  defaultAllowRemote?: boolean;
 }) {
   const { token } = theme.useToken();
   // 正文组件按 message 生成 iframe 内容，换成新对象会重新加载，要记住
@@ -76,7 +78,7 @@ export function TranslationView({
           </Typography.Link>
         </Space>
       </Flex>
-      <EmailBody message={translated} />
+      <EmailBody message={translated} defaultAllowRemote={defaultAllowRemote} />
     </>
   );
 }

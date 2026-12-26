@@ -79,6 +79,20 @@ export function MinimalSettingsPage({ noAuth }: { noAuth: boolean }) {
         />
       )}
 
+      {tab === 'ai' && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 14, borderRadius: 10 }}
+          title={zh ? '配置翻译模型的几点提示' : 'Tips for configuring translation models'}
+          description={
+            zh
+              ? '1. 保存时请确保已选好「默认渠道」和「默认模型」（翻译若单独指定渠道，也必须填翻译模型），否则后端会返回 400 拒绝保存。2. 「同步模型」若报错 400，多半是平台不支持自动拉取模型列表，直接在模型输入框里手填模型名（如 tencent/Hunyuan-MT-7B）再保存即可，不影响翻译使用。'
+              : '1. Pick a default channel and default model before saving (or fill in the translation model when overriding). 2. If model sync fails, just type the model name manually — sync failure does not affect translation.'
+          }
+        />
+      )}
+
       <div className="minimal-settings-card">
         {tab === 'proxies' ? <ProxiesPage /> : tab === 'ai' ? <AiSettingsPage /> : <AccountsPage minimal />}
       </div>
