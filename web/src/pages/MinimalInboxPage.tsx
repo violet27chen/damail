@@ -1602,7 +1602,7 @@ export function MinimalInboxPage() {
         </div>
         <p className="minimal-download-tip">
           {zh
-            ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。用法：所有账号点「自动登录」后无需手动操作，自动输邮箱、密码、身份验证码进账号（遇到其他验证方式自动点「试试其他方式」找身份验证器；遇到人机验证会停下并在页面顶部提示你手动通过后继续）。'
+            ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。用法：打开谷歌登录界面后，点页面右下角的「自动登录」悬浮卡片上的「开始登录」选一个账号即可全自动登录进账号（该卡片只在谷歌登录界面出现，离开自动消失）。遇到其它验证方式自动点「试试其他方式」找身份验证器；遇到人机验证会停下并在页面顶部提示你手动通过后继续。'
             : 'Extension setup/update: unzip over the old folder, open chrome://extensions, enable Developer mode, then Load unpacked (first time) or click Reload on the extension card. Click "自动登录" on any account to run email, password and authenticator-code steps automatically until signed in; you can also click codes or emails to copy them. VIP passwords stay hidden on the web.'}
         </p>
         <p className="minimal-download-tip">

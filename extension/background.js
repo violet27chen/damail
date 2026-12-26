@@ -18,6 +18,12 @@ function apiHeaders() {
   return { 'x-damail': '1', 'x-damail-vip-ext': '1' };
 }
 
+async function resolveServerUrl(preferred) {
+  if (preferred && String(preferred).trim()) return String(preferred).trim().replace(/\/+$/, '');
+  const { serverUrl } = await chrome.storage.local.get('serverUrl');
+  return String(serverUrl || 'http://172.18.27.24:8787').trim().replace(/\/+$/, '');
+}
+
 async function getMeta() {
   const data = await chrome.storage.session.get(SESSION_KEY);
   return data[SESSION_KEY] || null;
@@ -227,11 +233,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'START_AUTO_LOGIN') {
     (async () => {
       try {
+        const tabId = msg.tabId || (sender.tab && sender.tab.id);
+        if (!tabId) {
+          sendResponse({ ok: false, error: '找不到目标标签页' });
+          return;
+        }
         const meta = {
-          tabId: msg.tabId,
+          tabId,
           accountId: msg.accountId,
           email: msg.email,
-          serverUrl: String(msg.serverUrl || 'http://172.18.27.24:8787').replace(/\/+$/, ''),
+          serverUrl: await resolveServerUrl(msg.serverUrl),
           startedAt: Date.now(),
           fills: 0,
           lastFillAt: 0,
@@ -240,6 +251,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           lastOtherWayAt: 0,
           pausedReason: null,
           bannerShown: false,
+          lastError: '',
         };
         await fetchPassword(meta);
         await saveMeta(meta);
@@ -254,6 +266,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'EXT_LIST_ACCOUNTS') {
+    (async () => {
+      try {
+        const server = await resolveServerUrl();
+        const [accRes, vaultRes] = await Promise.all([
+          fetch(`${server}/api/v1/accounts`, { headers: apiHeaders(), credentials: 'omit', cache: 'no-store' }),
+          fetch(`${server}/api/admin/accounts/vault`, { headers: apiHeaders(), credentials: 'omit', cache: 'no-store' }).catch(() => null),
+        ]);
+        if (!accRes.ok) {
+          sendResponse({ ok: false, error: `拉取账号失败（${accRes.status}），请确认已连内网` });
+          return;
+        }
+        const list = await accRes.json();
+        const vaultData = vaultRes && vaultRes.ok ? await vaultRes.json() : { accounts: {} };
+        sendResponse({
+          ok: true,
+          serverUrl: server,
+          accounts: (Array.isArray(list) ? list : []).filter((a) => a && a.id && a.email),
+          vaultAccounts: vaultData.accounts || {},
+        });
+      } catch (err) {
+        sendResponse({ ok: false, error: `连不上平台：${err?.message || err}` });
+      }
+    })();
+    return true;
+  }
+
   if (msg.type === 'AUTO_STEP_TICK') {
     (async () => {
       const meta = await getMeta();
@@ -261,7 +300,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ active: false });
         return;
       }
-      sendResponse({ active: true, paused: Boolean(meta.pausedReason) });
+      sendResponse({
+        active: true,
+        email: meta.email,
+        pausedReason: meta.pausedReason || null,
+        lastError: meta.lastError || '',
+      });
       void driveStep(meta.tabId);
     })();
     return true;

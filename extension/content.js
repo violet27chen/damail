@@ -346,12 +346,349 @@
     if (host && host.parentNode) host.parentNode.removeChild(host);
   }
 
+  // ================= 右下角常驻自动登录悬浮卡片 =================
   let autoMode = false;
+  const WIDGET_HOST_ID = 'damail-login-widget-host';
+  let widgetMode = 'idle'; // idle | picking | running
+  let widgetCollapsed = false;
+  let widgetAccounts = [];
+  let widgetServerUrl = '';
+  let widgetFilter = '';
+  let widgetError = '';
+  let widgetLoading = false;
+  let lastTickInfo = {};
+
+  function buildWidgetHost() {
+    if (location.hostname !== 'accounts.google.com') return null;
+    let host = document.getElementById(WIDGET_HOST_ID);
+    if (host) return host;
+    host = document.createElement('div');
+    host.id = WIDGET_HOST_ID;
+    host.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;z-index:2147483646;';
+    (document.body || document.documentElement).appendChild(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <style>
+        .card {
+          position: fixed; right: 16px; bottom: 16px; width: 290px;
+          background: #ffffff; color: #0f172a; border-radius: 14px;
+          box-shadow: 0 10px 32px rgba(15, 23, 42, 0.22);
+          border: 1px solid rgba(15, 23, 42, 0.12);
+          font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+          overflow: hidden;
+        }
+        .hd {
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+        }
+        .hd.is-running { background: #eff6ff; border-bottom-color: #bfdbfe; }
+        .title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: #0f172a; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+        .dot.live { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,0.2); }
+        .min-btn { border: none; background: transparent; color: #64748b; font-size: 15px; cursor: pointer; padding: 0 4px; line-height: 1.2; }
+        .bd { padding: 12px 14px; }
+        .big-btn {
+          width: 100%; height: 38px; border: none; border-radius: 9px; cursor: pointer;
+          background: #2563eb; color: #ffffff; font-size: 14px; font-weight: 700;
+          font-family: inherit;
+        }
+        .big-btn:hover { background: #1d4ed8; }
+        .big-btn:disabled { opacity: 0.6; cursor: default; }
+        .pick-top { display: flex; gap: 6px; margin-bottom: 8px; }
+        .search {
+          flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 8px;
+          padding: 6px 9px; font-size: 12.5px; font-family: inherit; outline: none;
+        }
+        .search:focus { border-color: #2563eb; }
+        .back-btn {
+          flex: none; border: 1px solid #cbd5e1; background: #f8fafc; color: #475569;
+          border-radius: 8px; padding: 0 10px; font-size: 12px; cursor: pointer; font-family: inherit;
+        }
+        .list { max-height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+        .acc-btn {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          width: 100%; text-align: left; border: 1px solid #e2e8f0; background: #ffffff;
+          border-radius: 8px; padding: 8px 10px; cursor: pointer; font-family: inherit;
+        }
+        .acc-btn:hover { border-color: #2563eb; background: #f0f7ff; }
+        .acc-btn.is-vip { border-color: rgba(217,119,6,0.35); background: #fffbeb; }
+        .acc-email { font-size: 12px; font-weight: 700; color: #0f172a; word-break: break-all; }
+        .vip-tag {
+          flex: none; font-size: 10px; font-weight: 800; color: #92400e;
+          background: #fde68a; border-radius: 4px; padding: 1px 5px;
+        }
+        .hint { font-size: 12px; color: #64748b; line-height: 1.5; }
+        .err { font-size: 12px; color: #dc2626; line-height: 1.45; margin-top: 8px; word-break: break-word; }
+        .run-email { font-size: 12.5px; font-weight: 800; color: #0f172a; word-break: break-all; margin-bottom: 6px; }
+        .run-step { font-size: 12.5px; color: #1d4ed8; font-weight: 600; margin-bottom: 10px; line-height: 1.45; }
+        .run-step.paused { color: #b91c1c; }
+        .run-actions { display: flex; gap: 8px; }
+        .small-btn {
+          flex: 1; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+          border-radius: 8px; padding: 6px 0; font-size: 12.5px; font-weight: 600;
+          cursor: pointer; font-family: inherit;
+        }
+        .small-btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+      </style>
+      <div class="card" id="card">
+        <div class="hd" id="hd">
+          <div class="title"><span class="dot" id="dot"></span><span>自动登录</span></div>
+          <button class="min-btn" id="minBtn" type="button" title="收起/展开">−</button>
+        </div>
+        <div class="bd" id="bd"></div>
+      </div>
+    `;
+    shadow.getElementById('minBtn').addEventListener('click', () => {
+      widgetCollapsed = !widgetCollapsed;
+      renderWidget();
+    });
+    return host;
+  }
+
+  function renderWidget() {
+    const host = buildWidgetHost();
+    if (!host || !host.shadowRoot) return;
+    const s = host.shadowRoot;
+    const bd = s.getElementById('bd');
+    const hd = s.getElementById('hd');
+    const dot = s.getElementById('dot');
+    const minBtn = s.getElementById('minBtn');
+
+    hd.className = `hd${widgetMode === 'running' ? ' is-running' : ''}`;
+    dot.className = `dot${widgetMode === 'running' ? ' live' : ''}`;
+    minBtn.textContent = widgetCollapsed ? '＋' : '−';
+    bd.style.display = widgetCollapsed ? 'none' : 'block';
+    bd.innerHTML = '';
+    widgetError = widgetError || '';
+
+    if (widgetCollapsed) return;
+
+    if (widgetMode === 'idle') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'big-btn';
+      btn.id = 'startLoginBtn';
+      btn.textContent = widgetLoading ? '正在加载账号…' : '开始登录';
+      btn.disabled = widgetLoading;
+      btn.addEventListener('click', () => void enterPicking());
+      bd.appendChild(btn);
+      if (widgetError) {
+        const err = document.createElement('div');
+        err.className = 'err';
+        err.textContent = widgetError;
+        bd.appendChild(err);
+      }
+      return;
+    }
+
+    if (widgetMode === 'picking') {
+      const top = document.createElement('div');
+      top.className = 'pick-top';
+      const input = document.createElement('input');
+      input.className = 'search';
+      input.type = 'text';
+      input.placeholder = '搜索邮箱选一个账号…';
+      input.value = widgetFilter;
+      input.addEventListener('input', () => {
+        widgetFilter = input.value;
+        renderAccountRows(listEl);
+      });
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'back-btn';
+      back.textContent = '返回';
+      back.addEventListener('click', () => {
+        widgetMode = 'idle';
+        widgetError = '';
+        renderWidget();
+      });
+      top.appendChild(input);
+      top.appendChild(back);
+      bd.appendChild(top);
+
+      const listEl = document.createElement('div');
+      listEl.className = 'list';
+      bd.appendChild(listEl);
+      renderAccountRows(listEl);
+
+      if (widgetError) {
+        const err = document.createElement('div');
+        err.className = 'err';
+        err.textContent = widgetError;
+        bd.appendChild(err);
+      }
+      window.setTimeout(() => input.focus({ preventScroll: true }), 20);
+      return;
+    }
+
+    // running 状态
+    const emailEl = document.createElement('div');
+    emailEl.className = 'run-email';
+    emailEl.id = 'runEmail';
+    const stepEl = document.createElement('div');
+    stepEl.className = 'run-step';
+    stepEl.id = 'runStep';
+    const actions = document.createElement('div');
+    actions.className = 'run-actions';
+    const resumeBtn = document.createElement('button');
+    resumeBtn.type = 'button';
+    resumeBtn.className = 'small-btn primary';
+    resumeBtn.id = 'runResumeBtn';
+    resumeBtn.textContent = '继续自动登录';
+    resumeBtn.style.display = lastTickInfo.pausedReason ? '' : 'none';
+    resumeBtn.addEventListener('click', async () => {
+      try { await chrome.runtime.sendMessage({ type: 'AUTO_USER_RESUME', action: 'continue' }); } catch {}
+      void tickAuto();
+    });
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'small-btn';
+    cancelBtn.textContent = '取消登录';
+    cancelBtn.addEventListener('click', async () => {
+      try { await chrome.runtime.sendMessage({ type: 'STOP_AUTO_LOGIN' }); } catch {}
+      autoMode = false;
+      hideStatusBanner();
+      widgetMode = 'idle';
+      renderWidget();
+    });
+    actions.appendChild(resumeBtn);
+    actions.appendChild(cancelBtn);
+    bd.appendChild(emailEl);
+    bd.appendChild(stepEl);
+    bd.appendChild(actions);
+    updateRunningLabels();
+
+    function renderAccountRows(container) {
+      container.innerHTML = '';
+      const q = widgetFilter.trim().toLowerCase();
+      const list = widgetAccounts.filter((a) => !q || String(a.email).toLowerCase().includes(q));
+      if (!list.length) {
+        const h = document.createElement('div');
+        h.className = 'hint';
+        h.textContent = '没有匹配的邮箱';
+        container.appendChild(h);
+        return;
+      }
+      for (const a of list) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = `acc-btn${a.vip ? ' is-vip' : ''}`;
+        const em = document.createElement('span');
+        em.className = 'acc-email';
+        em.textContent = a.email;
+        item.appendChild(em);
+        if (a.vip) {
+          const tag = document.createElement('span');
+          tag.className = 'vip-tag';
+          tag.textContent = 'VIP';
+          item.appendChild(tag);
+        }
+        item.addEventListener('click', () => void startAccountFromWidget(a));
+        container.appendChild(item);
+      }
+    }
+  }
+
+  function updateRunningLabels() {
+    const host = document.getElementById(WIDGET_HOST_ID);
+    if (!host || !host.shadowRoot || widgetMode !== 'running') return;
+    const s = host.shadowRoot;
+    const emailEl = s.getElementById('runEmail');
+    const stepEl = s.getElementById('runStep');
+    const resumeBtn = s.getElementById('runResumeBtn');
+    if (!emailEl || !stepEl) return;
+
+    emailEl.textContent = lastTickInfo.email || '正在登录…';
+    const cur = detectCurrentStep();
+    const paused = lastTickInfo.pausedReason || '';
+    let text = '正在准备下一步…';
+    if (paused === 'captcha') text = '已暂停：请先完成人机验证后继续';
+    else if (paused === 'manual') text = '已暂停：请手动选择身份验证器方式';
+    else if (cur === 'password') text = '正在填入密码并进入下一步…';
+    else if (cur === 'totp') text = '正在填入身份验证码并验证…';
+    else if (cur === 'email') text = '正在填入邮箱并进入下一步…';
+    else text = '正在切换到身份验证器方式…';
+    if (lastTickInfo.lastError) text += `（${lastTickInfo.lastError}）`;
+    stepEl.textContent = text;
+    stepEl.className = `run-step${paused ? ' paused' : ''}`;
+    if (resumeBtn) resumeBtn.style.display = paused ? '' : 'none';
+  }
+
+  async function enterPicking() {
+    widgetLoading = true;
+    widgetError = '';
+    renderWidget();
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'EXT_LIST_ACCOUNTS' });
+      if (!res || !res.ok) throw new Error((res && res.error) || '拉取账号列表失败');
+      widgetServerUrl = res.serverUrl || '';
+      widgetAccounts = [...(res.accounts || [])].sort((a, b) => (b.vip ? 1 : 0) - (a.vip ? 1 : 0));
+      widgetMode = 'picking';
+    } catch (err) {
+      widgetError = err?.message || String(err);
+    } finally {
+      widgetLoading = false;
+      renderWidget();
+    }
+  }
+
+  async function startAccountFromWidget(account) {
+    widgetError = '';
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: 'START_AUTO_LOGIN',
+        fromPage: true,
+        accountId: account.id,
+        email: account.email,
+        serverUrl: widgetServerUrl,
+      });
+      if (!res || !res.ok) throw new Error((res && res.error) || '启动自动登录失败');
+      lastTickInfo = { email: account.email, pausedReason: null };
+      widgetMode = 'running';
+      autoMode = true;
+      renderWidget();
+      void tickAuto();
+    } catch (err) {
+      widgetError = err?.message || String(err);
+      renderWidget();
+    }
+  }
+
+  // 只在谷歌账号登录界面（accounts.google.com）出现右下角悬浮卡片
+  if (location.hostname === 'accounts.google.com') {
+    const mount = () => { if (location.hostname === 'accounts.google.com') renderWidget(); };
+    if (document.body) mount();
+    else document.addEventListener('DOMContentLoaded', mount, { once: true });
+    window.setInterval(() => {
+      if (location.hostname !== 'accounts.google.com') {
+        document.getElementById(WIDGET_HOST_ID)?.remove();
+        return;
+      }
+      if (!document.getElementById(WIDGET_HOST_ID)) renderWidget();
+      else if (widgetMode === 'running' && !widgetCollapsed) updateRunningLabels();
+    }, 1500);
+  }
+
   let autoTimer = null;
   async function tickAuto() {
     try {
       const res = await chrome.runtime.sendMessage({ type: 'AUTO_STEP_TICK' });
+      const wasActive = autoMode;
       autoMode = Boolean(res && res.active);
+      if (autoMode) {
+        lastTickInfo = res;
+        if (widgetMode !== 'running') {
+          widgetMode = 'running';
+          widgetCollapsed = false;
+          renderWidget();
+        } else {
+          updateRunningLabels();
+        }
+      } else if (wasActive) {
+        widgetMode = 'idle';
+        hideStatusBanner();
+        renderWidget();
+      }
     } catch {
       autoMode = false;
     }
@@ -391,6 +728,9 @@
       return false;
     }
     if (msg.type === 'AUTO_RESUME') {
+      widgetMode = 'running';
+      widgetCollapsed = false;
+      renderWidget();
       autoMode = true;
       void tickAuto();
       sendResponse({ ok: true });
