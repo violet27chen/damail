@@ -259,57 +259,109 @@
   display: none;
 }
 
-/* 普通邮箱 / VIP 独立视图切换胶囊，放在标题行内不额外占行 */
-.minimal-scope-switch {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.06);
-  margin-inline-start: 2px;
+/* 普通邮箱 / VIP 专属大页签切换：放在收件区正上方，一眼可见可切换 */
+.minimal-vip-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 680px;
+  padding: 5px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.06);
+  box-sizing: border-box;
 }
 
-.minimal-scope-btn {
+.minimal-vip-tab {
   appearance: none;
-  border: none;
-  background: transparent;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 22px;
-  padding: 0 10px;
-  border-radius: 999px;
-  cursor: pointer;
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  color: #334155;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 11px;
+  font-size: 14.5px;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  min-width: 0;
   white-space: nowrap;
 }
 
-.minimal-scope-btn:hover {
-  color: #0f172a;
+.minimal-vip-tab:hover {
+  border-color: #64748b;
+  background: #f1f5f9;
 }
 
-.minimal-scope-btn.is-active {
-  background: #ffffff;
-  color: #1d4ed8;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+.minimal-vip-tab:active {
+  transform: translateY(1px);
 }
 
-.minimal-scope-btn.is-vip {
-  color: #92400e;
+.minimal-vip-tab.is-active {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
 }
 
-.minimal-scope-btn.is-vip:hover {
+.minimal-vip-tab-icon {
+  font-size: 17px;
+  flex: none;
+}
+
+.minimal-vip-tab-count {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.09);
+  text-align: center;
+}
+
+.minimal-vip-tab.is-active .minimal-vip-tab-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+/* VIP 页签即使未选中也是醒目的金色，选中时加粗光晕 */
+.minimal-vip-tab.is-vip {
+  background: linear-gradient(135deg, #fef08a 0%, #fcd34d 50%, #fbbf24 100%);
+  border-color: #d97706;
+  color: #78350f;
+  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.2);
+}
+
+.minimal-vip-tab.is-vip:hover {
+  background: linear-gradient(135deg, #fde047 0%, #fbbf24 100%);
+  border-color: #b45309;
+}
+
+.minimal-vip-tab.is-vip .minimal-vip-tab-count {
+  background: rgba(120, 53, 15, 0.14);
   color: #78350f;
 }
 
-.minimal-scope-btn.is-vip.is-active {
-  background: linear-gradient(135deg, #fde68a 0%, #fbbf24 100%);
-  color: #78350f;
-  border: 1px solid #f59e0b;
-  box-shadow: 0 1px 4px rgba(217, 119, 6, 0.2);
+.minimal-vip-tab.is-vip.is-active {
+  background: linear-gradient(135deg, #facc15 0%, #f59e0b 100%);
+  border-color: #92400e;
+  border-width: 2px;
+  color: #451a03;
+  box-shadow:
+    0 0 0 3px rgba(251, 191, 36, 0.35),
+    0 4px 16px rgba(217, 119, 6, 0.35);
+}
+
+.minimal-vip-tab.is-vip.is-active .minimal-vip-tab-count {
+  background: rgba(120, 53, 15, 0.22);
+  color: #451a03;
 }
 
 .minimal-account-card {

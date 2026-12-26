@@ -5,6 +5,7 @@ import {
   CrownFilled,
   DesktopOutlined,
   DownloadOutlined,
+  InboxOutlined,
   EditOutlined,
   MobileOutlined,
   ExclamationCircleOutlined,
@@ -1243,6 +1244,34 @@ export function MinimalInboxPage() {
 
   return (
     <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
+      {hasVipAccounts && (
+        <div className="minimal-vip-tabs" role="tablist" aria-label={zh ? '切换邮箱视图' : 'Switch mailbox view'}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!vipMode}
+            title={zh ? '点击切换到普通邮箱视图' : 'Switch to regular mailboxes'}
+            className={`minimal-vip-tab${!vipMode ? ' is-active' : ''}`}
+            onClick={() => setScopeMode(false)}
+          >
+            <InboxOutlined className="minimal-vip-tab-icon" />
+            <span>{zh ? '普通邮箱' : 'Regular mailboxes'}</span>
+            <span className="minimal-vip-tab-count">{regularAccounts.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={vipMode}
+            title={zh ? '点击切换到 VIP 专属邮箱' : 'Switch to VIP mailboxes'}
+            className={`minimal-vip-tab is-vip${vipMode ? ' is-active' : ''}`}
+            onClick={() => setScopeMode(true)}
+          >
+            <CrownFilled className="minimal-vip-tab-icon" />
+            <span>{zh ? 'VIP 专属' : 'VIP Only'}</span>
+            <span className="minimal-vip-tab-count">{vipAccounts.length}</span>
+          </button>
+        </div>
+      )}
       {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
       <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
@@ -1251,28 +1280,6 @@ export function MinimalInboxPage() {
             <span className="minimal-accounts-count">
               {filterQuery ? `${filteredAccountList.length}/${scopeAccounts.length}` : scopeAccounts.length}
             </span>
-            {hasVipAccounts && (
-              <div className="minimal-scope-switch" role="tablist" aria-label={zh ? '邮箱分组' : 'Mailbox group'}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={!vipMode}
-                  className={`minimal-scope-btn${!vipMode ? ' is-active' : ''}`}
-                  onClick={() => setScopeMode(false)}
-                >
-                  {zh ? '普通邮箱' : 'Regular'}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={vipMode}
-                  className={`minimal-scope-btn is-vip${vipMode ? ' is-active' : ''}`}
-                  onClick={() => setScopeMode(true)}
-                >
-                  <CrownFilled /> VIP
-                </button>
-              </div>
-            )}
           </div>
           <div className="minimal-accounts-head-actions">
             {denseMailboxes && (
