@@ -506,7 +506,37 @@ export function MinimalInboxPage() {
     }
   };
 
-  const onCopyMailCode = async (messageId: number, code: string) => {
+  // 单封静默标已读：先本地乐观去掉未读样式，再同步到服务端与邮箱服务器，并刷新未读计数
+  const markOneRead = (messageId: number) => {
+    if (markedReadRef.current.has(messageId)) return;
+    markedReadRef.current.add(messageId);
+    qc.setQueriesData<{ pages: MessagePage[]; pageParams: unknown[] }>(
+      { queryKey: ['minimal-messages'] },
+      (old) =>
+        old?.pages
+          ? {
+              ...old,
+              pages: old.pages.map((p) => ({
+                ...p,
+                items: p.items.map((m) => (m.id === messageId ? { ...m, seen: true } : m)),
+              })),
+            }
+          : old,
+    );
+    void batchAction([messageId], 'read')
+      .then(() => {
+        void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
+        void qc.invalidateQueries({ queryKey: ['accounts'] });
+        void qc.invalidateQueries({ queryKey: ['folders'] });
+      })
+      .catch(() => {
+        markedReadRef.current.delete(messageId);
+        void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
+      });
+  };
+
+  const onCopyMailCode = async (messageId: number, code: string, isUnread = true) => {
+    if (isUnread) markOneRead(messageId);
     const ok = await copyText(code);
     if (ok) {
       message.success(zh ? `已复制验证码 ${code}` : `Copied code ${code}`);
@@ -1090,7 +1120,7 @@ export function MinimalInboxPage() {
                         size="small"
                         type={copiedKey === `mailcode:${detail.id}` ? 'primary' : 'default'}
                         icon={copiedKey === `mailcode:${detail.id}` ? <CheckOutlined /> : <CopyOutlined />}
-                        onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!)}
+                        onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!, false)}
                       >
                         {copiedKey === `mailcode:${detail.id}` ? (zh ? '已复制' : 'Copied') : zh ? '一键复制' : 'Copy code'}
                       </Button>
@@ -1374,7 +1404,7 @@ export function MinimalInboxPage() {
                               title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void onCopyMailCode(item.id, code);
+                                void onCopyMailCode(item.id, code, !item.seen);
                               }}
                             >
                               <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
