@@ -1173,6 +1173,25 @@
   border-bottom: 1px solid #f1f5f9;
 }
 
+.minimal-detail-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.minimal-detail-title-row .minimal-detail-subject {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.minimal-detail-title-row .ant-btn {
+  flex: none;
+  margin-top: 2px;
+}
+
 .minimal-detail-subject {
   margin: 0 0 12px;
   font-size: clamp(19px, 2.6vw, 23px);

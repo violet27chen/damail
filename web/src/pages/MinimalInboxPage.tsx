@@ -13,6 +13,7 @@ import {
   SearchOutlined,
   SettingOutlined,
   TagOutlined,
+  TranslationOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Flex, Input, Popover, Select, Spin, Tag } from 'antd';
@@ -28,8 +29,10 @@ import {
   type Folder,
   type MessageDetail,
   type MinimalMessageItem,
+  type Translation,
 } from '../api';
 import { EmailBody } from '../components/EmailBody';
+import { TranslationView } from '../components/Translation';
 import { RegionBadge, RegionFlag } from '../components/RegionBadge';
 import { SenderAvatar } from '../components/SenderAvatar';
 import { useAccounts, useFolders } from '../hooks/data';
@@ -37,6 +40,7 @@ import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
 import { folderLabel, formatAddress, formatSize, fullDate, shortDate, sortFolders } from '../lib/format';
 import { isAggregateFolder } from '../lib/folderTree';
+import { cacheTranslation } from '../lib/readerCache';
 import { findRegionPreset, formatRegionLabel } from '../lib/regions';
 import { formatIntervalLabel, resolveRefreshIntervalMs } from '../lib/minimalRefresh';
 import { useSyncDefaults } from './settings/AccountForm';
@@ -750,7 +754,6 @@ export function MinimalInboxPage() {
 
   const serverNow = nowMs + clockOffsetRef.current;
   const detail = parsedMessageId !== null ? detailQuery.data : undefined;
-  const detailCopied = detail ? copiedKey === `email:${detail.accountEmail}` : false;
 
   // 超过 8 个邮箱时启用更密列宽和筛选框；8 个及以内保持当前平铺原样
   const denseMailboxes = accountList.length > 8;
@@ -1087,70 +1090,12 @@ export function MinimalInboxPage() {
             ) : detailQuery.isError ? (
               <Alert type="error" showIcon title={detailQuery.error.message} />
             ) : detail ? (
-              <article className="minimal-detail-card">
-                <div className="minimal-detail-head">
-                  <h1 className="minimal-detail-subject">{detail.subject || (zh ? '(无主题)' : '(No subject)')}</h1>
-                  <div className="minimal-detail-meta">
-                    <span className="minimal-detail-meta-label">{zh ? '发件人' : 'From'}</span>
-                    <span className="minimal-detail-meta-val">
-                      {formatAddress({ name: detail.from.name ?? undefined, address: detail.from.address ?? undefined }) ||
-                        (zh ? '(未知发件人)' : '(Unknown)')}
-                    </span>
-                    <span className="minimal-detail-meta-label">{zh ? '收件邮箱' : 'Mailbox'}</span>
-                    <span className="minimal-detail-meta-val minimal-detail-mailbox">
-                      <span>{detail.accountEmail}</span>
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={detailCopied ? <CheckOutlined /> : <CopyOutlined />}
-                        aria-label={zh ? `复制 ${detail.accountEmail}` : `Copy ${detail.accountEmail}`}
-                        onClick={() => void onCopyEmail(detail.accountEmail)}
-                      >
-                        {detailCopied ? (zh ? '已复制' : 'Copied') : zh ? '复制' : 'Copy'}
-                      </Button>
-                    </span>
-                    <span className="minimal-detail-meta-label">{zh ? '时间' : 'Date'}</span>
-                    <span className="minimal-detail-meta-val">{fullDate(detail.date)}</span>
-                  </div>
-                  {detail.verificationCode && (
-                    <div className="minimal-detail-code-bar">
-                      <span className="minimal-detail-code-label">{zh ? '验证码' : 'Code'}</span>
-                      <span className="minimal-detail-code-val">{detail.verificationCode}</span>
-                      <Button
-                        size="small"
-                        type={copiedKey === `mailcode:${detail.id}` ? 'primary' : 'default'}
-                        icon={copiedKey === `mailcode:${detail.id}` ? <CheckOutlined /> : <CopyOutlined />}
-                        onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!, false)}
-                      >
-                        {copiedKey === `mailcode:${detail.id}` ? (zh ? '已复制' : 'Copied') : zh ? '一键复制' : 'Copy code'}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-                {detail.attachments.filter((a) => !a.inline).length > 0 && (
-                  <div className="minimal-detail-attachments">
-                    <PaperClipOutlined style={{ color: '#6b7280' }} />
-                    {detail.attachments
-                      .filter((a) => !a.inline)
-                      .map((att) => (
-                        <a
-                          key={att.index}
-                          href={attachmentUrl(detail.id, att.index, false)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ textDecoration: 'none' }}
-                        >
-                          <Tag icon={<DownloadOutlined />} style={{ cursor: 'pointer', marginInlineEnd: 0 }}>
-                            {att.filename || `attachment-${att.index + 1}`} ({formatSize(att.size)})
-                          </Tag>
-                        </a>
-                      ))}
-                  </div>
-                )}
-                <div className="minimal-detail-body">
-                  <EmailBody key={detail.id} message={detail} defaultAllowRemote />
-                </div>
-              </article>
+              <MinimalDetailCard
+                detail={detail}
+                copiedKey={copiedKey}
+                onCopyEmail={onCopyEmail}
+                onCopyMailCode={onCopyMailCode}
+              />
             ) : null}
           </div>
         ) : (
@@ -1444,5 +1389,151 @@ export function MinimalInboxPage() {
         )}
       </section>
     </div>
+  );
+}
+
+function MinimalDetailCard({
+  detail,
+  copiedKey,
+  onCopyEmail,
+  onCopyMailCode,
+}: {
+  detail: MessageDetail;
+  copiedKey: string | null;
+  onCopyEmail: (email: string) => Promise<void> | void;
+  onCopyMailCode: (messageId: number, code: string, isUnread?: boolean) => Promise<void> | void;
+}) {
+  const { message: toast } = App.useApp();
+  const qc = useQueryClient();
+  const zh = useLocale() === "zh-CN";
+  const [override, setOverride] = useState<Translation | null>(null);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setOverride(null);
+    setShowOriginal(false);
+  }, [detail.id]);
+
+  const translation = override ?? detail.translation ?? null;
+  const showingTranslation = Boolean(translation && !showOriginal);
+  const detailCopied = copiedKey === `email:${detail.accountEmail}`;
+
+  const translate = async (force = false) => {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const result = await api<Translation>(`/api/v1/messages/${detail.id}/translate`, {
+        method: "POST",
+        body: { force },
+      });
+      setOverride(result);
+      setShowOriginal(false);
+      cacheTranslation(qc, detail, result);
+      qc.setQueryData<MessageDetail>(["minimal-message", detail.id], (old) =>
+        old ? { ...old, translation: result } : old,
+      );
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <article className="minimal-detail-card">
+      <div className="minimal-detail-head">
+        <div className="minimal-detail-title-row">
+          <h1 className="minimal-detail-subject">
+            {showingTranslation && translation?.subject
+              ? translation.subject
+              : detail.subject || (zh ? "(无主题)" : "(No subject)")}
+          </h1>
+          <Button
+            size="small"
+            icon={<TranslationOutlined />}
+            loading={loading && !translation}
+            onClick={() => (translation ? setShowOriginal((v) => !v) : void translate())}
+          >
+            {loading && !translation
+              ? zh ? "翻译中…" : "Translating…"
+              : !translation
+                ? zh ? "翻译" : "Translate"
+                : showOriginal
+                  ? zh ? "看译文" : "Show translation"
+                  : zh ? "看原文" : "Show original"}
+          </Button>
+        </div>
+        <div className="minimal-detail-meta">
+          <span className="minimal-detail-meta-label">{zh ? "发件人" : "From"}</span>
+          <span className="minimal-detail-meta-val">
+            {formatAddress({ name: detail.from.name ?? undefined, address: detail.from.address ?? undefined }) ||
+              (zh ? "(未知发件人)" : "(Unknown)")}
+          </span>
+          <span className="minimal-detail-meta-label">{zh ? "收件邮箱" : "Mailbox"}</span>
+          <span className="minimal-detail-meta-val minimal-detail-mailbox">
+            <span>{detail.accountEmail}</span>
+            <Button
+              type="text"
+              size="small"
+              icon={detailCopied ? <CheckOutlined /> : <CopyOutlined />}
+              aria-label={zh ? `复制 ${detail.accountEmail}` : `Copy ${detail.accountEmail}`}
+              onClick={() => void onCopyEmail(detail.accountEmail)}
+            >
+              {detailCopied ? (zh ? "已复制" : "Copied") : zh ? "复制" : "Copy"}
+            </Button>
+          </span>
+          <span className="minimal-detail-meta-label">{zh ? "时间" : "Date"}</span>
+          <span className="minimal-detail-meta-val">{fullDate(detail.date)}</span>
+        </div>
+        {detail.verificationCode && (
+          <div className="minimal-detail-code-bar">
+            <span className="minimal-detail-code-label">{zh ? "验证码" : "Code"}</span>
+            <span className="minimal-detail-code-val">{detail.verificationCode}</span>
+            <Button
+              size="small"
+              type={copiedKey === `mailcode:${detail.id}` ? "primary" : "default"}
+              icon={copiedKey === `mailcode:${detail.id}` ? <CheckOutlined /> : <CopyOutlined />}
+              onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!, false)}
+            >
+              {copiedKey === `mailcode:${detail.id}` ? (zh ? "已复制" : "Copied") : zh ? "一键复制" : "Copy code"}
+            </Button>
+          </div>
+        )}
+      </div>
+      {detail.attachments.filter((a) => !a.inline).length > 0 && (
+        <div className="minimal-detail-attachments">
+          <PaperClipOutlined style={{ color: "#6b7280" }} />
+          {detail.attachments
+            .filter((a) => !a.inline)
+            .map((att) => (
+              <a
+                key={att.index}
+                href={attachmentUrl(detail.id, att.index, false)}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "none" }}
+              >
+                <Tag icon={<DownloadOutlined />} style={{ cursor: "pointer", marginInlineEnd: 0 }}>
+                  {att.filename || `attachment-${att.index + 1}`} ({formatSize(att.size)})
+                </Tag>
+              </a>
+            ))}
+        </div>
+      )}
+      <div className="minimal-detail-body">
+        {showingTranslation && translation ? (
+          <TranslationView
+            message={detail}
+            translation={translation}
+            loading={loading}
+            onOriginal={() => setShowOriginal(true)}
+            onRetranslate={() => void translate(true)}
+          />
+        ) : (
+          <EmailBody key={detail.id} message={detail} defaultAllowRemote />
+        )}
+      </div>
+    </article>
   );
 }
