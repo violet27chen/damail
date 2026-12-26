@@ -11,9 +11,11 @@
   if (window.__vipLoginHelperLoaded) return;
   window.__vipLoginHelperLoaded = true;
 
-  const SUBMITTED_AT_KEY = 'vipPwdSubmittedAt';
-  const LEFT_PWD_KEY = 'vipLeftPasswordStep';
   const BOUNCE_URL = 'https://accounts.google.com/';
+  // 守卫标记只存当前页面内存：F5 刷新或重新打开页面即自动清零，绝不误弹；
+  // 只有页内返回（SPA 历史回退 / 浏览器 bfcache 恢复）才保留标记并拦截。
+  let passwordSubmitted = false;
+  let leftPasswordStep = false;
   let bouncing = false;
   const knownPasswordInputs = new WeakSet();
 
@@ -108,8 +110,7 @@
   }
 
   function checkBounceGuard() {
-    if (bouncing) return;
-    if (sessionStorage.getItem(LEFT_PWD_KEY) !== '1') return;
+    if (bouncing || !leftPasswordStep) return;
     if (isPasswordStepUrl() || findPasswordInput()) bounceAway();
   }
 
@@ -117,26 +118,22 @@
     if (bouncing) return;
     // 出现邮箱输入页说明开始了新一轮登录，清掉上一次遗留的守卫标记
     if (findEmailInput()) {
-      sessionStorage.removeItem(SUBMITTED_AT_KEY);
-      sessionStorage.removeItem(LEFT_PWD_KEY);
+      passwordSubmitted = false;
+      leftPasswordStep = false;
       return;
     }
-    const submittedAt = sessionStorage.getItem(SUBMITTED_AT_KEY);
     // 必须真正离开密码页 URL（确认密码已验证通过并跳到下一步），才算走过密码步骤；
     // 密码错误留在 /challenge/pwd 或转圈后退回密码页都不算，绝不误弹。
-    if (
-      submittedAt &&
-      sessionStorage.getItem(LEFT_PWD_KEY) !== '1' &&
-      !isPasswordStepUrl() &&
-      !findPasswordInput()
-    ) {
-      sessionStorage.setItem(LEFT_PWD_KEY, '1');
+    if (passwordSubmitted && !leftPasswordStep && !isPasswordStepUrl() && !findPasswordInput()) {
+      leftPasswordStep = true;
     }
     checkBounceGuard();
   }, 300);
 
-  // 覆盖浏览器前进/后退缓存（bfcache）恢复页面不触发 DOM 变动的情况
-  window.addEventListener('pageshow', () => checkBounceGuard());
+  // 覆盖浏览器 bfcache 恢复（按返回键回到缓存页，JS 内存标记仍在）与 SPA 前进后退
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) checkBounceGuard();
+  });
   window.addEventListener('popstate', () => window.setTimeout(checkBounceGuard, 50));
 
   document.addEventListener(
@@ -170,21 +167,18 @@
 
   async function handleFill(msg) {
     // 用户主动点「填入」，清掉返回守卫标记，允许本次正常操作
-    sessionStorage.removeItem(LEFT_PWD_KEY);
+    leftPasswordStep = false;
     const pwd = findPasswordInput();
     if (pwd) {
       if (typeof msg.password !== 'string' || !msg.password) {
         return { ok: false, reason: 'no_password' };
       }
-      // 用户明确点了填入密码，先清除旧的返回守卫标记以便正常走完流程
-      sessionStorage.removeItem(SUBMITTED_AT_KEY);
-      sessionStorage.removeItem(LEFT_PWD_KEY);
       knownPasswordInputs.add(pwd);
       pwd.setAttribute('type', 'password');
       pwd.focus({ preventScroll: true });
       setValue(pwd, msg.password);
       pwd.blur();
-      sessionStorage.setItem(SUBMITTED_AT_KEY, String(Date.now()));
+      passwordSubmitted = true;
       window.setTimeout(() => {
         clickNext(['passwordNext']);
       }, 200);
