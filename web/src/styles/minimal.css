@@ -357,16 +357,26 @@
   font-weight: 500;
 }
 
-.minimal-account-region {
+/* 账号地区 + 代理地区绑成一组，不拆行，避免较长地区名把代理徽章挤到下一行 */
+.minimal-account-regions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.minimal-account-region {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
   border-radius: 6px;
   background: #f1f5f9;
   border: 1px solid #cbd5e1;
   color: #1e293b;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
@@ -380,13 +390,22 @@
 }
 
 .minimal-account-region-tag {
-  padding: 0 4px;
+  padding: 0 3px;
   border-radius: 4px;
   background: #2563eb;
   color: #ffffff;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 15px;
+}
+
+/* 多邮箱密集列宽下，邮箱地址也尽量不折行，保持卡片高度一致 */
+.minimal-account-grid.is-dense .minimal-account-email {
+  font-size: 12.5px;
+}
+
+.minimal-account-grid.is-dense .minimal-account-copy {
+  padding-inline: 6px;
 }
 
 .minimal-inbox-regions {

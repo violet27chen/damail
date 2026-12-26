@@ -300,7 +300,7 @@ export function MinimalInboxPage() {
     const manual = manualRegionOf(a);
     const proxy = proxyRegionOf(a);
     return (
-      <>
+      <span className="minimal-account-regions">
         {manual && (
           <RegionBadge
             region={manual}
@@ -330,7 +330,7 @@ export function MinimalInboxPage() {
                   : 'Detecting proxy region…'}
             </span>
           ))}
-      </>
+      </span>
     );
   };
 
