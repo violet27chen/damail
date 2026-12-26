@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { accounts, settings } from '../db/schema.js';
-import { fetchVia, proxyUrlById } from './proxy.js';
+import { describeProxyError, fetchVia, proxyUrlById } from './proxy.js';
 
 /** 经账号配置的代理出口检测到的地区（国家/地区代码 + 出口 IP），缓存 12 小时 */
 export type AccountGeo = {
@@ -156,7 +156,7 @@ export async function detectAccountGeo(accountId: number, opts: { force?: boolea
             region = result.region;
             ip = result.ip;
           } catch {
-            error = firstErr instanceof Error ? firstErr.message : String(firstErr);
+            error = describeProxyError(firstErr);
           }
         }
       }

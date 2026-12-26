@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseNodeInput, parseSubscription } from '../src/services/proxy-subscription.js';
+import { describeProxyError } from '../src/services/proxy.js';
 
 const uuid = '01234567-89ab-cdef-0123-456789abcdef';
 const encode = (value: string) => Buffer.from(value).toString('base64url');
@@ -95,4 +96,13 @@ test('parses single node JSON and keeps invalid UUID unsupported', () => {
   const invalid = parseSubscription(`vless://wrong@vless.example.com:443#Bad`);
   assert.equal(invalid.nodes.length, 0);
   assert.equal(invalid.skipped, 1);
+});
+
+test('explains upstream TLS failures instead of showing raw socket errors', () => {
+  const tls = describeProxyError(new Error('Client network socket disconnected before secure TLS connection was established'), 'upstream connect failed: connection refused');
+  assert.match(tls, /TLS\/SSL/);
+  assert.match(tls, /upstream connect failed/);
+  const upstream = describeProxyError(new Error('upstream connect failed: 由于目标计算机积极拒绝，无法连接。 (os error 10061)'));
+  assert.match(upstream, /节点上游/);
+  assert.match(describeProxyError(new Error('ECONNREFUSED')), /代理拒绝连接/);
 });

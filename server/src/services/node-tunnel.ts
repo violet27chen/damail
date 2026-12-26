@@ -12,7 +12,7 @@ import type { Proxy } from '../db/schema.js';
 
 // 一个正在使用的节点对应一个仅监听本机的 SOCKS5 入口。相同节点的邮箱共用入口，
 // 让 IMAP、SMTP、Graph 和 OAuth 都能沿用原来的代理连接逻辑。
-type Tunnel = { child?: ChildProcess; ready: Promise<string>; url?: string };
+type Tunnel = { child?: ChildProcess; ready: Promise<string>; url?: string; errors: string[] };
 const tunnels = new Map<string, Tunnel>();
 
 async function freePort() {
@@ -63,7 +63,7 @@ async function start(key: string, tunnel: Tunnel) {
     'allow-lan': false,
     'bind-address': '127.0.0.1',
     authentication: [`damail:${password}`],
-    'log-level': 'silent',
+    'log-level': 'warning',
     mode: 'rule',
     proxies: [{ ...node, name: 'mail' }],
     rules: ['MATCH,mail'],
@@ -75,7 +75,7 @@ async function start(key: string, tunnel: Tunnel) {
   const child = spawn(config.mihomoPath, ['-f', '-', '-d', directory], {
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
     windowsHide: true,
-    stdio: ['pipe', 'ignore', 'ignore'],
+    stdio: ['pipe', 'ignore', 'pipe'],
   });
   tunnel.child = child;
   const remove = () => {
@@ -92,6 +92,18 @@ async function start(key: string, tunnel: Tunnel) {
   });
   child.stdin.on('error', remove);
   child.stdin.end(JSON.stringify(settings));
+  // 只在内存里保留最近几条上游错误，用于解释节点 TLS/连接失败；过滤掉 UUID 等凭证
+  child.stderr?.on('data', (chunk: Buffer) => {
+    for (const line of chunk.toString('utf8').split('\n')) {
+      const s = line.trim();
+      if (!s || !/\[(WARN|ERROR)\]|upstream|TLS|handshake|certificate|connect failed|refused|timeout/i.test(s)) continue;
+      const safe = s
+        .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
+        .slice(0, 300);
+      tunnel.errors.push(safe);
+      if (tunnel.errors.length > 8) tunnel.errors.shift();
+    }
+  });
   for (let i = 0; i < 100 && tunnels.get(key) === tunnel; i++) {
     if (await ready(port, password)) {
       if (tunnels.get(key) !== tunnel) break;
@@ -110,6 +122,7 @@ export function nodeTunnel(proxy: Pick<Proxy, 'passwordEnc'>) {
   const running = tunnels.get(key);
   if (running) return running.ready;
   const tunnel: Tunnel = {
+    errors: [],
     ready: Promise.resolve().then(() => start(key, tunnel)).catch((err) => {
       if (tunnels.get(key) === tunnel) tunnels.delete(key);
       throw err;
@@ -117,6 +130,11 @@ export function nodeTunnel(proxy: Pick<Proxy, 'passwordEnc'>) {
   };
   tunnels.set(key, tunnel);
   return tunnel.ready;
+}
+
+/** 读取节点内核最近一条上游报错（仅内存，不含凭证） */
+export function nodeTunnelLastError(key: string | null | undefined) {
+  return key ? (tunnels.get(key)?.errors.at(-1) ?? null) : null;
 }
 
 export function stopNodeTunnel(key: string | null) {

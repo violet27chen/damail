@@ -1,5 +1,6 @@
 import net from 'node:net';
 import tls from 'node:tls';
+import { setTimeout as delay } from 'node:timers/promises';
 import { asc, eq, sql } from 'drizzle-orm';
 import { SocksClient } from 'socks';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -8,7 +9,7 @@ import { db } from '../db/index.js';
 import { accounts, proxies, type Proxy } from '../db/schema.js';
 import { decryptSecret, encryptSecret } from '../lib/crypto.js';
 import { L } from '../i18n/index.js';
-import { nodeTunnel, stopNodeTunnel } from './node-tunnel.js';
+import { nodeTunnel, nodeTunnelLastError, stopNodeTunnel } from './node-tunnel.js';
 
 export const PROXY_PROTOCOLS = ['http', 'https', 'socks5', 'socks4'] as const;
 export const isNode = (p: Pick<Proxy, 'protocol'>) => !PROXY_PROTOCOLS.some((s) => s === p.protocol);
@@ -197,35 +198,55 @@ export async function testProxy(proxy: Pick<Proxy, 'protocol' | 'host' | 'port' 
   const m = /^([\w.-]+):(\d{1,5})$/.exec(target.trim());
   if (!m) return { ok: false as const, error: L('目标地址格式应为 主机:端口，例如 imap.gmail.com:993', 'Target must be host:port, e.g. imap.gmail.com:993') };
   const started = Date.now();
-  try {
-    const host = m[1]!;
-    const port = Number(m[2]);
-    const socket = await openTunnel(await resolveProxy(proxy), host, port);
-    // SOCKS 入口可能在上游握手之前就确认成功。对隐式 TLS 端口验证到目标服务器的握手。
-    if (isNode(proxy) && [443, 465, 993, 995].includes(port)) {
-      const secure = tls.connect({ socket, ...(net.isIP(host) ? {} : { servername: host }) });
-      try {
-        await new Promise<void>((resolve, reject) => {
-          secure.setTimeout(15_000, () => reject(new Error('Proxy connection timed out')));
-          secure.once('secureConnect', resolve);
-          secure.once('error', reject);
-          secure.once('close', () => reject(new Error('Proxy connection closed')));
-        });
-      } finally {
-        secure.destroy();
+  const host = m[1]!;
+  const port = Number(m[2]);
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const socket = await openTunnel(await resolveProxy(proxy), host, port);
+      // SOCKS 入口可能在上游握手之前就确认成功。对隐式 TLS 端口验证到目标服务器的握手。
+      if (isNode(proxy) && [443, 465, 993, 995].includes(port)) {
+        const secure = tls.connect({ socket, ...(net.isIP(host) ? {} : { servername: host }) });
+        try {
+          await new Promise<void>((resolve, reject) => {
+            secure.setTimeout(15_000, () => reject(new Error('Proxy connection timed out')));
+            secure.once('secureConnect', resolve);
+            secure.once('error', reject);
+            secure.once('close', () => reject(new Error('Proxy connection closed')));
+          });
+        } finally {
+          secure.destroy();
+        }
       }
+      socket.destroy();
+      return { ok: true as const, ms: Date.now() - started };
+    } catch (err) {
+      lastErr = err;
+      const text = String((err as Error)?.message ?? err);
+      // 节点上游偶发断连时自动重试一次，避免把不稳定的节点误报成 SSL 错误
+      if (attempt === 0 && /disconnected before secure TLS|ECONNRESET|EPROTO|socket hang up|Proxy connection closed/i.test(text)) {
+        await delay(300);
+        continue;
+      }
+      break;
     }
-    socket.destroy();
-    return { ok: true as const, ms: Date.now() - started };
-  } catch (err) {
-    return { ok: false as const, error: describeProxyError(err) };
   }
+  return { ok: false as const, error: describeProxyError(lastErr, isNode(proxy) ? nodeTunnelLastError(proxy.passwordEnc) : null) };
 }
 
-export function describeProxyError(err: unknown) {
+export function describeProxyError(err: unknown, upstreamHint?: string | null) {
   const e = err as Error & { code?: string };
   // socks 库的错误没有 code，只能看信息
   const text = `${e?.code ?? ''} ${e?.message ?? ''}`;
+  if (/upstream connect failed/i.test(text))
+    return L('节点上游拒绝连接，节点可能已失效或拥堵，请换一个节点或稍后重试', 'The node upstream refused the connection; the node may be down or congested. Try another node or retry later');
+  if (/disconnected before secure TLS|certificate|CERT_|EPROTO|SSL|TLS/i.test(text)) {
+    const base = L(
+      '节点 TLS/SSL 握手失败，多半是节点本身不稳定或证书/SNI 配置有误，请换一个节点或稍后重试',
+      'Node TLS/SSL handshake failed; the node is likely unstable or has a bad certificate/SNI. Try another node or retry later',
+    );
+    return upstreamHint ? `${base}（${upstreamHint}）` : base;
+  }
   if (/ECONNREFUSED/.test(text)) return L('代理拒绝连接，请检查代理地址和端口', 'The proxy refused the connection; check the proxy host and port');
   if (/ENOTFOUND|EAI_AGAIN/.test(text)) return L('无法解析代理地址', 'Could not resolve the proxy host');
   if (e?.code === 'ETIMEDOUT' || /timed? ?out|超时/i.test(e?.message ?? ''))
