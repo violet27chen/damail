@@ -67,9 +67,14 @@ async function buildFilters(opts: ListOptions): Promise<SQL[]> {
   // 带搜索词时默认搜全部已同步文件夹
   const view = opts.view ?? (opts.q ? 'all' : 'inbox');
   if (!hasFolderFilter) {
-    // 整个邮箱的所有邮件：包含垃圾箱、已删除等全部已同步文件夹
+    // 整个邮箱的所有邮件：包含垃圾箱、已删除等已同步文件夹，但和界面上的文件夹标签保持一致——
+    // 不含已发送、草稿箱，也不含同步已关闭或「所有邮件 / 星标 / 重要」这类汇总文件夹（否则列表会多出重复或发件箱邮件，数量标签对不上）
     if (view === 'everything') {
-      // 不加文件夹条件
+      conds.push(
+        eq(folders.syncEnabled, true),
+        sql`coalesce(${folders.specialUse}, '') NOT IN ('\\Sent', '\\Drafts', '\\All', '\\Flagged')`,
+        sql`NOT (${folders.specialUse} IS NULL AND ${folders.path} ~ '^\\[(Gmail|Google Mail)\\]/')`,
+      );
     } else if (view === 'inbox' || view === 'important') conds.push(isInbox());
     else if (view === 'sent') conds.push(sql`${folders.specialUse} = '\\Sent'`);
     else if (view === 'archive') conds.push(isArchivedSql());

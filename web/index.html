@@ -42,8 +42,12 @@
       })();
     </script>
     <script>
-      // 登录状态和脚本并行请求，省一次往返（App.tsx 取用）
-      window.__authStatus = fetch('/api/auth/status', { headers: { 'x-damail': '1' }, credentials: 'same-origin' })
+      // 登录状态和脚本并行请求，省一次往返（App.tsx 取用）；8 秒超时，后端卡住时及时交给更新提示页探测
+      var authFetchInit = { headers: { 'x-damail': '1' }, credentials: 'same-origin' };
+      if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+        authFetchInit.signal = AbortSignal.timeout(8000);
+      }
+      window.__authStatus = fetch('/api/auth/status', authFetchInit)
         .then(function (r) {
           return r.ok ? r.json() : null;
         })

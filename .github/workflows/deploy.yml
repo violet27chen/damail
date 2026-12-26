@@ -5,6 +5,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 连续推送时排队部署，避免在 NAS 上同时跑两个 docker build / compose up
+concurrency:
+  group: deploy-to-nas
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: self-hosted

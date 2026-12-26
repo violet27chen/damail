@@ -21,9 +21,27 @@ type AuthStatus = { needsSetup: boolean; user: CurrentUser | null; noAuth?: bool
 
 /** 首次打开时 index.html 已经和脚本并行发出了请求，直接用；之后（或它失败时）照常请求 */
 async function fetchAuthStatus() {
+  const isAuthStatus = (v: unknown): v is AuthStatus =>
+    Boolean(v) && typeof (v as AuthStatus).needsSetup === 'boolean';
   const early = window.__authStatus;
   window.__authStatus = undefined;
-  return (early && (await early)) || api<AuthStatus>('/api/auth/status');
+  if (early) {
+    const fromEarly = await early.catch(() => null);
+    if (isAuthStatus(fromEarly)) return fromEarly;
+  }
+  // 后端卡住时不能一直挂着转圈：10 秒没响应当作不可用，切到「正在更新系统中」继续探测
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      api<AuthStatus>('/api/auth/status'),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('auth status timeout')), 10_000);
+      }),
+    ]);
+    return result;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export function App() {

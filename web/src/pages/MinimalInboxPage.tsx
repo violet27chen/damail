@@ -493,10 +493,13 @@ export function MinimalInboxPage() {
     let syncDisabled = false;
     let partialSync = false;
     try {
+      // 在垃圾箱、已删除或具体文件夹标签下刷新时，同步范围要覆盖全部已同步文件夹；否则只同步收件箱，当前看的文件夹根本没拉新
+      const scope =
+        folderId !== null || (isAll && (allView === 'junk' || allView === 'trash')) ? 'all' : 'inbox';
       const syncPath =
         !isAll && activeAccount
-          ? `/api/admin/accounts/${activeAccount.id}/sync?wait=1&scope=inbox`
-          : '/api/admin/accounts/sync?wait=1&scope=inbox';
+          ? `/api/admin/accounts/${activeAccount.id}/sync?wait=1&scope=${scope}`
+          : `/api/admin/accounts/sync?wait=1&scope=${scope}`;
       try {
         const syncRes = await api<{ count?: number; synced?: number | boolean }>(syncPath, { method: 'POST' });
         if (!isAll && activeAccount) {
@@ -511,6 +514,7 @@ export function MinimalInboxPage() {
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['accounts'] }),
+        qc.invalidateQueries({ queryKey: ['folders'] }),
         vaultQuery.refetch(),
         parsedMessageId !== null ? detailQuery.refetch() : messagesQuery.refetch(),
       ]);
@@ -532,8 +536,26 @@ export function MinimalInboxPage() {
 
   const items = messagesQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const multipleAccounts = accountList.length > 1;
-  // 列表现在展示所有文件夹的邮件，按当前列表里有没有未读判断
-  const canMarkRead = items.some((i) => !i.seen);
+  // 除了已加载的分页，还要结合文件夹未读数判断：第一页都读完但后面页还有未读时，按钮也不能灰掉
+  const unreadInScope =
+    folderId !== null
+      ? (activeFolder?.unreadCount ?? 0)
+      : isAll
+        ? visibleFolders
+            .filter((f) =>
+              allView === 'everything'
+                ? true
+                : allView === 'inbox'
+                  ? isInboxFolder(f)
+                  : allView === 'junk'
+                    ? f.specialUse === '\\Junk'
+                    : f.specialUse === '\\Trash',
+            )
+            .reduce((sum, f) => sum + f.unreadCount, 0)
+        : activeAccount
+          ? unreadOf(activeAccount)
+          : totalUnread;
+  const canMarkRead = items.some((i) => !i.seen) || unreadInScope > 0;
 
   const onMarkAllRead = async () => {
     if (markingRead) return;
@@ -561,6 +583,7 @@ export function MinimalInboxPage() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['minimal-messages'] }),
         qc.invalidateQueries({ queryKey: ['accounts'] }),
+        qc.invalidateQueries({ queryKey: ['folders'] }),
       ]);
     } catch (err) {
       message.error((err as Error).message);

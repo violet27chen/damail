@@ -11,8 +11,9 @@ function checkout(t: TestContext) {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   cpSync(new URL('../scripts', import.meta.url), join(cwd, 'web/scripts'), { recursive: true });
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version: '0.1.0' }));
-  // 隔离调用方的仓库、签名设置和提交钩子。
-  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: tmpdir() };
+  // 隔离调用方的仓库、签名设置和提交钩子。Windows 上 os.devNull（\\.\nul）传给 Git for Windows 会打不开，要用 NUL。
+  const nullDevice = process.platform === 'win32' ? 'NUL' : devNull;
+  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: nullDevice, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: tmpdir() };
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, env });
   const read = () => JSON.parse(execFileSync(process.execPath, ['web/scripts/release-info.mjs'], { cwd, env, encoding: 'utf8' }));

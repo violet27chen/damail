@@ -86,18 +86,19 @@ let env: Awaited<ReturnType<(typeof import('./helpers.js'))['setup']>>;
 let BrowserCtor: (typeof import('./helpers.js'))['Browser'];
 let passwordValue: string;
 
-before(async () => {
-  const helpers = await import('./helpers.js');
-  BrowserCtor = helpers.Browser;
-  passwordValue = helpers.PASSWORD;
-  env = await helpers.setup();
-});
-
-after(async () => {
-  await env?.close();
-});
-
 describe('verificationCode API integration tests', () => {
+  // 只让集成测试连测试数据库；上面的纯函数单元测试不依赖数据库也能单独跑
+  before(async () => {
+    const helpers = await import('./helpers.js');
+    BrowserCtor = helpers.Browser;
+    passwordValue = helpers.PASSWORD;
+    env = await helpers.setup();
+  });
+
+  after(async () => {
+    await env?.close();
+  });
+
   test('returns verificationCode on include=code and message detail without leaking codeBody', async () => {
     const { eq } = await import('drizzle-orm');
     const [inboxFolder] = await env.db
