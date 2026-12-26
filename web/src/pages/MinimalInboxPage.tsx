@@ -24,15 +24,17 @@ import {
   batchAction,
   type AccountSummary,
   type AccountVaultResponse,
+  type Folder,
   type MessageDetail,
   type MinimalMessageItem,
 } from '../api';
 import { EmailBody } from '../components/EmailBody';
 import { RegionBadge } from '../components/RegionBadge';
-import { useAccounts } from '../hooks/data';
+import { useAccounts, useFolders } from '../hooks/data';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
-import { formatAddress, formatSize, fullDate, shortDate } from '../lib/format';
+import { folderLabel, formatAddress, formatSize, fullDate, shortDate, sortFolders } from '../lib/format';
+import { isAggregateFolder } from '../lib/folderTree';
 import { formatIntervalLabel, resolveRefreshIntervalMs, senderAvatarInfo } from '../lib/minimalRefresh';
 import { useSyncDefaults } from './settings/AccountForm';
 
@@ -53,10 +55,12 @@ export function MinimalInboxPage() {
   const [params, setParams] = useSearchParams();
 
   const accountParam = params.get('account');
+  const folderParam = params.get('folder');
   const messageParam = params.get('message');
   const qParam = params.get('q') ?? '';
   const trimmedQ = qParam.trim();
   const parsedMessageId = messageParam && /^\d+$/.test(messageParam) ? Number(messageParam) : null;
+  const folderId = folderParam && /^\d+$/.test(folderParam) ? Number(folderParam) : null;
 
   const syncDefaults = useSyncDefaults();
   const defaultPollSec = syncDefaults.data?.pollIntervalSec ?? 300;
@@ -68,11 +72,24 @@ export function MinimalInboxPage() {
   });
   const accountList = accounts.data ?? [];
 
-  // 默认展示全部邮箱的收件箱；只有选中某个具体邮箱时才按该邮箱过滤
-  const matchedAccount =
-    accountParam && accountParam !== 'all' ? accountList.find((a) => String(a.id) === accountParam) ?? null : null;
-  const isAll = !matchedAccount;
+  const folders = useFolders();
+  const folderList = folders.data ?? [];
+  // 选中的文件夹：同时决定所属邮箱；没有 folder 参数时是收件箱
+  const activeFolder = folderId !== null ? folderList.find((f) => f.id === folderId) ?? null : null;
+  const isInboxFolder = (f: Folder) => f.specialUse === '\\Inbox' || f.path.toUpperCase() === 'INBOX';
+
+  // 默认展示全部邮箱的收件箱；只有选中某个具体邮箱或文件夹时才按该邮箱过滤
+  const matchedAccount = activeFolder
+    ? accountList.find((a) => a.id === activeFolder.accountId) ?? null
+    : accountParam && accountParam !== 'all'
+      ? accountList.find((a) => String(a.id) === accountParam) ?? null
+      : null;
+  const isAll = !matchedAccount && !folderId;
   const activeAccount = matchedAccount;
+  // 当前邮箱已同步的文件夹（收件箱、垃圾箱、已删除等），供切换查看
+  const accountFolders = activeAccount
+    ? sortFolders(folderList.filter((f) => f.accountId === activeAccount.id && f.syncEnabled && !isAggregateFolder(f)))
+    : [];
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
 
@@ -147,16 +164,18 @@ export function MinimalInboxPage() {
   }, [nowMs, vaultQuery]);
 
   const messagesQuery = useInfiniteQuery({
-    queryKey: ['minimal-messages', { account: activeAccount ? activeAccount.id : 'all', q: trimmedQ }],
+    queryKey: ['minimal-messages', { account: activeAccount ? activeAccount.id : 'all', folder: folderId, q: trimmedQ }],
     enabled: listEnabled && parsedMessageId === null,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => {
       const sp = new URLSearchParams();
       sp.set('limit', '30');
       sp.set('include', 'code');
-      if (!isAll && activeAccount) sp.set('account', String(activeAccount.id));
+      // 选了文件夹就按文件夹查（收件箱、垃圾箱、已删除等），否则按邮箱查收件箱
+      if (folderId !== null) sp.set('folder', String(folderId));
+      else if (!isAll && activeAccount) sp.set('account', String(activeAccount.id));
       if (trimmedQ) sp.set('q', trimmedQ);
-      else sp.set('view', 'inbox');
+      else if (folderId === null) sp.set('view', 'inbox');
       if (pageParam) sp.set('cursor', pageParam);
       return api<MessagePage>(`/api/v1/messages?${sp.toString()}`);
     },
@@ -192,6 +211,14 @@ export function MinimalInboxPage() {
   const setAccount = (next: 'all' | number) => {
     const sp = new URLSearchParams();
     if (next !== 'all') sp.set('account', String(next));
+    if (trimmedQ) sp.set('q', trimmedQ);
+    setParams(sp);
+  };
+
+  const setFolder = (f: Folder) => {
+    const sp = new URLSearchParams();
+    sp.set('account', String(f.accountId));
+    if (!isInboxFolder(f)) sp.set('folder', String(f.id));
     if (trimmedQ) sp.set('q', trimmedQ);
     setParams(sp);
   };
@@ -371,9 +398,11 @@ export function MinimalInboxPage() {
 
   const items = messagesQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const multipleAccounts = accountList.length > 1;
-  const canMarkRead = isAll
-    ? totalUnread > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen))
-    : (activeAccount?.inboxUnread ?? 0) > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen));
+  const canMarkRead = folderId !== null
+    ? items.some((i) => !i.seen)
+    : isAll
+      ? totalUnread > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen))
+      : (activeAccount?.inboxUnread ?? 0) > 0 || (Boolean(trimmedQ) && items.some((i) => !i.seen));
 
   const onMarkAllRead = async () => {
     if (markingRead) return;
@@ -382,8 +411,7 @@ export function MinimalInboxPage() {
       const res = await api<{ updated?: number }>('/api/v1/threads/mark-read', {
         method: 'POST',
         body: {
-          view: trimmedQ ? 'all' : 'inbox',
-          ...(activeAccount ? { account: activeAccount.id } : {}),
+          ...(folderId !== null ? { folder: folderId } : { view: trimmedQ ? 'all' : 'inbox', ...(activeAccount ? { account: activeAccount.id } : {}) }),
           ...(trimmedQ ? { q: trimmedQ } : {}),
         },
       });
@@ -746,13 +774,15 @@ export function MinimalInboxPage() {
             <div className="minimal-inbox-head">
               <div className="minimal-inbox-title-wrap">
                 <h2 className="minimal-inbox-title">
-                  {isAll || !activeAccount
-                    ? zh
-                      ? '全部收件箱'
-                      : 'All inboxes'
-                    : zh
-                      ? `${activeAccount.email} 的收件箱`
-                      : activeAccount.email}
+                  {activeFolder
+                    ? `${activeAccount?.email ?? ''} · ${folderLabel(activeFolder)}`
+                    : isAll || !activeAccount
+                      ? zh
+                        ? '全部收件箱'
+                        : 'All inboxes'
+                      : zh
+                        ? `${activeAccount.email} 的收件箱`
+                        : activeAccount.email}
                 </h2>
                 {!isAll && multipleAccounts && (
                   <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
@@ -783,6 +813,28 @@ export function MinimalInboxPage() {
                 </Button>
               </div>
             </div>
+
+            {activeAccount && accountFolders.length > 1 && (
+              <div className="minimal-folder-tabs" role="tablist" aria-label={zh ? '切换文件夹' : 'Folders'}>
+                {accountFolders.map((f) => {
+                  const inbox = isInboxFolder(f);
+                  const active = folderId !== null ? activeFolder?.id === f.id : inbox;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`minimal-folder-tab${active ? ' is-active' : ''}`}
+                      onClick={() => setFolder(f)}
+                    >
+                      <span>{folderLabel(f)}</span>
+                      {f.localCount > 0 && <span className="minimal-folder-tab-count">{f.localCount > 99 ? '99+' : f.localCount}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="minimal-toolbar">
               <Input

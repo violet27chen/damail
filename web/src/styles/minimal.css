@@ -633,6 +633,63 @@
   word-break: break-all;
 }
 
+.minimal-folder-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.minimal-folder-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.minimal-folder-tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #ffffff;
+  color: #475569;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.minimal-folder-tab:hover {
+  border-color: rgba(37, 99, 235, 0.3);
+  color: #0f172a;
+}
+
+.minimal-folder-tab.is-active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.minimal-folder-tab-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: inherit;
+}
+
+.minimal-folder-tab.is-active .minimal-folder-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 .minimal-toolbar {
   margin-bottom: 16px;
 }
