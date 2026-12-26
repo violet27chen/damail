@@ -14,8 +14,8 @@ import {
   TagOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Input, Spin, Tag } from 'antd';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Alert, App, Button, Empty, Flex, Input, Select, Spin, Tag } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   api,
@@ -113,33 +113,7 @@ export function MinimalInboxPage() {
   }
 
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
-  // 顶部邮箱面板在「能放进一屏」时吸顶，往下滚邮件也能随时点账号切换；
-  // 账号太多面板超过一屏时不强行吸顶（避免底部卡片够不到），改由右下角悬浮按钮一键回顶部。
-  const accountsSectionRef = useRef<HTMLElement | null>(null);
-  const [panelFitsViewport, setPanelFitsViewport] = useState(true);
-  const [accountsPanelHeight, setAccountsPanelHeight] = useState(0);
-  const [showJumpToMailboxes, setShowJumpToMailboxes] = useState(false);
-  useEffect(() => {
-    const checkFit = () => {
-      const el = accountsSectionRef.current;
-      if (!el) return;
-      const fits = window.innerWidth >= 1024 && el.offsetHeight <= window.innerHeight - 110;
-      setPanelFitsViewport(fits);
-      setAccountsPanelHeight(fits ? el.offsetHeight : 0);
-    };
-    const checkScroll = () => setShowJumpToMailboxes(window.scrollY > 420);
-    checkFit();
-    checkScroll();
-    window.addEventListener('resize', checkFit);
-    window.addEventListener('scroll', checkScroll, { passive: true });
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkFit) : null;
-    if (accountsSectionRef.current) ro?.observe(accountsSectionRef.current);
-    return () => {
-      window.removeEventListener('resize', checkFit);
-      window.removeEventListener('scroll', checkScroll);
-      ro?.disconnect();
-    };
-  }, [accountList.length, accountsCollapsed]);
+  const inboxStickyBarRef = useRef<HTMLDivElement | null>(null);
 
   const [searchInput, setSearchInput] = useState(qParam);
   useEffect(() => {
@@ -386,11 +360,19 @@ export function MinimalInboxPage() {
       });
   }, [detailQuery.data, qc]);
 
+  // 已在看邮件列表时切换账号/文件夹：滚到吸顶标题栏处即可，不要把上方邮箱卡片再推回屏幕挡住邮件
+  const scrollToInboxTop = () => {
+    if (window.scrollY <= 120) return;
+    const el = inboxStickyBarRef.current;
+    const top = el ? el.getBoundingClientRect().top + window.scrollY - 58 : 0;
+    window.scrollTo({ top: Math.max(0, Math.round(top)) });
+  };
+
   const setAccount = (next: 'all' | number) => {
     const sp = new URLSearchParams();
     if (next !== 'all') sp.set('account', String(next));
     if (trimmedQ) sp.set('q', trimmedQ);
-    window.scrollTo({ top: 0 });
+    scrollToInboxTop();
     setParams(sp);
   };
 
@@ -400,7 +382,7 @@ export function MinimalInboxPage() {
     // 收件箱也带上 folder 参数，才能明确选中它并只显示收件箱
     sp.set('folder', String(f.id));
     if (trimmedQ) sp.set('q', trimmedQ);
-    window.scrollTo({ top: 0 });
+    scrollToInboxTop();
     setParams(sp);
   };
 
@@ -408,7 +390,7 @@ export function MinimalInboxPage() {
     const sp = new URLSearchParams();
     if (v !== 'everything') sp.set('view', v);
     if (trimmedQ) sp.set('q', trimmedQ);
-    window.scrollTo({ top: 0 });
+    scrollToInboxTop();
     setParams(sp);
   };
 
@@ -677,12 +659,8 @@ export function MinimalInboxPage() {
 
   return (
     <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
-      {/* 顶部邮箱面板：多列平铺所有账号，无需下滑即可看全；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
-      <aside
-        ref={accountsSectionRef}
-        className={`minimal-accounts-section${panelFitsViewport ? ' is-sticky' : ' is-tall'}`}
-        aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}
-      >
+      {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
+      <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
             <h2 className="minimal-accounts-title">{zh ? '收件邮箱' : 'Mailboxes'}</h2>
@@ -901,16 +879,6 @@ export function MinimalInboxPage() {
         </div>
       </aside>
 
-      {!panelFitsViewport && showJumpToMailboxes && parsedMessageId === null && (
-        <button
-          type="button"
-          className="minimal-jump-mailboxes"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        >
-          {zh ? '↑ 返回邮箱切换账号' : '↑ Back to mailboxes'}
-        </button>
-      )}
-
       {/* 右侧收件箱列表或邮件详情 */}
       <section
         className="minimal-inbox-section"
@@ -1002,10 +970,7 @@ export function MinimalInboxPage() {
           </div>
         ) : (
           <>
-            <div
-              className="minimal-inbox-sticky-bar"
-              style={{ '--accounts-bar-h': `${accountsPanelHeight}px` } as CSSProperties}
-            >
+            <div ref={inboxStickyBarRef} className="minimal-inbox-sticky-bar">
             <div className="minimal-inbox-head">
               <div className="minimal-inbox-title-wrap">
                 <h2 className="minimal-inbox-title">
@@ -1041,6 +1006,31 @@ export function MinimalInboxPage() {
                 )}
               </div>
               <div className="minimal-toolbar-right">
+                {accountList.length > 1 && (
+                  <Select
+                    className="minimal-account-switcher"
+                    size="middle"
+                    showSearch
+                    optionFilterProp="label"
+                    aria-label={zh ? '切换邮箱账号' : 'Switch mailbox'}
+                    title={zh ? '切换邮箱账号' : 'Switch mailbox'}
+                    value={isAll || !activeAccount ? 'all' : activeAccount.id}
+                    onChange={(val) => setAccount(val === 'all' ? 'all' : Number(val))}
+                    options={[
+                      {
+                        value: 'all',
+                        label: `${zh ? '全部收件箱' : 'All inboxes'}${totalUnread > 0 ? ` (${totalUnread > 99 ? '99+' : totalUnread})` : ''}`,
+                      },
+                      ...accountList.map((a) => {
+                        const unread = unreadOf(a);
+                        return {
+                          value: a.id,
+                          label: `${a.email}${unread > 0 ? ` (${unread > 99 ? '99+' : unread} 未读)` : ''}`,
+                        };
+                      }),
+                    ]}
+                  />
+                )}
                 <span className="minimal-refresh-hint">
                   {zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新` : `Auto-refresh every ${formatIntervalLabel(refreshSec, 'en')}`}
                 </span>

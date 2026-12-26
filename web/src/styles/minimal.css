@@ -111,39 +111,6 @@
   min-width: 0;
 }
 
-/* 面板能放进一屏时吸顶：向下滚动看邮件也能直接点账号切换，面板本身无内部滚动 */
-@media (min-width: 1024px) {
-  .minimal-accounts-section.is-sticky {
-    position: sticky;
-    top: 58px;
-    z-index: 12;
-    background: #eef2f7;
-    padding: 0 0 12px;
-    margin-top: 0;
-    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
-  }
-}
-
-.minimal-jump-mailboxes {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 30;
-  border: 1px solid rgba(37, 99, 235, 0.35);
-  border-radius: 999px;
-  background: #2563eb;
-  color: #ffffff;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 9px 16px;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
-}
-
-.minimal-jump-mailboxes:hover {
-  background: #1d4ed8;
-}
 
 .minimal-accounts-head {
   display: flex;
@@ -660,15 +627,20 @@
 }
 
 /* 右侧收件箱：主视觉舞台 */
-/* 标题 + 分类标签固定吸顶：紧贴顶部邮箱面板（若吸顶）下方，不互相遮挡 */
+/* 标题 + 分类标签固定吸顶：邮箱卡片向下滚出屏幕让位，只固定这一小条 */
 .minimal-inbox-sticky-bar {
   position: sticky;
-  top: calc(58px + var(--accounts-bar-h, 0px));
+  top: 58px;
   z-index: 11;
   background: #eef2f7;
   padding: 10px 0 12px;
   margin: 0 0 12px;
   border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.minimal-account-switcher {
+  width: 220px;
+  flex: none;
 }
 
 .minimal-inbox-sticky-bar .minimal-inbox-head {
@@ -1235,10 +1207,6 @@
     display: none;
   }
 
-  .minimal-jump-mailboxes {
-    display: none;
-  }
-
   .minimal-account-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -1302,6 +1270,11 @@
   .minimal-toolbar-inline {
     flex: 1 1 100%;
     min-width: 0;
+  }
+
+  .minimal-account-switcher {
+    width: 100%;
+    flex: 1 1 100%;
   }
 
   .minimal-toolbar-right {
