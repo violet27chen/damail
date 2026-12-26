@@ -943,15 +943,10 @@
 }
 
 .minimal-mail-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 999px;
   flex: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
-  font-weight: 700;
   margin-top: 2px;
 }
 
@@ -1374,12 +1369,6 @@
     padding: 14px 14px;
     gap: 11px;
     border-radius: 12px;
-  }
-
-  .minimal-mail-avatar {
-    width: 34px;
-    height: 34px;
-    font-size: 14px;
   }
 
   .minimal-mail-subject-row {

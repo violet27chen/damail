@@ -31,13 +31,14 @@ import {
 } from '../api';
 import { EmailBody } from '../components/EmailBody';
 import { RegionBadge, RegionFlag } from '../components/RegionBadge';
+import { SenderAvatar } from '../components/SenderAvatar';
 import { useAccounts, useFolders } from '../hooks/data';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
 import { folderLabel, formatAddress, formatSize, fullDate, shortDate, sortFolders } from '../lib/format';
 import { isAggregateFolder } from '../lib/folderTree';
 import { findRegionPreset, formatRegionLabel } from '../lib/regions';
-import { formatIntervalLabel, resolveRefreshIntervalMs, senderAvatarInfo } from '../lib/minimalRefresh';
+import { formatIntervalLabel, resolveRefreshIntervalMs } from '../lib/minimalRefresh';
 import { useSyncDefaults } from './settings/AccountForm';
 
 type MessagePage = { items: MinimalMessageItem[]; nextCursor: string | null };
@@ -1320,7 +1321,6 @@ export function MinimalInboxPage() {
                   const snippet = item.snippet?.trim();
                   const code = item.verificationCode?.trim() || null;
                   const codeCopied = code ? copiedKey === `mailcode:${item.id}` : false;
-                  const avatar = senderAvatarInfo(item.fromName, item.fromAddress);
                   return (
                     <div
                       key={item.id}
@@ -1335,12 +1335,8 @@ export function MinimalInboxPage() {
                         }
                       }}
                     >
-                      <div
-                        className="minimal-mail-avatar"
-                        style={{ background: avatar.tone.bg, color: avatar.tone.fg }}
-                        aria-hidden="true"
-                      >
-                        {avatar.initial}
+                      <div className="minimal-mail-avatar">
+                        <SenderAvatar address={item.fromAddress} name={sender} size={38} />
                       </div>
                       <div className="minimal-mail-content">
                         <div className="minimal-mail-row-top">
