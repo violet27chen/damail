@@ -2,6 +2,7 @@ import {
   ArrowLeftOutlined,
   CheckOutlined,
   CopyOutlined,
+  CrownFilled,
   DesktopOutlined,
   DownloadOutlined,
   EditOutlined,
@@ -891,7 +892,10 @@ export function MinimalInboxPage() {
             );
 
             return (
-              <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}${syncError ? ' is-error' : ''}`}>
+              <div
+                key={a.id}
+                className={`minimal-account-card${active ? ' is-active' : ''}${syncError ? ' is-error' : ''}${a.vip ? ' is-vip' : ''}`}
+              >
                 <div className="minimal-account-card-top">
                   <button
                     type="button"
@@ -899,8 +903,15 @@ export function MinimalInboxPage() {
                     aria-pressed={active}
                     onClick={() => setAccount(a.id)}
                   >
-                    <div className="minimal-account-email" title={a.email}>
-                      {a.email}
+                    <div className="minimal-account-email-row">
+                      <div className="minimal-account-email" title={a.email}>
+                        {a.email}
+                      </div>
+                      {a.vip && (
+                        <span className="minimal-account-vip-tag">
+                          <CrownFilled /> VIP
+                        </span>
+                      )}
                     </div>
                     {hasMeta && (
                       <div className="minimal-account-meta">
@@ -913,10 +924,44 @@ export function MinimalInboxPage() {
                           </span>
                         )}
                         {syncError && (
-                          <span className="minimal-account-error-tag">
-                            <ExclamationCircleOutlined />
-                            {zh ? '同步异常' : 'Sync error'}
-                          </span>
+                          <Popover
+                            trigger="click"
+                            placement="bottomLeft"
+                            title={zh ? '同步异常' : 'Sync error'}
+                            content={
+                              <div style={{ maxWidth: 320 }}>
+                                <div style={{ fontSize: 12, color: '#b91c1c', wordBreak: 'break-word', maxHeight: 120, overflow: 'auto' }}>
+                                  {a.lastError ||
+                                    (zh
+                                      ? '无法连接邮箱服务器，请检查授权码或网络'
+                                      : 'Cannot connect to mail server; check credentials or network')}
+                                </div>
+                                <Flex gap={8} justify="flex-end" style={{ marginTop: 8 }}>
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    loading={retryingAccountId === a.id}
+                                    onClick={() => void onRetryAccountSync(a.id)}
+                                  >
+                                    {zh ? '重试' : 'Retry'}
+                                  </Button>
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    icon={<SettingOutlined />}
+                                    onClick={() => navigate('/settings/accounts')}
+                                  >
+                                    {zh ? '去设置' : 'Settings'}
+                                  </Button>
+                                </Flex>
+                              </div>
+                            }
+                          >
+                            <span className="minimal-account-error-tag" onClick={(e) => e.stopPropagation()}>
+                              <ExclamationCircleOutlined />
+                              {zh ? '同步异常' : 'Sync error'}
+                            </span>
+                          </Popover>
                         )}
                         {active && (
                           <span className="minimal-account-active-tag">{zh ? '当前查看' : 'Selected'}</span>
@@ -979,35 +1024,6 @@ export function MinimalInboxPage() {
                       <EditOutlined className="minimal-account-desc-edit" aria-hidden="true" />
                     </div>
                   </Popover>
-                )}
-
-                {syncError && (
-                  <div className="minimal-account-error-bar" role="alert" onClick={(e) => e.stopPropagation()}>
-                    <span className="minimal-account-error-text" title={a.lastError || undefined}>
-                      {a.lastError ||
-                        (zh
-                          ? '无法连接邮箱服务器，请检查授权码或网络'
-                          : 'Cannot connect to mail server; check credentials or network')}
-                    </span>
-                    <span className="minimal-account-error-actions">
-                      <Button
-                        type="link"
-                        size="small"
-                        loading={retryingAccountId === a.id}
-                        onClick={() => void onRetryAccountSync(a.id)}
-                      >
-                        {zh ? '重试' : 'Retry'}
-                      </Button>
-                      <Button
-                        type="link"
-                        size="small"
-                        icon={<SettingOutlined />}
-                        onClick={() => navigate('/settings/accounts')}
-                      >
-                        {zh ? '去设置' : 'Settings'}
-                      </Button>
-                    </span>
-                  </div>
                 )}
 
                 {(totp || vaultEntry?.hasPassword) && (

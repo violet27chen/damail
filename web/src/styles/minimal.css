@@ -329,13 +329,65 @@
   font-family: inherit;
 }
 
+.minimal-account-email-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .minimal-account-email {
   font-size: 13.5px;
   font-weight: 700;
   color: #0f172a;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   line-height: 1.35;
-  word-break: break-all;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-account-vip-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #92400e;
+  background: linear-gradient(135deg, #fde68a 0%, #fbbf24 100%);
+  border: 1px solid #f59e0b;
+  padding: 0 6px;
+  border-radius: 999px;
+  line-height: 17px;
+  box-shadow: 0 1px 3px rgba(217, 119, 6, 0.22);
+}
+
+/* VIP 账号卡片金色高亮，一眼可辨 */
+.minimal-account-card.is-vip,
+.minimal-account-card.is-vip.is-error:not(.is-active) {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: linear-gradient(135deg, rgba(255, 251, 235, 0.96) 0%, rgba(255, 255, 255, 0.95) 70%);
+  box-shadow: 0 2px 10px rgba(217, 119, 6, 0.09);
+}
+
+.minimal-account-card.is-vip:hover,
+.minimal-account-card.is-vip.is-error:not(.is-active):hover {
+  border-color: rgba(217, 119, 6, 0.7);
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.15);
+}
+
+.minimal-account-card.is-vip.is-active {
+  border-color: rgba(217, 119, 6, 0.8);
+  background: linear-gradient(135deg, #fffbeb 0%, #ffffff 65%);
+  box-shadow: 0 4px 16px rgba(217, 119, 6, 0.18);
+}
+
+.minimal-account-card.is-vip.is-active::before {
+  background: #d97706;
 }
 
 .minimal-account-card.is-active .minimal-account-email {
@@ -349,12 +401,25 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  min-width: 0;
 }
 
 .minimal-account-name {
   color: #475569;
   font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-account-meta .minimal-account-regions,
+.minimal-account-meta .minimal-account-unread,
+.minimal-account-meta .minimal-account-error-tag,
+.minimal-account-meta .minimal-account-active-tag {
+  flex-shrink: 0;
 }
 
 /* 账号地区 + 代理地区绑成一组，不拆行，避免较长地区名把代理徽章挤到下一行 */
@@ -532,43 +597,8 @@
   border: 1px solid #fecaca;
   padding: 1px 7px;
   border-radius: 999px;
-}
-
-.minimal-account-error-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 9px;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-}
-
-.minimal-account-error-text {
-  font-size: 12px;
-  color: #b91c1c;
-  line-height: 1.4;
-  flex: 1;
-  min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-
-.minimal-account-error-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-
-.minimal-account-error-actions .ant-btn {
-  padding-inline: 6px;
-  height: 24px;
-  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .minimal-account-active-tag {
@@ -1396,16 +1426,6 @@
 
   .minimal-account-email {
     font-size: 13.5px;
-  }
-
-  .minimal-account-error-bar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-
-  .minimal-account-error-actions {
-    justify-content: flex-end;
   }
 
   .minimal-search {

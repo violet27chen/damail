@@ -34,6 +34,7 @@ type Values = {
   pollIntervalSec: number;
   proxyId: number | null;
   proxyGroupId: number | null;
+  vip: boolean;
   region?: string | null;
   description?: string | null;
   accountPassword?: string;
@@ -465,6 +466,7 @@ export function AccountForm({
             pollIntervalSec: 0,
             proxyId: null,
             proxyGroupId: null,
+            vip: false,
             aliases: [],
           }}
         >
@@ -601,6 +603,10 @@ export function AccountForm({
                 </Flex>
               )}
             </Form.List>
+          </Form.Item>
+
+          <Form.Item name="vip" label="VIP" valuePropName="checked" style={{ marginBottom: 12 }}>
+            <Switch />
           </Form.Item>
 
           <ProxyField help={t.accountForm.proxyHelp} withGroups />

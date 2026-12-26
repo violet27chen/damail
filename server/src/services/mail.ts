@@ -897,6 +897,7 @@ async function queryAccountsWithStats(userId?: number) {
       pollIntervalSec: accounts.pollIntervalSec,
       proxyId: accounts.proxyId,
       proxyGroupId: accounts.proxyGroupId,
+      vip: accounts.vip,
       inboxUnread: sql<number>`coalesce((
         SELECT sum(f.unread_count) FROM folders f
         WHERE f.account_id = "accounts"."id" AND (f.special_use = '\\Inbox' OR upper(f.path) = 'INBOX')

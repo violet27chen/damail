@@ -271,7 +271,10 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
           minWidth: 170,
           render: (_, a) => (
             <Flex vertical>
-              <Typography.Text strong>{a.name}</Typography.Text>
+              <Typography.Text strong>
+                {a.name}
+                {a.vip && <Tag color="gold" style={{ marginInlineStart: 6, fontSize: 11 }}>VIP</Tag>}
+              </Typography.Text>
               {proxyLabel(a.proxyId, a.proxyGroupId) && (
                 <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{proxyLabel(a.proxyId, a.proxyGroupId)}</Typography.Text>
               )}
@@ -477,6 +480,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                     <div className="mobile-entity-identity">
                       <div className="mobile-entity-title">
                         <span>{a.name}</span>
+                        {a.vip && <Tag color="gold" style={{ marginInlineEnd: 0, fontSize: 11 }}>VIP</Tag>}
                         <RegionBadge region={a.region} locale={locale} />
                         {a.authType === 'oauth2' && (
                           <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>

@@ -79,6 +79,7 @@ const accountInput = z.object({
     .nullish(),
   proxyId: z.number().int().positive().nullish(),
   proxyGroupId: z.number().int().positive().nullish(),
+  vip: z.boolean().optional(),
   enabled: z.boolean().default(true),
   // 网页登录凭据、验证器密钥、国家/地区与描述（单独保存在 settings 表，不影响 IMAP secretEnc）
   accountPassword: z.string().max(500).optional(),

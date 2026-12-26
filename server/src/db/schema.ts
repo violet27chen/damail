@@ -171,6 +171,8 @@ export const accounts = pgTable('accounts', {
   proxyId: integer().references(() => proxies.id, { onDelete: 'set null' }),
   // 绑定代理组时自动在组内选节点，与 proxyId 二选一
   proxyGroupId: integer().references(() => proxyGroups.id, { onDelete: 'set null' }),
+  // 有 AI 会员等权益、共享出来的 VIP 账号标记，仅作展示突出，不影响同步逻辑
+  vip: boolean().notNull().default(false),
   enabled: boolean().notNull().default(true),
   // connecting | syncing | idle | error | disabled
   status: text().notNull().default('connecting'),

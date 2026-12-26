@@ -38,6 +38,7 @@ export type AccountSummary = {
   proxyId?: number | null;
   /** 账号绑定的代理组，与 proxyId 二选一 */
   proxyGroupId?: number | null;
+  vip?: boolean;
   /** 经代理出口检测到的地区（两位国家/地区代码）与出口 IP */
   geoRegion?: string | null;
   geoIp?: string | null;
@@ -91,6 +92,7 @@ export type Account = {
   autoSyncFolders: boolean;
   proxyId: number | null;
   proxyGroupId: number | null;
+  vip: boolean;
   enabled: boolean;
   status: AccountSummary['status'];
   lastError: string | null;
