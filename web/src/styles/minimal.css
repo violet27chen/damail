@@ -93,8 +93,8 @@
 
 .minimal-workspace {
   display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
   align-items: start;
 }
 
@@ -102,11 +102,9 @@
   min-width: 0;
 }
 
-/* 左侧账号栏：次级导航层 */
+/* 顶部账号面板：所有邮箱直接平铺展示，不设最大高度、不做内部滚动 */
 .minimal-accounts-section {
-  position: sticky;
-  top: 78px;
-  max-height: calc(100vh - 98px);
+  position: static;
   display: flex;
   flex-direction: column;
   margin-bottom: 0;
@@ -118,8 +116,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
-  margin-bottom: 14px;
+  min-height: 34px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 
@@ -162,7 +160,7 @@
 }
 
 .minimal-accounts-collapse-btn.ant-btn {
-  display: none;
+  display: inline-flex;
   padding-inline: 6px;
   font-size: 12.5px;
   color: #475569;
@@ -196,19 +194,20 @@
 
 .minimal-account-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   grid-auto-rows: max-content;
   align-content: start;
   gap: 10px;
-  overflow-y: auto;
-  padding: 2px 6px 10px 2px;
-  min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+  overflow: visible;
+  padding: 0;
 }
 
 .minimal-account-grid.is-single {
   grid-template-columns: 1fr;
+}
+
+.minimal-account-grid.is-collapsed {
+  display: none;
 }
 
 .minimal-account-card {
@@ -295,7 +294,7 @@
 }
 
 .minimal-account-meta {
-  margin-top: 5px;
+  margin-top: 4px;
   font-size: 12px;
   color: #64748b;
   display: flex;
@@ -350,9 +349,9 @@
 
 .minimal-account-desc {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
-  padding: 5px 9px;
+  padding: 4px 8px;
   border-radius: 8px;
   background: #fffbeb;
   border: 1px solid #fde68a;
@@ -372,18 +371,15 @@
 
 .minimal-account-desc-icon {
   flex: none;
-  margin-top: 3px;
   font-size: 12px;
   color: #d97706;
 }
 
 .minimal-account-desc-text {
   min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   overflow: hidden;
-  word-break: break-word;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .minimal-account-card.is-active .minimal-account-desc {
@@ -1176,13 +1172,6 @@
   height: auto;
 }
 
-@media (max-width: 1260px) and (min-width: 1024px) {
-  .minimal-workspace {
-    grid-template-columns: 330px minmax(0, 1fr);
-    gap: 18px;
-  }
-}
-
 @media (max-width: 1023px) {
   .minimal-workspace {
     grid-template-columns: 1fr;
@@ -1193,29 +1182,15 @@
     display: none;
   }
 
-  .minimal-accounts-section {
-    position: static;
-    max-height: none;
-    margin-bottom: 0;
-  }
-
-  .minimal-accounts-collapse-btn.ant-btn {
-    display: inline-flex;
-  }
-
   .minimal-account-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    overflow-y: visible;
+    overflow: visible;
     padding: 0;
   }
 
   .minimal-account-grid.is-single {
     grid-template-columns: 1fr;
-  }
-
-  .minimal-account-grid.is-collapsed {
-    display: none;
   }
 }
 

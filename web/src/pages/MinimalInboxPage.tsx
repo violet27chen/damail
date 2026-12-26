@@ -647,7 +647,7 @@ export function MinimalInboxPage() {
 
   return (
     <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
-      {/* 左侧（窄屏顶部）邮箱面板：完整显示邮箱地址 + 复制按钮 + 实时 TOTP + 可选密码 */}
+      {/* 顶部邮箱面板：多列平铺所有账号，无需下滑即可看全；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
       <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
@@ -655,7 +655,7 @@ export function MinimalInboxPage() {
             <span className="minimal-accounts-count">{accountList.length}</span>
           </div>
           <div className="minimal-accounts-head-actions">
-            {accountList.length > 2 && (
+            {accountList.length > 1 && (
               <Button
                 type="text"
                 size="small"
@@ -687,7 +687,9 @@ export function MinimalInboxPage() {
           </div>
         </div>
 
-        <div className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${accountsCollapsed ? ' is-collapsed' : ''}`}>
+        <div
+          className={`minimal-account-grid${multipleAccounts ? '' : ' is-single'}${accountsCollapsed ? ' is-collapsed' : ''}`}
+        >
           {accountList.map((a) => {
             const active = activeAccount?.id === a.id;
             const copied = copiedKey === `email:${a.email}`;
