@@ -21,3 +21,6 @@ deploy/
 
 # 官网构建缓存
 .astro/
+
+# 本地下载的客户端安装包
+client-dist/
