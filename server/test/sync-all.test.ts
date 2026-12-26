@@ -219,3 +219,137 @@ describe('AccountWorker 连接断开', () => {
     }
   });
 });
+
+describe('sync?wait=1&scope=inbox 与 AccountWorker.syncAndWait', () => {
+  test('带 wait=1&scope=inbox 时调用 syncAllWait / syncNowWait，不带 wait 时保持原返回结构', async () => {
+    const origEnabled = config.syncEnabled;
+    const origSyncNow = syncEngine.syncNow.bind(syncEngine);
+    const origSyncNowWait = syncEngine.syncNowWait.bind(syncEngine);
+    const origSyncAllWait = syncEngine.syncAllWait.bind(syncEngine);
+    const calls: string[] = [];
+    config.syncEnabled = true;
+    syncEngine.syncNow = (id: number) => {
+      calls.push(`now:${id}`);
+    };
+    syncEngine.syncNowWait = async (id: number, opts) => {
+      calls.push(`nowWait:${id}:${opts?.kind}:${opts?.waitMs}`);
+      return true;
+    };
+    syncEngine.syncAllWait = async (opts) => {
+      calls.push(`allWait:${opts?.kind}:${opts?.waitMs}`);
+      return { count: 2, synced: 1, disabled: false };
+    };
+    try {
+      const waitAll = await web.request('/api/admin/accounts/sync?wait=1&scope=inbox&waitMs=3000', {
+        method: 'POST',
+        headers: { 'x-damail': '1' },
+      });
+      assert.equal(waitAll.status, 200);
+      assert.deepEqual(await waitAll.json(), { ok: true, count: 2, synced: 1 });
+
+      const waitOne = await web.request(`/api/admin/accounts/${env.accounts.work.id}/sync?wait=1&scope=inbox&waitMs=100`, {
+        method: 'POST',
+        headers: { 'x-damail': '1' },
+      });
+      assert.equal(waitOne.status, 200);
+      assert.deepEqual(await waitOne.json(), { ok: true, synced: true });
+
+      const plainOne = await web.request(`/api/admin/accounts/${env.accounts.work.id}/sync`, {
+        method: 'POST',
+        headers: { 'x-damail': '1' },
+      });
+      assert.equal(plainOne.status, 200);
+      assert.deepEqual(await plainOne.json(), { ok: true });
+
+      assert.deepEqual(calls, [
+        'allWait:inbox:3000',
+        `nowWait:${env.accounts.work.id}:inbox:500`,
+        `now:${env.accounts.work.id}`,
+      ]);
+    } finally {
+      config.syncEnabled = origEnabled;
+      syncEngine.syncNow = origSyncNow;
+      syncEngine.syncNowWait = origSyncNowWait;
+      syncEngine.syncAllWait = origSyncAllWait;
+    }
+  });
+
+  test('syncAndWait 等待同步完成返回 true，出错或超时返回 false，且 syncAll 扫完 INBOX 即提前唤醒 inbox 等待者', async () => {
+    const worker = new AccountWorker(env.accounts.work.id) as any;
+    const connect = () => (worker.client = { usable: true, close: () => {} });
+
+    // 1. syncInbox 成功 -> true
+    connect();
+    let releaseInbox!: () => void;
+    worker.syncInbox = () =>
+      new Promise<void>((resolve) => {
+        releaseInbox = resolve;
+      });
+    let done = false;
+    const waitOk = worker.syncAndWait('inbox', 2000).then((v: boolean) => {
+      done = true;
+      return v;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(done, false, '应等待 syncInbox 完成');
+    releaseInbox();
+    assert.equal(await waitOk, true);
+    await worker.draining;
+
+    // 2. syncInbox 报错 -> false
+    connect();
+    worker.syncInbox = async () => {
+      throw new Error('boom');
+    };
+    assert.equal(await worker.syncAndWait('inbox', 2000), false);
+    await worker.draining;
+
+    // 3. 超时 -> false
+    connect();
+    let releaseSlow: (() => void) | undefined;
+    worker.syncInbox = () =>
+      new Promise<void>((resolve) => {
+        releaseSlow = resolve;
+      });
+    assert.equal(await worker.syncAndWait('inbox', 40), false);
+    worker.syncInbox = async () => {};
+    releaseSlow?.();
+    await worker.draining;
+
+    // 4. syncAll 时，INBOX 同步完即提前唤醒 inbox 等待者（无需等慢速次要文件夹）
+    worker.client = { usable: false, close: () => {} };
+    let releaseOtherFolder!: () => void;
+    let inboxDone = false;
+    worker.refreshFolders = async () => [
+      { path: 'INBOX', syncEnabled: true },
+      { path: 'Archive', syncEnabled: true },
+    ];
+    worker.syncFolder = async (_client: unknown, folder: { path: string }) => {
+      if (folder.path === 'INBOX') {
+        inboxDone = true;
+        return 0;
+      }
+      await new Promise<void>((resolve) => {
+        releaseOtherFolder = resolve;
+      });
+      return 0;
+    };
+    worker.syncArchivedDue = async () => {};
+    worker.selectInbox = async () => {};
+
+    let allResolved = false;
+    const waitAll = worker.syncAndWait('all', 5000).then((v: boolean) => {
+      allResolved = true;
+      return v;
+    });
+    const waitInboxEarly = worker.syncAndWait('inbox', 2000);
+    connect();
+    worker.requestSync('all');
+    assert.equal(await waitInboxEarly, true);
+    assert.equal(inboxDone, true);
+    assert.equal(allResolved, false, 'all 等待者需等其他文件夹也同步完成');
+    releaseOtherFolder();
+    assert.equal(await waitAll, true);
+    await worker.draining;
+  });
+});

@@ -70,6 +70,7 @@ class Selection {
 }
 
 type SyncKind = 'none' | 'inbox' | 'all';
+type SyncWaiter = { kind: Exclude<SyncKind, 'none'>; resolve: (ok: boolean) => void };
 const rank: Record<SyncKind, number> = { none: 0, inbox: 1, all: 2 };
 
 /**
@@ -89,6 +90,7 @@ export class AccountWorker {
   private junkTimer: NodeJS.Timeout | null = null;
   private wakeBackoff: (() => void) | null = null;
   private retryNow = false;
+  private syncWaiters: SyncWaiter[] = [];
   private inboxPath = 'INBOX';
   /** 最近一次同步成功时用的连接 */
   private syncedClient: ImapFlow | null = null;
@@ -116,6 +118,7 @@ export class AccountWorker {
 
   async stop() {
     this.abort.abort();
+    this.resolveWaiters(this.syncWaiters.slice(), 'all', false);
     this.clearTimers();
     const client = this.client;
     this.client = null;
@@ -125,6 +128,39 @@ export class AccountWorker {
   }
 
   private status: StatusReporter;
+
+  private resolveWaiters(list: SyncWaiter[], kind: 'inbox' | 'all', ok: boolean) {
+    for (const w of list) {
+      if (kind === 'all' || w.kind === 'inbox') {
+        const idx = this.syncWaiters.indexOf(w);
+        if (idx >= 0) this.syncWaiters.splice(idx, 1);
+        w.resolve(ok);
+      }
+    }
+  }
+
+  syncAndWait(kind: Exclude<SyncKind, 'none'>, timeoutMs: number): Promise<boolean> {
+    if (this.abort.signal.aborted) return Promise.resolve(false);
+    if (timeoutMs <= 0) {
+      this.requestSync(kind);
+      return Promise.resolve(false);
+    }
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const idx = this.syncWaiters.indexOf(waiter);
+        if (idx >= 0) this.syncWaiters.splice(idx, 1);
+        resolve(ok);
+      };
+      const waiter: SyncWaiter = { kind, resolve: finish };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      this.syncWaiters.push(waiter);
+      this.requestSync(kind);
+    });
+  }
 
   requestSync(kind: Exclude<SyncKind, 'none'>) {
     if (rank[kind] > rank[this.pending]) this.pending = kind;
@@ -174,6 +210,7 @@ export class AccountWorker {
       const account = await db.query.accounts.findFirst({ where: eq(accounts.id, this.accountId) });
       if (!account || !account.enabled) {
         if (account) await this.setStatus('disabled');
+        this.resolveWaiters(this.syncWaiters.slice(), 'all', false);
         return;
       }
       this.syncDays = account.syncSinceDays;
@@ -223,6 +260,7 @@ export class AccountWorker {
         this.clearTimers();
         this.client?.close();
         if (!this.abort.signal.aborted) await this.setStatus('error', message);
+        this.resolveWaiters(this.syncWaiters.slice(), 'all', false);
         if (isReauthRequired(err)) {
           // 授权已彻底失效，退出重连循环等待重新授权
           this.client = null;
@@ -244,13 +282,15 @@ export class AccountWorker {
     while (this.pending !== 'none' && this.client?.usable) {
       const client = this.client;
       const kind = this.pending;
+      const cycleWaiters = this.syncWaiters.slice();
       this.pending = 'none';
       try {
         await this.setStatus('syncing');
-        if (kind === 'all') await this.syncAll();
+        if (kind === 'all') await this.syncAll(cycleWaiters);
         else await this.syncInbox();
         this.syncedClient = client;
         await this.setStatus('idle');
+        this.resolveWaiters(cycleWaiters, kind, true);
       } catch (err) {
         const message = describeImapError(err);
         console.warn(`[sync:${this.accountId}] 同步失败: ${message}`);
@@ -258,6 +298,7 @@ export class AccountWorker {
         // 还没同步成功就断开、或者重连失败，照常报错
         const dropped = this.syncedClient === client && ['NoConnection', 'EConnectionClosed'].includes((err as { code?: string }).code ?? '');
         if (!dropped) await this.setStatus('error', message);
+        this.resolveWaiters(cycleWaiters, 'all', false);
         // 关闭连接交给 loop 重连，避免连接处于未知状态
         client.close();
         return;
@@ -265,13 +306,14 @@ export class AccountWorker {
     }
   }
 
-  private async syncAll() {
+  private async syncAll(cycleWaiters: SyncWaiter[] = []) {
     const client = this.client!;
     const list = await this.refreshFolders(client);
     // 收件箱排第一：新邮件最先到，之后回溯其他文件夹时插队同步收件箱只需做增量
     const enabled = list.filter((f) => f.syncEnabled).sort((a, b) => Number(b.path === this.inboxPath) - Number(a.path === this.inboxPath));
     for (const folder of enabled) {
       await this.syncFolder(client, folder, true);
+      if (folder.path === this.inboxPath && cycleWaiters.length) this.resolveWaiters(cycleWaiters, 'inbox', true);
     }
     await this.syncArchivedDue(client);
     await this.selectInbox(client);

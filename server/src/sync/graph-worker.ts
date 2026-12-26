@@ -34,6 +34,7 @@ const WELL_KNOWN: Record<string, string> = {
 };
 
 type SyncKind = 'none' | 'inbox' | 'all';
+type SyncWaiter = { kind: Exclude<SyncKind, 'none'>; resolve: (ok: boolean) => void };
 const rank: Record<SyncKind, number> = { none: 0, inbox: 1, all: 2 };
 
 type GraphFolder = { id: string; displayName: string; childFolderCount: number; totalItemCount: number };
@@ -76,6 +77,7 @@ export class GraphWorker {
   private running = false;
   private syncDays = 90;
   private lastError = '';
+  private syncWaiters: SyncWaiter[] = [];
   private status: StatusReporter;
 
   constructor(readonly accountId: number) {
@@ -88,6 +90,7 @@ export class GraphWorker {
 
   async stop() {
     this.abort.abort();
+    this.resolveWaiters(this.syncWaiters.slice(), 'all', false);
     this.running = false;
     this.clearTimers();
     await this.draining;
@@ -96,6 +99,39 @@ export class GraphWorker {
   private clearTimers() {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+  }
+
+  private resolveWaiters(list: SyncWaiter[], kind: 'inbox' | 'all', ok: boolean) {
+    for (const w of list) {
+      if (kind === 'all' || w.kind === 'inbox') {
+        const idx = this.syncWaiters.indexOf(w);
+        if (idx >= 0) this.syncWaiters.splice(idx, 1);
+        w.resolve(ok);
+      }
+    }
+  }
+
+  syncAndWait(kind: Exclude<SyncKind, 'none'>, timeoutMs: number): Promise<boolean> {
+    if (this.abort.signal.aborted) return Promise.resolve(false);
+    if (timeoutMs <= 0) {
+      this.requestSync(kind);
+      return Promise.resolve(false);
+    }
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const idx = this.syncWaiters.indexOf(waiter);
+        if (idx >= 0) this.syncWaiters.splice(idx, 1);
+        resolve(ok);
+      };
+      const waiter: SyncWaiter = { kind, resolve: finish };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      this.syncWaiters.push(waiter);
+      this.requestSync(kind);
+    });
   }
 
   requestSync(kind: Exclude<SyncKind, 'none'>) {
@@ -107,6 +143,7 @@ export class GraphWorker {
     const account = await db.query.accounts.findFirst({ where: eq(accounts.id, this.accountId) });
     if (!account || !account.enabled) {
       if (account) await this.status.set('disabled');
+      this.resolveWaiters(this.syncWaiters.slice(), 'all', false);
       return;
     }
     if (this.abort.signal.aborted) return;
@@ -122,23 +159,32 @@ export class GraphWorker {
   private async drain() {
     while (this.pending !== 'none' && this.running) {
       const kind = this.pending;
+      const cycleWaiters = this.syncWaiters.slice();
       this.pending = 'none';
       try {
         const account = await db.query.accounts.findFirst({ where: eq(accounts.id, this.accountId) });
-        if (!account) return;
+        if (!account) {
+          this.resolveWaiters(cycleWaiters, 'all', false);
+          return;
+        }
         this.syncDays = account.syncSinceDays;
         // 收件箱轮询很频繁，不来回切换「同步中」
         if (kind === 'all' || this.status.last !== 'idle') await this.status.set('syncing');
         if (kind === 'all') await this.syncAll(account);
         else await this.syncInbox(account);
-        if (this.abort.signal.aborted) return;
+        if (this.abort.signal.aborted) {
+          this.resolveWaiters(cycleWaiters, 'all', false);
+          return;
+        }
         if (kind === 'all' || this.status.last !== 'idle') await this.status.set('idle');
         this.lastError = '';
+        this.resolveWaiters(cycleWaiters, kind, true);
       } catch (err) {
         const message = describeGraphError(err);
         if (message !== this.lastError) console.warn(`[sync:${this.accountId}] 同步失败: ${message}`);
         this.lastError = message;
         if (!this.abort.signal.aborted) await this.status.set('error', message);
+        this.resolveWaiters(cycleWaiters, 'all', false);
         if (isReauthRequired(err)) {
           // 授权已彻底失效，停止轮询等待重新授权（重新授权会调用 restartAccount 重建 worker）
           this.running = false;

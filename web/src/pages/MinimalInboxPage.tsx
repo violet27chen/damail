@@ -328,19 +328,40 @@ export function MinimalInboxPage() {
   const onRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
+    const startedAt = Date.now();
+    let syncDisabled = false;
+    let partialSync = false;
     try {
-      const syncPath = !isAll && activeAccount ? `/api/admin/accounts/${activeAccount.id}/sync` : '/api/admin/accounts/sync';
+      const syncPath =
+        !isAll && activeAccount
+          ? `/api/admin/accounts/${activeAccount.id}/sync?wait=1&scope=inbox`
+          : '/api/admin/accounts/sync?wait=1&scope=inbox';
       try {
-        await api(syncPath, { method: 'POST' });
+        const syncRes = await api<{ count?: number; synced?: number | boolean }>(syncPath, { method: 'POST' });
+        if (!isAll && activeAccount) {
+          partialSync = syncRes.synced === false;
+        } else {
+          partialSync = typeof syncRes.count === 'number' && typeof syncRes.synced === 'number' && syncRes.synced < syncRes.count;
+        }
       } catch (err) {
         // SYNC_ENABLED=false 返回 409 时不阻断列表刷新
         if (!(err instanceof ApiError && err.status === 409)) throw err;
+        syncDisabled = true;
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['accounts'] }),
         vaultQuery.refetch(),
         parsedMessageId !== null ? detailQuery.refetch() : messagesQuery.refetch(),
       ]);
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 350) await new Promise((r) => window.setTimeout(r, 350 - elapsed));
+      if (syncDisabled) {
+        message.success(zh ? '列表已刷新' : 'List refreshed');
+      } else if (partialSync) {
+        message.info(zh ? '列表已刷新，部分邮箱仍在后台同步' : 'Refreshed; some mailboxes are still syncing');
+      } else {
+        message.success(zh ? '已同步最新邮件' : 'Synced latest mail');
+      }
     } catch (err) {
       message.error((err as Error).message);
     } finally {
@@ -642,8 +663,8 @@ export function MinimalInboxPage() {
               <Button size="middle" icon={<ArrowLeftOutlined />} onClick={backToList}>
                 {zh ? '返回列表' : 'Back to list'}
               </Button>
-              <Button size="middle" icon={<ReloadOutlined spin={refreshing} />} onClick={() => void onRefresh()}>
-                {zh ? '刷新' : 'Refresh'}
+              <Button size="middle" loading={refreshing} icon={<ReloadOutlined />} onClick={() => void onRefresh()}>
+                {refreshing ? (zh ? '刷新中…' : 'Refreshing…') : zh ? '刷新' : 'Refresh'}
               </Button>
             </div>
 
@@ -752,8 +773,13 @@ export function MinimalInboxPage() {
                 >
                   {zh ? '一键已读' : 'Mark all read'}
                 </Button>
-                <Button size="middle" icon={<ReloadOutlined spin={refreshing || messagesQuery.isFetching} />} onClick={() => void onRefresh()}>
-                  {zh ? '刷新' : 'Refresh'}
+                <Button
+                  size="middle"
+                  loading={refreshing}
+                  icon={<ReloadOutlined spin={!refreshing && messagesQuery.isFetching} />}
+                  onClick={() => void onRefresh()}
+                >
+                  {refreshing ? (zh ? '刷新中…' : 'Refreshing…') : zh ? '刷新' : 'Refresh'}
                 </Button>
               </div>
             </div>

@@ -361,14 +361,29 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!config.syncEnabled) {
       return c.json({ error: L('同步已关闭（SYNC_ENABLED=false）', 'Sync is disabled (SYNC_ENABLED=false)') }, 409);
     }
+    if (c.req.query('wait') === '1') {
+      const kind = c.req.query('scope') === 'inbox' ? 'inbox' : 'all';
+      const rawWait = Number(c.req.query('waitMs'));
+      const waitMs = Number.isFinite(rawWait) && rawWait > 0 ? Math.min(Math.max(Math.round(rawWait), 500), 15_000) : 8_000;
+      const { count, synced } = await syncEngine.syncAllWait({ kind, waitMs });
+      return c.json({ ok: true, count, synced });
+    }
     const { count } = await syncEngine.syncAll();
     return c.json({ ok: true, count });
   })
-  .post('/accounts/:id/sync', (c) => {
+  .post('/accounts/:id/sync', async (c) => {
     if (!config.syncEnabled) {
       return c.json({ error: L('同步已关闭（SYNC_ENABLED=false）', 'Sync is disabled (SYNC_ENABLED=false)') }, 409);
     }
-    syncEngine.syncNow(Number(c.req.param('id')));
+    const id = Number(c.req.param('id'));
+    if (c.req.query('wait') === '1') {
+      const kind = c.req.query('scope') === 'inbox' ? 'inbox' : 'all';
+      const rawWait = Number(c.req.query('waitMs'));
+      const waitMs = Number.isFinite(rawWait) && rawWait > 0 ? Math.min(Math.max(Math.round(rawWait), 500), 15_000) : 8_000;
+      const synced = await syncEngine.syncNowWait(id, { kind, waitMs });
+      return c.json({ ok: true, synced });
+    }
+    syncEngine.syncNow(id);
     return c.json({ ok: true });
   })
   // 一次开启该邮箱的全部文件夹
