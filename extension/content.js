@@ -211,13 +211,202 @@
     return { ok: false, reason: 'no_input' };
   }
 
+  function detectCurrentStep() {
+    if (findPasswordInput()) return 'password';
+    if (findTotpInput()) return 'totp';
+    if (findEmailInput()) return 'email';
+    return 'none';
+  }
+
+  function hasHumanVerification() {
+    const p = (location.pathname || '').toLowerCase();
+    if (p.includes('/challenge/captcha') || p.includes('/challenge/pxp') || p.includes('/challenge/recaptcha')) {
+      return true;
+    }
+    for (const el of document.querySelectorAll('iframe[src*="recaptcha"], iframe[title*="reCAPTCHA" i], iframe[title*="验证码"]')) {
+      const r = el.getBoundingClientRect();
+      const st = getComputedStyle(el);
+      if (st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity || '1') > 0.1 && r.width >= 180 && r.height >= 50) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function findButtonByText(regex) {
+    for (const b of document.querySelectorAll('button, [role="button"], a, div[tabindex="0"]')) {
+      if (!isVisible(b)) continue;
+      const txt = (b.textContent || '').trim().replace(/\s+/g, ' ');
+      if (txt && txt.length < 40 && regex.test(txt)) return b;
+    }
+    return null;
+  }
+
+  function isNonTotpVerificationPage() {
+    if (location.pathname.includes('/challenge/totp') || isPasswordStepUrl()) return false;
+    const hasEntry = Boolean(findButtonByText(/^(试试其他方式|尝试其他方式|更多验证方式|Try another way|Use another method)/i));
+    const selectionPage = location.pathname.includes('/challenge/selection') || location.pathname.includes('/challenge/');
+    return selectionPage && hasEntry;
+  }
+
+  function tryTotpMethodInPage() {
+    // 1. 谷歌身份验证器选项类型固定为 data-challengetype="6"，直接点它的可点祖先
+    const typed = document.querySelector('[data-challengetype="6"]');
+    if (typed && isVisible(typed)) {
+      (typed.closest('button, [role="link"], [role="button"]') || typed).click();
+      return { clicked: 'option' };
+    }
+    // 2. 文本兜底：只匹配叶子文字节点，向上找 role=link / button 祖先，绝不点外层 <li> 容器
+    for (const el of document.querySelectorAll('strong, span, div')) {
+      if (el.children.length > 0 || !isVisible(el)) continue;
+      const t = (el.textContent || '').replace(/\s+/g, '').trim();
+      if (!/身份验证器|身份驗證器|Authenticator|認証器/i.test(t)) continue;
+      const clickable = el.closest('[data-challengetype], [role="link"], [role="button"], button, a');
+      if (clickable && isVisible(clickable)) {
+        clickable.click();
+        return { clicked: 'option' };
+      }
+    }
+    // 否则点「试试其他方式」进入验证方式选择列表
+    const otherBtn = findButtonByText(/^(试试其他方式|尝试其他方式|更多验证方式|Try another way|Use another method)$/i)
+      || findButtonByText(/试试其他方式|尝试其他方式|Try another way/i);
+    if (otherBtn) {
+      otherBtn.click();
+      return { clicked: 'otherWay' };
+    }
+    return { clicked: null };
+  }
+
+  const BANNER_HOST_ID = 'damail-auto-login-banner-host';
+  function showStatusBanner(kind, title, detail, btnText) {
+    let host = document.getElementById(BANNER_HOST_ID);
+    if (!host) {
+      host = document.createElement('div');
+      host.id = BANNER_HOST_ID;
+      (document.body || document.documentElement).appendChild(host);
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <style>
+          .wrap {
+            position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+            z-index: 2147483647; width: min(760px, calc(100vw - 32px));
+            border-radius: 16px; padding: 16px 20px;
+            box-shadow: 0 12px 36px rgba(0,0,0,0.35);
+            font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+            display: flex; align-items: center; justify-content: space-between; gap: 16px;
+            border: 2px solid #fff;
+          }
+          .wrap.captcha { background: linear-gradient(135deg, #dc2626, #b91c1c); color: #fff; }
+          .wrap.manual { background: linear-gradient(135deg, #d97706, #b45309); color: #fff; }
+          .title { font-size: 17px; font-weight: 900; margin-bottom: 6px; color: #fff; }
+          .detail { font-size: 13px; line-height: 1.5; color: #fff; opacity: 0.95; }
+          .btn {
+            flex: none; border: none; cursor: pointer; border-radius: 10px;
+            background: #fff; color: #b91c1c; font-size: 14px; font-weight: 800;
+            padding: 12px 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+            font-family: inherit;
+          }
+          .wrap.manual .btn { color: #b45309; }
+        </style>
+        <div class="wrap" id="box">
+          <div>
+            <div class="title" id="t"></div>
+            <div class="detail" id="d"></div>
+          </div>
+          <button class="btn" id="b" type="button"></button>
+        </div>
+      `;
+      shadow.getElementById('b').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        const kindNow = shadow.getElementById('box').dataset.kind || 'captcha';
+        btn.textContent = '正在继续…';
+        try {
+          await chrome.runtime.sendMessage({
+            type: 'AUTO_USER_RESUME',
+            action: kindNow === 'manual' ? 'retryOtherWay' : 'continue',
+          });
+        } catch {}
+        hideStatusBanner();
+      });
+    }
+    const shadow = host.shadowRoot;
+    const box = shadow.getElementById('box');
+    box.className = `wrap ${kind === 'manual' ? 'manual' : 'captcha'}`;
+    box.dataset.kind = kind;
+    shadow.getElementById('t').textContent = title;
+    shadow.getElementById('d').textContent = detail;
+    shadow.getElementById('b').textContent = btnText;
+    if (host.parentNode !== document.documentElement && host.parentNode !== document.body) {
+      (document.body || document.documentElement).appendChild(host);
+    }
+  }
+
+  function hideStatusBanner() {
+    const host = document.getElementById(BANNER_HOST_ID);
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+  }
+
+  let autoMode = false;
+  let autoTimer = null;
+  async function tickAuto() {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'AUTO_STEP_TICK' });
+      autoMode = Boolean(res && res.active);
+    } catch {
+      autoMode = false;
+    }
+    if (autoMode) {
+      if (!autoTimer) {
+        autoTimer = window.setInterval(tickAuto, 900);
+      }
+    } else if (autoTimer) {
+      window.clearInterval(autoTimer);
+      autoTimer = null;
+    }
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (!msg || msg.type !== 'VIP_FILL') return false;
+    if (!msg || !msg.type) return false;
+    if (msg.type === 'AUTO_PROBE') {
+      sendResponse({
+        ok: true,
+        step: detectCurrentStep(),
+        captcha: hasHumanVerification(),
+        nonTotpChallenge: isNonTotpVerificationPage(),
+      });
+      return false;
+    }
+    if (msg.type === 'TRY_TOTP_METHOD') {
+      sendResponse(tryTotpMethodInPage());
+      return false;
+    }
+    if (msg.type === 'AUTO_SHOW_BANNER') {
+      showStatusBanner(msg.kind, msg.title, msg.detail, msg.btnText);
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (msg.type === 'AUTO_HIDE_BANNER') {
+      hideStatusBanner();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (msg.type === 'AUTO_RESUME') {
+      autoMode = true;
+      void tickAuto();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (msg.type !== 'VIP_FILL') return false;
     handleFill(msg)
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, reason: err?.message || String(err) }));
     return true;
   });
+
+  // 页面加载/刷新后先探一次后台是否有未完成的自动登录会话，有则恢复自动驱动
+  window.setTimeout(() => {
+    if (!autoMode) void tickAuto();
+  }, 700);
 
   const start = () => domObserver.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['type'] });
   if (document.documentElement) start();

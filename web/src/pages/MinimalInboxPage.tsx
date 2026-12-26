@@ -1592,7 +1592,7 @@ export function MinimalInboxPage() {
             <ChromeOutlined className="minimal-download-icon" aria-hidden="true" />
             <span className="minimal-download-meta">
               <strong>{zh ? '谷歌邮箱助手浏览器扩展' : 'Gmail helper browser extension'}</strong>
-              <span>{zh ? 'Chrome / Edge · 全部账号一键填账号密码登录 + 动态验证码查看复制' : 'Chrome / Edge · one-click password/code fill & TOTP codes for all accounts'}</span>
+              <span>{zh ? 'Chrome / Edge · 全部账号一键自动登录（邮箱+密码+验证码全自动）' : 'Chrome / Edge · full automatic login (email, password & TOTP) for all accounts'}</span>
             </span>
             <span className="minimal-download-cta">
               <DownloadOutlined aria-hidden="true" />
@@ -1602,8 +1602,8 @@ export function MinimalInboxPage() {
         </div>
         <p className="minimal-download-tip">
           {zh
-            ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。用法：全部账号都能在扩展里一键「填入」邮箱/密码/验证码自动登录，也能直接点验证码或邮箱复制。VIP 密码在平台网页隐藏不回显，普通账号密码在平台卡片上也能查看。'
-            : 'Extension setup/update: unzip over the old folder, open chrome://extensions, enable Developer mode, then Load unpacked (first time) or click Reload on the extension card. All accounts can auto-fill email/password/TOTP in the current tab or copy codes/emails with one click. VIP passwords stay hidden on the web and never echo in the login box.'}
+            ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。用法：所有账号点「自动登录」后无需手动操作，自动输邮箱、密码、身份验证码进账号（遇到其他验证方式自动点「试试其他方式」找身份验证器；遇到人机验证会停下并在页面顶部提示你手动通过后继续）。'
+            : 'Extension setup/update: unzip over the old folder, open chrome://extensions, enable Developer mode, then Load unpacked (first time) or click Reload on the extension card. Click "自动登录" on any account to run email, password and authenticator-code steps automatically until signed in; you can also click codes or emails to copy them. VIP passwords stay hidden on the web.'}
         </p>
         <p className="minimal-download-tip">
           {zh ? '安卓安装时若提示「未知来源应用」，允许一次即可；客户端内容仍从服务器实时加载，服务器升级无需重装。' : 'On Android, allow unknown sources once when prompted. Apps load from your server, so server updates need no reinstall.'}

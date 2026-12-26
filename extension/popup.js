@@ -189,9 +189,9 @@ function buildCard(a) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = `btn${a.vip ? '' : ' normal'}`;
-  btn.textContent = '填入';
-  btn.title = '在谷歌登录当前页填入邮箱/密码/验证码并点下一步';
-  btn.addEventListener('click', () => void fillAccount(a, btn));
+  btn.textContent = '自动登录';
+  btn.title = '一键自动完成邮箱、密码、身份验证码登录整个账号';
+  btn.addEventListener('click', () => void startAutoLogin(a, btn));
 
   top.appendChild(meta);
   top.appendChild(btn);
@@ -278,68 +278,32 @@ async function findGoogleLoginTab() {
   return null;
 }
 
-async function sendFillToTab(tabId, payload) {
-  try {
-    return await chrome.tabs.sendMessage(tabId, payload);
-  } catch {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
-    return chrome.tabs.sendMessage(tabId, payload);
-  }
-}
-
-async function fillAccount(account, btn) {
+async function startAutoLogin(account, btn) {
   btn.disabled = true;
-  setStatus('正在准备填入…');
+  setStatus('正在启动自动登录…');
   try {
-    const targetTab = await findGoogleLoginTab();
+    const server = serverUrlCache || (await getServerUrl());
+    let targetTab = await findGoogleLoginTab();
     if (!targetTab) {
-      await chrome.tabs.create({ url: 'https://accounts.google.com/', active: true });
-      setStatus('已打开一个谷歌登录页。请手动到对应页面后，再点本扩展的填入按钮。', 'ok');
-      btn.disabled = false;
-      return;
+      targetTab = await chrome.tabs.create({ url: 'https://accounts.google.com/', active: true });
+      await new Promise((r) => setTimeout(r, 1200));
+    } else {
+      await chrome.tabs.update(targetTab.id, { active: true });
     }
 
-    // 全部账号（VIP + 普通）都支持自动填入密码；带扩展标识请求头供接口放行 VIP 密码
-    const [vaultRes, pwdRes] = await Promise.all([
-      fetchVault().catch(() => null),
-      fetch(`${serverUrlCache}/api/admin/accounts/${account.id}/password`, {
-        method: 'GET',
-        headers: headers(),
-        credentials: 'omit',
-        cache: 'no-store',
-      }),
-    ]);
-    void vaultRes;
-
-    if (!pwdRes || !pwdRes.ok) {
-      const data = pwdRes ? await pwdRes.json().catch(() => ({})) : {};
-      throw new Error((data && data.error) || `读取密码失败（${pwdRes ? pwdRes.status : '网络'}）`);
-    }
-    const pwdData = await pwdRes.json();
-    const password = pwdData.password || '';
-    const freshTotp = vaultState.accounts[String(account.id)]?.totp?.code || '';
-
-    await chrome.tabs.update(targetTab.id, { active: true });
-    const reply = await sendFillToTab(targetTab.id, {
-      type: 'VIP_FILL',
+    const res = await chrome.runtime.sendMessage({
+      type: 'START_AUTO_LOGIN',
+      tabId: targetTab.id,
+      accountId: account.id,
       email: account.email,
-      password,
-      totp: freshTotp,
+      serverUrl: server,
     });
 
-    if (reply && reply.ok) {
-      const labels = { password: '密码', totp: '身份验证码', email: '邮箱' };
-      setStatus(`已填入${labels[reply.step] || '信息'}并进入下一步。`, 'ok');
-      window.setTimeout(() => window.close(), 450);
+    if (res && res.ok) {
+      setStatus(`已开始 ${account.email} 全自动登录（邮箱 → 密码 → 验证码），完成后自动进入账号。`, 'ok');
+      window.setTimeout(() => window.close(), 650);
     } else {
-      const reason = reply?.reason;
-      const msgMap = {
-        no_password: '当前在密码页，但该账号没填「网页登录密码」，请先在平台账号保险箱补填。',
-        no_totp: '当前在验证码页，但该账号没配置身份验证器密钥（TOTP）。',
-        no_input: '当前页面没找到输入框，请切到谷歌邮箱、密码或身份验证码页面再点「填入」。',
-      };
-      setStatus(msgMap[reason] || reply?.reason || '填入失败，请重试。', 'error');
-      btn.disabled = false;
+      throw new Error((res && res.error) || '启动自动登录失败');
     }
   } catch (err) {
     setStatus(err.message || String(err), 'error');
