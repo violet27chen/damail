@@ -1,13 +1,12 @@
-import { ApiOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { ApiOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Form, Input, InputNumber, Modal, Popconfirm, Select, Spin, Table, Tag, Typography } from 'antd';
-import { useState } from 'react';
+import { Alert, App, Button, Empty, Flex, Form, Input, InputNumber, Modal, Pagination, Popconfirm, Segmented, Select, Spin, Table, Tag, Typography } from 'antd';
+import { useMemo, useState } from 'react';
 import { api, type ProxyItem, type ProxyProtocol, type ProxyTestResult } from '../../api';
-import { TableFill } from '../../components/TableFill';
 import { useProxies } from '../../hooks/data';
 import { useIsMobile } from '../../hooks/viewport';
 import { horizontalForm, tip } from '../../lib/form';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { Tooltip } from '../../components/Tooltip';
 
 const PROTOCOLS: { value: ProxyProtocol; label: string; port: number }[] = [
@@ -26,6 +25,7 @@ const address = (p: Pick<ProxyItem, 'protocol' | 'host' | 'port'>) => `${p.proto
 function ImportSubscription({ onClose }: { onClose: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const zh = useLocale() === 'zh-CN';
   const [loading, setLoading] = useState(false);
   const [subscription, setSubscription] = useState('');
   const [error, setError] = useState('');
@@ -50,6 +50,11 @@ function ImportSubscription({ onClose }: { onClose: () => void }) {
       confirmLoading={loading} okButtonProps={{ disabled: !subscription.trim() }} width={540}>
       <Flex vertical gap={12}>
         <Typography.Text type="secondary">{t.proxies.importHint}</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {zh
+            ? '支持订阅链接、Clash YAML、多行分享链接或单个节点 JSON；协议覆盖 AnyTLS、HY2、Vless/Reality、VMess、Trojan、SS/SSR、TUIC、WireGuard、Snell、ShadowTLS、Mieru、HTTP/SOCKS 等。'
+            : 'Supports subscription URLs, Clash YAML, share links, or a single node JSON: AnyTLS, HY2, Vless/Reality, VMess, Trojan, SS/SSR, TUIC, WireGuard, Snell, ShadowTLS, Mieru, HTTP/SOCKS, and more.'}
+        </Typography.Text>
         <Input.TextArea
           autoFocus rows={6} autoComplete="off" spellCheck={false} maxLength={1024 * 1024}
           placeholder={t.proxies.importPlaceholder} value={subscription} disabled={loading}
@@ -64,19 +69,49 @@ function ImportSubscription({ onClose }: { onClose: () => void }) {
 export function ProxiesPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const zh = useLocale() === 'zh-CN';
   const isMobile = useIsMobile();
   const list = useProxies();
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<ProxyItem | 'new' | null>(null);
+  const [mode, setMode] = useState<'basic' | 'node'>('basic');
+  const [nodeText, setNodeText] = useState('');
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<number | 'form' | null>(null);
   const [result, setResult] = useState<ProxyTestResult | null>(null);
+  const [search, setSearch] = useState('');
+  const [protoFilter, setProtoFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [form] = Form.useForm<FormValues>();
   const current = editing && editing !== 'new' ? editing : null;
+
+  const all = list.data ?? [];
+  const protoOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of all) counts.set(p.protocol, (counts.get(p.protocol) ?? 0) + 1);
+    return [
+      { value: 'all', label: zh ? `全部协议 (${all.length})` : `All protocols (${all.length})` },
+      ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([value, n]) => ({ value, label: `${value.toUpperCase()} (${n})` })),
+    ];
+  }, [all, zh]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return all.filter((p) => {
+      if (protoFilter !== 'all' && p.protocol !== protoFilter) return false;
+      if (!q) return true;
+      return `${p.name} ${p.protocol} ${p.host}:${p.port}`.toLowerCase().includes(q);
+    });
+  }, [all, protoFilter, search]);
+
+  const pageItems = useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize]);
 
   const open = (p: ProxyItem | 'new') => {
     setEditing(p);
     setResult(null);
+    setNodeText('');
+    setMode(p !== 'new' && p.isNode ? 'node' : 'basic');
     form.resetFields();
     if (p === 'new') form.setFieldsValue({ protocol: 'socks5', port: 1080, target: DEFAULT_TARGET });
     else if (p.isNode) form.setFieldsValue({ name: p.name, target: DEFAULT_TARGET });
@@ -86,10 +121,43 @@ export function ProxiesPage() {
   const body = (v: FormValues) => ({ ...v, username: v.username || null, password: v.password || undefined });
 
   const save = async () => {
+    if (mode === 'node') {
+      const trimmed = nodeText.trim();
+      if (!trimmed && !current) {
+        message.error(zh ? '请粘贴节点配置或分享链接' : 'Paste a node config or share link');
+        return;
+      }
+      setSaving(true);
+      try {
+        if (current) {
+          await api(`/api/admin/proxies/${current.id}`, {
+            method: 'PATCH',
+            body: { name: form.getFieldValue('name') || undefined, ...(trimmed ? { node: trimmed } : {}) },
+          });
+        } else {
+          const res = await api<{ added: number; duplicates: number; skipped: number }>('/api/admin/proxies/import', {
+            method: 'POST', body: { subscription: trimmed },
+          });
+          if (!res.added && res.duplicates) {
+            message.warning(zh ? '该节点已存在' : 'This node already exists');
+          } else if (!res.added) {
+            throw new Error(zh ? '没有找到支持的节点' : 'No supported nodes found');
+          }
+        }
+        message.success(current?.accountCount ? t.proxies.savedReconnecting : t.common.saved);
+        await qc.invalidateQueries({ queryKey: ['proxies'] });
+        setEditing(null);
+      } catch (e) {
+        message.error((e as Error).message);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     const v = await form.validateFields();
     setSaving(true);
     try {
-      if (current) await api(`/api/admin/proxies/${current.id}`, { method: 'PATCH', body: current.isNode ? { name: v.name } : body(v) });
+      if (current) await api(`/api/admin/proxies/${current.id}`, { method: 'PATCH', body: body(v) });
       else await api('/api/admin/proxies', { method: 'POST', body: body(v) });
       message.success(current?.accountCount && !current.isNode ? t.proxies.savedReconnecting : t.common.saved);
       await qc.invalidateQueries({ queryKey: ['proxies'] });
@@ -102,11 +170,15 @@ export function ProxiesPage() {
   };
 
   const testForm = async () => {
-    const v = await form.validateFields();
+    if (mode === 'node' && !current) {
+      message.info(zh ? '请先保存节点再测试连接' : 'Save the node before testing');
+      return;
+    }
+    const v = mode === 'node' ? { target: form.getFieldValue('target') || DEFAULT_TARGET } : await form.validateFields();
     setTesting('form');
     setResult(null);
     try {
-      const data = current?.isNode ? { id: current.id, target: v.target } : { ...body(v), id: current?.id };
+      const data = mode === 'node' || current?.isNode ? { id: current!.id, target: v.target } : { ...body(v as FormValues), id: current?.id };
       setResult(await api<ProxyTestResult>('/api/admin/proxies/test', { method: 'POST', body: data }));
     } catch (e) {
       setResult({ ok: false, error: (e as Error).message });
@@ -154,6 +226,26 @@ export function ProxiesPage() {
       </Flex>
       {importing && <ImportSubscription onClose={() => setImporting(false)} />}
 
+      <Flex align="center" gap={8} wrap style={{ marginBottom: 12 }}>
+        <Input
+          allowClear
+          style={{ width: isMobile ? '100%' : 280 }}
+          prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
+          placeholder={zh ? '搜索节点名称、协议或地址…' : 'Search name, protocol, or host...'}
+          value={search}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+        />
+        <Select
+          style={{ width: isMobile ? '100%' : 180 }}
+          value={protoFilter}
+          options={protoOptions}
+          onChange={(v) => { setProtoFilter(v); setPage(1); }}
+        />
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {zh ? `共 ${filtered.length} 个节点` : `${filtered.length} nodes`}
+        </Typography.Text>
+      </Flex>
+
       {isMobile ? (
         list.isPending ? (
           <Flex justify="center" style={{ padding: 32 }}>
@@ -163,7 +255,7 @@ export function ProxiesPage() {
           <Empty description={t.proxies.empty} style={{ marginBlock: 32 }} />
         ) : (
           <div className="mobile-card-list">
-            {list.data.map((p) => (
+            {pageItems.map((p) => (
               <div key={p.id} className="mobile-entity-card">
                 <div className="mobile-entity-head">
                   <div className="mobile-entity-identity">
@@ -209,17 +301,35 @@ export function ProxiesPage() {
             ))}
           </div>
         )
-      ) : (
-        <TableFill>
-          {(y) => (
-            <Table<ProxyItem>
-              rowKey="id"
-              bordered
-              loading={list.isPending}
-              dataSource={list.data}
-              pagination={false}
-              scroll={{ x: 720, y }}
-              locale={{ emptyText: t.proxies.empty }}
+      ) : null}
+      {isMobile && filtered.length > pageSize && (
+        <Pagination
+          style={{ marginTop: 16, textAlign: 'center' }}
+          current={page}
+          pageSize={pageSize}
+          total={filtered.length}
+          showSizeChanger
+          pageSizeOptions={['50', '100', '200']}
+          onChange={(p, s) => { setPage(p); setPageSize(s); }}
+        />
+      )}
+      {!isMobile && (
+        <Table<ProxyItem>
+          rowKey="id"
+          bordered
+          loading={list.isPending}
+          dataSource={pageItems}
+          pagination={{
+            current: page,
+            pageSize,
+            total: filtered.length,
+            showSizeChanger: true,
+            pageSizeOptions: ['50', '100', '200'],
+            showTotal: (n) => (zh ? `共 ${n} 个节点` : `${n} nodes`),
+            onChange: (p, s) => { setPage(p); setPageSize(s); },
+          }}
+          scroll={{ x: 720 }}
+          locale={{ emptyText: t.proxies.empty }}
               columns={[
                 { title: t.proxies.name, dataIndex: 'name', width: 200, ellipsis: true },
                 {
@@ -266,9 +376,7 @@ export function ProxiesPage() {
                   ),
                 },
               ]}
-            />
-          )}
-        </TableFill>
+        />
       )}
 
       <Modal
@@ -291,11 +399,41 @@ export function ProxiesPage() {
           </Flex>
         }
       >
+        {!current && (
+          <Segmented
+            block
+            style={{ marginTop: 8, marginBottom: 8 }}
+            value={mode}
+            onChange={(v) => setMode(v as 'basic' | 'node')}
+            options={[
+              { value: 'basic', label: zh ? '基础代理' : 'Basic proxy' },
+              { value: 'node', label: zh ? '节点配置（全协议）' : 'Node config (all protocols)' },
+            ]}
+          />
+        )}
         <Form form={form} {...horizontalForm(undefined, { marginTop: 16 })} className="form-compact" requiredMark={false}>
-          <Form.Item name="name" label={t.proxies.name} rules={[{ required: true, message: t.proxies.nameRequired }]}>
-            <Input placeholder={t.proxies.namePlaceholder} />
+          <Form.Item name="name" label={t.proxies.name} rules={mode === 'basic' ? [{ required: true, message: t.proxies.nameRequired }] : []}>
+            <Input placeholder={mode === 'node' ? (zh ? '留空则使用节点自带名称' : 'Leave blank to use the node name') : t.proxies.namePlaceholder} />
           </Form.Item>
-          {current?.isNode ? (
+          {mode === 'node' ? (
+            <>
+              {current && <Form.Item label={t.proxies.address}><Typography.Text code>{address(current)}</Typography.Text></Form.Item>}
+              <Form.Item
+                label={zh ? '节点配置' : 'Node config'}
+                tooltip={zh ? '支持 vless://、anytls://、hysteria2://、ss://、vmess:// 等分享链接，或 Clash 节点 JSON' : 'Supports vless://, anytls://, hysteria2://, ss://, vmess:// share links or Clash node JSON'}
+              >
+                <Input.TextArea
+                  rows={5}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={nodeText}
+                  disabled={saving}
+                  placeholder={zh ? '粘贴节点 JSON 或分享链接（编辑时留空表示只改名称）' : 'Paste node JSON or a share link (leave blank when editing to keep the current config)'}
+                  onChange={(e) => setNodeText(e.target.value)}
+                />
+              </Form.Item>
+            </>
+          ) : current?.isNode ? (
             <Form.Item label={t.proxies.address}><Typography.Text code>{address(current)}</Typography.Text></Form.Item>
           ) : (
             <>

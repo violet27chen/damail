@@ -14,7 +14,7 @@ import { testImapConnection } from '../sync/imap.js';
 import { accountCredentials, type Credentials } from '../services/oauth.js';
 import { testSmtpConnection } from '../services/send.js';
 import { accountsUsingProxy, isNode, listProxies, proxyInput, proxyUrlById, proxyValues, publicProxy, releaseProxy, testProxy } from '../services/proxy.js';
-import { parseSubscription, readSubscription } from '../services/proxy-subscription.js';
+import { parseNodeInput, readSubscription } from '../services/proxy-subscription.js';
 import { closeImapWriter } from '../sync/imap-writer.js';
 import { providers } from '../sync/providers.js';
 import { isGmailAllMail } from '../sync/status.js';
@@ -466,9 +466,9 @@ export const adminRoutes = new Hono<AppEnv>()
   .post('/proxies/import', async (c) => {
     const body = z.object({ subscription: z.string().trim().min(1).max(1024 * 1024) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: L('请填写订阅地址或节点内容', 'Enter a subscription URL or node list') }, 400);
-    let parsed: ReturnType<typeof parseSubscription>;
+    let parsed: ReturnType<typeof parseNodeInput>;
     try {
-      parsed = parseSubscription(await readSubscription(body.data.subscription));
+      parsed = parseNodeInput(await readSubscription(body.data.subscription));
     } catch {
       return c.json({ error: L('无法读取订阅，请检查地址或内容格式', 'Could not read the subscription. Check the URL or format') }, 400);
     }
@@ -502,9 +502,39 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!prev) return c.json({ error: 'not found' }, 404);
     const body = await c.req.json().catch(() => ({}));
     if (isNode(prev)) {
-      const rename = proxyInput.pick({ name: true }).strict().safeParse(body);
-      if (!rename.success) return c.json(badRequest(rename.error), 400);
-      const [updated] = await db.update(proxies).set(rename.data).where(eq(proxies.id, id)).returning();
+      const nodeBody = z
+        .object({
+          name: z.string().trim().min(1).max(100).optional(),
+          node: z.string().trim().min(1).max(1024 * 1024).optional(),
+        })
+        .strict()
+        .safeParse(body);
+      if (!nodeBody.success) return c.json(badRequest(nodeBody.error), 400);
+      const set: Partial<typeof proxies.$inferInsert> = {};
+      if (nodeBody.data.name) set.name = nodeBody.data.name;
+      if (nodeBody.data.node) {
+        let parsed: ReturnType<typeof parseNodeInput>;
+        try {
+          parsed = parseNodeInput(nodeBody.data.node);
+        } catch {
+          return c.json({ error: L('节点配置格式不对，请检查 JSON 或分享链接', 'Invalid node configuration; check the JSON or share link') }, 400);
+        }
+        const first = parsed.nodes[0];
+        if (!first) return c.json({ error: L('没有找到支持的节点', 'No supported nodes found') }, 400);
+        set.protocol = first.protocol;
+        set.host = first.host;
+        set.port = first.port;
+        set.passwordEnc = first.passwordEnc;
+        if (!set.name) set.name = first.name;
+      }
+      if (!Object.keys(set).length) return c.json(publicProxy(prev));
+      const [updated] = await db.update(proxies).set(set).where(eq(proxies.id, id)).returning();
+      releaseProxy(prev);
+      for (const a of await accountsUsingProxy(id)) {
+        await closeImapWriter(a.id);
+        if (a.enabled) await syncEngine.restartAccount(a.id);
+        void detectAccountGeo(a.id, { force: true }).catch(() => {});
+      }
       return c.json(publicProxy(updated!));
     }
     const parsed = proxyInput.safeParse(body);
