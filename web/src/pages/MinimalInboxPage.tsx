@@ -23,7 +23,7 @@ import {
   TranslationOutlined,
 } from '@ant-design/icons';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Input, Modal, Popover, Select, Spin, Tag } from 'antd';
+import { Alert, App, Button, Empty, Flex, Input, Modal, Popover, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -1247,34 +1247,6 @@ export function MinimalInboxPage() {
 
   return (
     <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
-      {hasVipAccounts && (
-        <div className="minimal-vip-tabs" role="tablist" aria-label={zh ? '切换邮箱视图' : 'Switch mailbox view'}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!vipMode}
-            title={zh ? '点击切换到普通邮箱视图' : 'Switch to regular mailboxes'}
-            className={`minimal-vip-tab${!vipMode ? ' is-active' : ''}`}
-            onClick={() => setScopeMode(false)}
-          >
-            <InboxOutlined className="minimal-vip-tab-icon" />
-            <span>{zh ? '普通邮箱' : 'Regular mailboxes'}</span>
-            <span className="minimal-vip-tab-count">{regularAccounts.length}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={vipMode}
-            title={zh ? '点击切换到 VIP 专属邮箱' : 'Switch to VIP mailboxes'}
-            className={`minimal-vip-tab is-vip${vipMode ? ' is-active' : ''}`}
-            onClick={() => setScopeMode(true)}
-          >
-            <CrownFilled className="minimal-vip-tab-icon" />
-            <span>{zh ? 'VIP 专属' : 'VIP Only'}</span>
-            <span className="minimal-vip-tab-count">{vipAccounts.length}</span>
-          </button>
-        </div>
-      )}
       {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
       <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
@@ -1380,73 +1352,70 @@ export function MinimalInboxPage() {
           <>
             <div ref={inboxStickyBarRef} className="minimal-inbox-sticky-bar">
             <div className="minimal-inbox-head">
-              <div className="minimal-inbox-title-wrap">
-                <h2 className="minimal-inbox-title">
-                  {activeFolder
-                    ? `${activeAccount?.email ?? ''} · ${folderLabel(activeFolder)}`
-                    : isAll && hasVipAccounts && vipMode
-                      ? `VIP · ${zh ? (allView === 'everything' ? '全部邮件' : allView === 'inbox' ? '全部收件箱' : allView === 'junk' ? '全部垃圾邮件' : '全部已删除') : allView === 'everything' ? 'All mail' : allView === 'inbox' ? 'All inboxes' : allView === 'junk' ? 'All junk' : 'All deleted'}`
+              {hasVipAccounts ? (
+                <div className="minimal-vip-tabs" role="tablist" aria-label={zh ? '切换邮箱视图' : 'Switch mailbox view'}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!vipMode}
+                    title={zh ? '切换到普通邮箱视图' : 'Switch to regular mailboxes'}
+                    className={`minimal-vip-tab${!vipMode ? ' is-active' : ''}`}
+                    onClick={() => setScopeMode(false)}
+                  >
+                    <InboxOutlined className="minimal-vip-tab-icon" />
+                    <span>{zh ? '普通邮箱' : 'Regular'}</span>
+                    <span className="minimal-vip-tab-count">{regularAccounts.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={vipMode}
+                    title={zh ? '切换到 VIP 专属邮箱视图' : 'Switch to VIP mailboxes'}
+                    className={`minimal-vip-tab is-vip${vipMode ? ' is-active' : ''}`}
+                    onClick={() => setScopeMode(true)}
+                  >
+                    <CrownFilled className="minimal-vip-tab-icon" />
+                    <span>{zh ? 'VIP 专属' : 'VIP Only'}</span>
+                    <span className="minimal-vip-tab-count">{vipAccounts.length}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="minimal-inbox-title-wrap">
+                  <h2 className="minimal-inbox-title">
+                    {activeFolder
+                      ? `${activeAccount?.email ?? ''} · ${folderLabel(activeFolder)}`
                       : isAll || !activeAccount
                         ? zh
-                        ? allView === 'everything'
-                          ? '全部邮件'
-                          : allView === 'inbox'
-                            ? '全部收件箱'
-                            : allView === 'junk'
-                              ? '全部垃圾邮件'
-                              : '全部已删除'
-                        : allView === 'everything'
-                          ? 'All mail'
-                          : allView === 'inbox'
-                            ? 'All inboxes'
-                            : allView === 'junk'
-                              ? 'All junk'
-                              : 'All deleted'
-                      : zh
-                        ? `${activeAccount.email} 的所有邮件`
-                        : `${activeAccount.email} · All mail`}
-                </h2>
-                {!isAll && activeAccount && (manualRegionOf(activeAccount) || hasProxyOf(activeAccount)) && (
-                  <span className="minimal-inbox-regions">{renderAccountRegions(activeAccount)}</span>
-                )}
-                {!isAll && multipleAccounts && (
-                  <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
-                    {zh ? '查看全部' : 'Show all'}
-                  </Button>
-                )}
-              </div>
+                          ? allView === 'everything'
+                            ? '全部邮件'
+                            : allView === 'inbox'
+                              ? '全部收件箱'
+                              : allView === 'junk'
+                                ? '全部垃圾邮件'
+                                : '全部已删除'
+                          : allView === 'everything'
+                            ? 'All mail'
+                            : allView === 'inbox'
+                              ? 'All inboxes'
+                              : allView === 'junk'
+                                ? 'All junk'
+                                : 'All deleted'
+                        : zh
+                          ? `${activeAccount.email} 的所有邮件`
+                          : `${activeAccount.email} · All mail`}
+                  </h2>
+                </div>
+              )}
               <div className="minimal-toolbar-right">
-                {accountList.length > 1 && (
-                  <Select
-                    className="minimal-account-switcher"
-                    size="middle"
-                    showSearch
-                    optionFilterProp="label"
-                    aria-label={zh ? '切换邮箱账号' : 'Switch mailbox'}
-                    title={zh ? '切换邮箱账号' : 'Switch mailbox'}
-                    value={isAll || !activeAccount ? 'all' : activeAccount.id}
-                    onChange={(val) => setAccount(val === 'all' ? 'all' : Number(val))}
-                    options={[
-                      {
-                        value: 'all',
-                        label: `${zh ? '全部收件箱' : 'All inboxes'}${totalUnread > 0 ? ` (${totalUnread > 99 ? '99+' : totalUnread})` : ''}`,
-                      },
-                      ...accountList.map((a) => {
-                        const unread = unreadOf(a);
-                        return {
-                          value: a.id,
-                          label: `${a.vip ? '[VIP] ' : ''}${a.email}${unread > 0 ? ` (${unread > 99 ? '99+' : unread} 未读)` : ''}`,
-                        };
-                      }),
-                    ]}
-                  />
-                )}
-                <span
-                  className="minimal-refresh-hint"
-                  title={zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新` : `Auto-refresh every ${formatIntervalLabel(refreshSec, 'en')}`}
+                <Button
+                  size="middle"
+                  loading={refreshing}
+                  icon={<ReloadOutlined spin={!refreshing && messagesFetching} />}
+                  title={zh ? `每 ${formatIntervalLabel(refreshSec, 'zh-CN')}自动刷新，点击立即刷新` : `Auto-refreshes every ${formatIntervalLabel(refreshSec, 'en')}; click to refresh now`}
+                  onClick={() => void onRefresh()}
                 >
-                  {zh ? '自动刷新' : 'Auto-refresh'}
-                </span>
+                  {refreshing ? (zh ? '刷新中…' : 'Refreshing…') : zh ? '刷新' : 'Refresh'}
+                </Button>
                 <Button
                   size="middle"
                   icon={<CheckOutlined />}
@@ -1454,34 +1423,37 @@ export function MinimalInboxPage() {
                   disabled={!canMarkRead}
                   onClick={() => void onMarkAllRead()}
                 >
-                  {zh ? '一键已读' : 'Mark all read'}
-                </Button>
-                <Button
-                  size="middle"
-                  loading={refreshing}
-                  icon={<ReloadOutlined spin={!refreshing && messagesFetching} />}
-                  onClick={() => void onRefresh()}
-                >
-                  {refreshing ? (zh ? '刷新中…' : 'Refreshing…') : zh ? '刷新' : 'Refresh'}
+                  {zh ? '一键已读' : 'Mark read'}
                 </Button>
                 <Button size="middle" icon={<DownloadOutlined />} onClick={() => setDownloadOpen(true)}>
-                  {zh ? '下载客户端' : 'Get apps'}
+                  {zh ? '客户端 / 扩展' : 'Apps & ext'}
                 </Button>
-                {hasVipAccounts && vipMode && (
-                  <Button size="middle" icon={<ChromeOutlined />} onClick={() => setDownloadOpen(true)}>
-                    {zh ? '登录扩展' : 'Login extension'}
-                  </Button>
-                )}
                 <Button
                   size="middle"
                   className="minimal-ai-help-btn"
                   icon={<RobotOutlined />}
+                  title={zh ? '不会用，发给AI教你用（点击复制提示词）' : 'Copy AI help prompt to clipboard'}
                   onClick={() => void onCopyAiHelp()}
                 >
-                  {zh ? '不会用，发给AI教你用' : 'Ask AI to guide me'}
+                  {zh ? 'AI 教我用' : 'Ask AI'}
                 </Button>
               </div>
             </div>
+
+            {!isAll && activeAccount && (
+              <div className="minimal-current-context">
+                <span className="minimal-current-context-email" title={activeAccount.email}>
+                  {activeAccount.email}
+                  {activeFolder ? ` · ${folderLabel(activeFolder)}` : ''}
+                </span>
+                {(manualRegionOf(activeAccount) || hasProxyOf(activeAccount)) && renderAccountRegions(activeAccount)}
+                {multipleAccounts && (
+                  <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
+                    {zh ? '查看全部' : 'Show all'}
+                  </Button>
+                )}
+              </div>
+            )}
 
             <div className="minimal-filter-bar">
               {isAll && (
@@ -1577,7 +1549,7 @@ export function MinimalInboxPage() {
         open={downloadOpen}
         onCancel={() => setDownloadOpen(false)}
         footer={null}
-        title={zh ? '下载客户端' : 'Download apps'}
+        title={zh ? '客户端与浏览器扩展' : 'Apps & browser extension'}
         width={460}
       >
         <p className="minimal-download-tip">
@@ -1620,7 +1592,7 @@ export function MinimalInboxPage() {
             <ChromeOutlined className="minimal-download-icon" aria-hidden="true" />
             <span className="minimal-download-meta">
               <strong>{zh ? 'VIP 自动登录浏览器扩展' : 'VIP auto-login browser extension'}</strong>
-              <span>{zh ? 'Chrome / Edge · 自动填账号密码并提交，不回显密码' : 'Chrome / Edge · auto-fill and submit without showing password'}</span>
+              <span>{zh ? 'Chrome / Edge · 一键填入账号密码/身份验证码，扩展内可看验证码' : 'Chrome / Edge · one-click fill for email/password/TOTP'}</span>
             </span>
             <span className="minimal-download-cta">
               <DownloadOutlined aria-hidden="true" />
@@ -1630,8 +1602,8 @@ export function MinimalInboxPage() {
         </div>
         <p className="minimal-download-tip">
           {zh
-            ? '浏览器扩展安装：下载后先解压文件夹 → 浏览器地址栏输入 chrome://extensions → 开启「开发者模式」→ 点「加载已解压的扩展程序」选中解压后的文件夹。装好后点扩展图标即可一键登录 VIP 谷歌账号。'
-            : 'Extension setup: unzip, open chrome://extensions, enable Developer mode, click Load unpacked and pick the unzipped folder. Click the extension icon to sign in to a VIP Google account.'}
+            ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。用法：谷歌登录到密码或验证码页时，点扩展图标里的「填入」自动填写并下一步；动态验证码也可在扩展里直接查看、点击复制。'
+            : 'Extension setup/update: unzip over the old folder, open chrome://extensions, enable Developer mode, then Load unpacked (first time) or click Reload on the extension card. On a Google sign-in step, click the extension icon and press "填入" to fill & continue, or click the code to copy it.'}
         </p>
         <p className="minimal-download-tip">
           {zh ? '安卓安装时若提示「未知来源应用」，允许一次即可；客户端内容仍从服务器实时加载，服务器升级无需重装。' : 'On Android, allow unknown sources once when prompted. Apps load from your server, so server updates need no reinstall.'}
