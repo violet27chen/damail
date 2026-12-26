@@ -324,6 +324,30 @@
   white-space: nowrap;
 }
 
+/* 代理出口地区：和账号手填地区用不同配色区分 */
+.minimal-account-proxy-region {
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.28);
+  color: #1e40af;
+}
+
+.minimal-account-region-tag {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.minimal-inbox-regions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .minimal-account-desc {
   display: flex;
   align-items: flex-start;

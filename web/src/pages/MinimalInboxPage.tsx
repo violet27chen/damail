@@ -190,24 +190,65 @@ export function MinimalInboxPage() {
     };
   }, [accounts.data, qc]);
 
-  // 账号显示的「地区」：绑定了代理的账号只显示经代理检测到的出口地区（不再用账号里手填的地区代替）；
-  // 直连账号仍显示手填的国家/地区
-  const regionOf = (a: AccountSummary | null | undefined): string | null => {
+  // 两个地区分别显示：账号里手填的「国家/地区」+ 账号绑定的代理经代理出口检测到的真实地区
+  const manualRegionOf = (a: AccountSummary | null | undefined): string | null => {
     if (!a) return null;
-    if (a.proxyId) return a.geoRegion ?? null;
     return vaultQuery.data?.accounts[String(a.id)]?.region ?? null;
   };
-  const regionTitleOf = (a: AccountSummary | null | undefined): string | undefined => {
+  const proxyRegionOf = (a: AccountSummary | null | undefined): string | null => {
+    if (!a || !a.proxyId) return null;
+    return a.geoRegion ?? null;
+  };
+  const proxyRegionTitleOf = (a: AccountSummary | null | undefined): string | undefined => {
     if (!a || !a.proxyId || !a.geoRegion) return undefined;
     const label = formatRegionLabel(a.geoRegion, locale);
     const suffix = a.geoIp ? ` · ${a.geoIp}` : '';
     return zh ? `代理出口：${label}${suffix}` : `Proxy exit: ${label}${suffix}`;
   };
+  // 邮件行等空间有限的地方只放一个：有代理地区用代理地区，否则用账号地区
+  const displayRegionOf = (a: AccountSummary | null | undefined): string | null => proxyRegionOf(a) ?? manualRegionOf(a);
   const accountRegionById = new Map<number, string>();
   for (const a of accountList) {
-    const r = regionOf(a);
+    const r = displayRegionOf(a);
     if (r) accountRegionById.set(a.id, r);
   }
+  const renderAccountRegions = (a: AccountSummary) => {
+    const manual = manualRegionOf(a);
+    const proxy = proxyRegionOf(a);
+    return (
+      <>
+        {manual && (
+          <RegionBadge
+            region={manual}
+            locale={locale}
+            className="minimal-account-region"
+            title={zh ? `账号地区：${formatRegionLabel(manual, locale)}` : `Account region: ${formatRegionLabel(manual, locale)}`}
+          />
+        )}
+        {a.proxyId &&
+          (proxy ? (
+            <span className="minimal-account-region minimal-account-proxy-region" title={proxyRegionTitleOf(a)}>
+              <span className="minimal-account-region-tag">{zh ? '代理' : 'Proxy'}</span>
+              <RegionFlag code={findRegionPreset(proxy)?.code ?? null} />
+              <span>{formatRegionLabel(proxy, locale)}</span>
+            </span>
+          ) : (
+            <span
+              className="minimal-account-geo-pending"
+              title={a.geoError && a.geoError !== 'direct' ? a.geoError : undefined}
+            >
+              {a.geoError && a.geoError !== 'direct'
+                ? zh
+                  ? '代理地区未知'
+                  : 'Proxy region unknown'
+                : zh
+                  ? '检测代理地区…'
+                  : 'Detecting proxy region…'}
+            </span>
+          ))}
+      </>
+    );
+  };
 
   // 与服务端时钟对齐，确保浏览器本地时钟偏差时倒计时和自动换码依然准确
   const clockOffsetRef = useRef(0);
@@ -616,8 +657,10 @@ export function MinimalInboxPage() {
             const pwdCopied = copiedKey === `pwd:${a.id}`;
             const syncError = a.enabled && a.status === 'error';
             const accountUnread = unreadOf(a);
-            const accountRegion = regionOf(a);
-            const hasMeta = Boolean(accountRegion || (a.proxyId && !accountRegion) || showName || accountUnread > 0 || syncError || active);
+            const hasManualRegion = Boolean(manualRegionOf(a));
+            const hasMeta = Boolean(
+              hasManualRegion || a.proxyId || showName || accountUnread > 0 || syncError || active,
+            );
 
             return (
               <div key={a.id} className={`minimal-account-card${active ? ' is-active' : ''}${syncError ? ' is-error' : ''}`}>
@@ -633,28 +676,7 @@ export function MinimalInboxPage() {
                     </div>
                     {hasMeta && (
                       <div className="minimal-account-meta">
-                        {accountRegion && (
-                          <RegionBadge
-                            region={accountRegion}
-                            locale={locale}
-                            className="minimal-account-region"
-                            title={regionTitleOf(a)}
-                          />
-                        )}
-                        {a.proxyId && !accountRegion && (
-                          <span
-                            className="minimal-account-geo-pending"
-                            title={a.geoError && a.geoError !== 'direct' ? a.geoError : undefined}
-                          >
-                            {a.geoError && a.geoError !== 'direct'
-                              ? zh
-                                ? '代理地区未知'
-                                : 'Proxy region unknown'
-                              : zh
-                                ? '检测代理地区…'
-                                : 'Detecting proxy region…'}
-                          </span>
-                        )}
+                        {renderAccountRegions(a)}
                         {showName && <span className="minimal-account-name">{a.name}</span>}
                         {accountUnread > 0 && (
                           <span className="minimal-account-unread has-unread">
@@ -911,13 +933,8 @@ export function MinimalInboxPage() {
                         ? `${activeAccount.email} 的所有邮件`
                         : `${activeAccount.email} · All mail`}
                 </h2>
-                {!isAll && activeAccount && regionOf(activeAccount) && (
-                  <RegionBadge
-                    region={regionOf(activeAccount)}
-                    locale={locale}
-                    className="minimal-account-region minimal-inbox-region"
-                    title={regionTitleOf(activeAccount)}
-                  />
+                {!isAll && activeAccount && (manualRegionOf(activeAccount) || activeAccount.proxyId) && (
+                  <span className="minimal-inbox-regions">{renderAccountRegions(activeAccount)}</span>
                 )}
                 {!isAll && multipleAccounts && (
                   <Button type="link" size="small" style={{ paddingInline: 4 }} onClick={() => setAccount('all')}>
