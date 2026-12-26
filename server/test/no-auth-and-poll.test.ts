@@ -61,6 +61,57 @@ describe('DAMAIL_NO_AUTH=true', () => {
     assert.equal(res2.status, 200);
   });
 
+  test('免登录模式下无 Cookie 的 EventSource SSE 可连接并接收状态更新', async () => {
+    const { bus } = await import('../src/lib/events.js');
+    const { config } = await import('../src/config.js');
+    const abort = new AbortController();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    try {
+      const sse = await fetch(`${env.base}/api/v1/events?userId=${env.users.alice.id}`, {
+        headers: { accept: 'text/event-stream' },
+        signal: abort.signal,
+      });
+      assert.equal(sse.status, 200);
+      reader = sse.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      while (!text.includes('event: ready')) {
+        const chunk = await reader.read();
+        assert.equal(chunk.done, false);
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      assert.match(text, /event: ready/);
+
+      bus.publish({ type: 'account.status', accountId: env.accounts.work.id, status: 'idle', error: null });
+      while (!text.includes('event: account.status')) {
+        const chunk = await reader.read();
+        assert.equal(chunk.done, false);
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      assert.match(text, /event: account\.status/);
+    } finally {
+      abort.abort();
+      await reader?.cancel().catch(() => {});
+      reader?.releaseLock();
+    }
+
+    // 缺少 Accept: text/event-stream 时拒绝自动放行
+    assert.equal((await fetch(`${env.base}/api/v1/events?userId=${env.users.alice.id}`)).status, 401);
+    // 缺少 userId 时拒绝自动放行
+    assert.equal((await fetch(`${env.base}/api/v1/events`, { headers: { accept: 'text/event-stream' } })).status, 401);
+
+    // 关闭 DAMAIL_NO_AUTH 后，无 Cookie 的 SSE 立即返回 401
+    config.noAuth = false;
+    try {
+      assert.equal(
+        (await fetch(`${env.base}/api/v1/events?userId=${env.users.alice.id}`, { headers: { accept: 'text/event-stream' } })).status,
+        401,
+      );
+    } finally {
+      config.noAuth = true;
+    }
+  });
+
   test('MCP、OAuth 和无凭证外部 REST API 鉴权保持隔离', async () => {
     const web = new Browser(env.base);
     await web.request('/api/auth/status');

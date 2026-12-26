@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import { actorOf, readSession, requireAuth, requireScope, type AppEnv } from '../auth/index.js';
+import { actorOf, isWebSessionActive, requireAuth, requireScope, type AppEnv } from '../auth/index.js';
 import { config } from '../config.js';
 import { errorMessage } from '../lib/db-errors.js';
 import { audit, skipRequestAudit } from '../lib/audit.js';
@@ -491,13 +491,13 @@ export const v1Routes = new Hono<AppEnv>()
         }
         if (!queue.length) {
           // 即使没有邮件摘要，也在心跳时断开已退出或过期的网页会话。
-          if (c.var.auth.kind === 'session' && (await readSession(c)) !== c.var.auth.userId) break;
+          if (c.var.auth.kind === 'session' && !(await isWebSessionActive(c, c.var.auth.userId))) break;
           await stream.writeSSE({ event: 'ping', data: '{}' });
           continue;
         }
         for (const ev of queue.splice(0)) {
           // 长连接可能跨过退出登录或会话过期。仅向主动订阅且仍有效的网页会话发送邮件摘要。
-          if (ev.type === 'messages.new' && ev.inbox && !(await readSession(c))) {
+          if (ev.type === 'messages.new' && ev.inbox && !(await isWebSessionActive(c, c.var.auth.userId))) {
             unsubscribe();
             return;
           }

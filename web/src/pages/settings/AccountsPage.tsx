@@ -18,6 +18,7 @@ import { FolderIcon } from '../../components/FolderIcon';
 import { TableFill } from '../../components/TableFill';
 import { t, useLocale } from '../../i18n';
 import { Tooltip } from '../../components/Tooltip';
+import { accountsStatusPollIntervalMs } from '../../lib/minimalRefresh';
 
 const STATUS_COLOR: Record<AccountSummary['status'], string> = {
   idle: 'success',
@@ -189,7 +190,8 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
   const isMobile = useIsMobile();
   const locale = useLocale();
   const [params, setParams] = useSearchParams();
-  const summaries = useAccounts();
+  const summaries = useAccounts((data) => accountsStatusPollIntervalMs(data));
+  void summaries.dataUpdatedAt;
   const proxies = useProxies();
   const proxyNames = new Map(proxies.data?.map((p) => [p.id, p.name]));
   const proxyLabel = (id: number | null) => id && proxyNames.has(id) ? `${t.accounts.proxy} · ${proxyNames.get(id)}` : null;
@@ -317,7 +319,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
             const s = statusOf(a.id);
             const status = s?.status ?? a.status;
             const tag = (
-              <Tag color={STATUS_COLOR[status]} icon={s?.status === 'syncing' ? <SyncOutlined spin /> : undefined}>
+              <Tag color={STATUS_COLOR[status]} icon={status === 'syncing' ? <SyncOutlined spin /> : undefined}>
                 {t.layout.accountStatus[status]}
               </Tag>
             );
@@ -503,7 +505,7 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                       )}
                     </div>
                     <div className="mobile-entity-controls">
-                      <Tag color={STATUS_COLOR[status]} icon={s?.status === 'syncing' ? <SyncOutlined spin /> : undefined} style={{ marginInlineEnd: 0 }}>
+                      <Tag color={STATUS_COLOR[status]} icon={status === 'syncing' ? <SyncOutlined spin /> : undefined} style={{ marginInlineEnd: 0 }}>
                         {t.layout.accountStatus[status]}
                       </Tag>
                       <Switch

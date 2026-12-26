@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { copyText } from '../src/lib/clipboard.ts';
 import {
   SENDER_AVATAR_TONES,
+  accountsStatusPollIntervalMs,
   formatIntervalLabel,
   resolveRefreshIntervalMs,
   senderAvatarInfo,
@@ -149,4 +150,12 @@ test('shouldAutoLoadRemoteImages 仅在开启且非高危钓鱼邮件时默认�
   assert.equal(shouldAutoLoadRemoteImages(true, 'safe'), true);
   assert.equal(shouldAutoLoadRemoteImages(true, 'suspicious'), true);
   assert.equal(shouldAutoLoadRemoteImages(true, 'dangerous'), false);
+});
+
+test('accountsStatusPollIntervalMs 在同步中/连接中加快轮询，其余状态 10 秒兜底', () => {
+  assert.equal(accountsStatusPollIntervalMs(undefined), 10_000);
+  assert.equal(accountsStatusPollIntervalMs([]), 10_000);
+  assert.equal(accountsStatusPollIntervalMs([{ status: 'idle' }, { status: 'error' }, { status: 'disabled' }]), 10_000);
+  assert.equal(accountsStatusPollIntervalMs([{ status: 'idle' }, { status: 'syncing' }]), 2_000);
+  assert.equal(accountsStatusPollIntervalMs([{ status: 'connecting' }]), 2_000);
 });

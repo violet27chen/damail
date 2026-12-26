@@ -67,3 +67,12 @@ export function senderAvatarInfo(name: string | null | undefined, address: strin
 export function shouldAutoLoadRemoteImages(defaultAllowRemote: boolean, verdict?: string | null): boolean {
   return Boolean(defaultAllowRemote && verdict !== 'dangerous');
 }
+
+/**
+ * 账号管理页轮询兜底间隔（毫秒）：
+ * - 有账号处于同步中 / 连接中时每 2 秒检查一次，避免 SSE 断开或漏推导致界面一直卡在「同步中」
+ * - 其余状态每 10 秒刷新一次，保持「最后同步」与邮件数持续更新
+ */
+export function accountsStatusPollIntervalMs(accounts: Array<{ status?: string }> | undefined): number {
+  return accounts?.some((a) => a.status === 'syncing' || a.status === 'connecting') ? 2_000 : 10_000;
+}

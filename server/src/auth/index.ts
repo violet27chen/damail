@@ -175,6 +175,13 @@ async function resolveWebSession(c: Context, autoIssue: boolean): Promise<number
   return admin.id;
 }
 
+/** 检查网页长连接（SSE）对应的会话是否仍然有效：常规会话核对 Cookie，免登录模式下放行当前管理员 */
+export async function isWebSessionActive(c: Context, userId: number): Promise<boolean> {
+  if ((await readSession(c)) === userId) return true;
+  if (config.noAuth) return (await findNoAuthAdmin())?.id === userId;
+  return false;
+}
+
 async function resolveApiKey(token: string): Promise<AuthContext | null> {
   const key = await db.query.apiKeys.findFirst({
     where: and(eq(apiKeys.keyHash, sha256(token)), isNull(apiKeys.revokedAt)),
@@ -222,9 +229,14 @@ export function requireAuth(scope?: string, opts: { oauth?: boolean } = {}): Mid
       else if (oauthEnabled()) auth = await resolveOAuthToken(token);
       if (!auth) return deny(c, { code: 'invalid_token', description: 'The access token is invalid, expired or revoked' });
     } else {
+      const isNoAuthSse =
+        c.req.method === 'GET' &&
+        c.req.path === '/api/v1/events' &&
+        Boolean(c.req.header('accept')?.includes('text/event-stream')) &&
+        Boolean(c.req.query('userId'));
       const uid = opts.oauth
         ? await readSession(c, { allowNoAuth: false })
-        : await resolveWebSession(c, c.req.header('x-damail') === '1');
+        : await resolveWebSession(c, c.req.header('x-damail') === '1' || isNoAuthSse);
       if (uid) auth = { kind: 'session', userId: uid, scopes: SESSION_SCOPES, scope: { accountIds: null } };
     }
     if (!auth) return deny(c);
