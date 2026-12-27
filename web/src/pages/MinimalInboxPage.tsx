@@ -1300,7 +1300,7 @@ export function MinimalInboxPage() {
             <a
               className="minimal-ext-promo-btn"
               href="/downloads/damail-vip-login-extension.zip"
-              download="706-谷歌邮箱助手.zip"
+              download="星云邮箱助手.zip"
             >
               <DownloadOutlined aria-hidden="true" />
               <span>{zh ? '下载自动登录扩展' : 'Download extension'}</span>
@@ -1634,7 +1634,7 @@ export function MinimalInboxPage() {
           <a
             className="minimal-download-item"
             href="/downloads/damail-windows-setup.exe"
-            download="706工坊谷歌邮箱平台-Windows.exe"
+            download="星云邮箱平台-Windows.exe"
           >
             <DesktopOutlined className="minimal-download-icon" aria-hidden="true" />
             <span className="minimal-download-meta">
@@ -1646,7 +1646,7 @@ export function MinimalInboxPage() {
               {zh ? '下载' : 'Download'}
             </span>
           </a>
-          <a className="minimal-download-item" href="/downloads/damail-android.apk" download="706工坊谷歌邮箱平台-Android.apk">
+          <a className="minimal-download-item" href="/downloads/damail-android.apk" download="星云邮箱平台-Android.apk">
             <MobileOutlined className="minimal-download-icon" aria-hidden="true" />
             <span className="minimal-download-meta">
               <strong>{zh ? '安卓客户端' : 'Android app'}</strong>
@@ -1660,7 +1660,7 @@ export function MinimalInboxPage() {
           <a
             className="minimal-download-item"
             href="/downloads/damail-vip-login-extension.zip"
-            download="706-谷歌邮箱助手.zip"
+            download="星云邮箱助手.zip"
           >
             <ChromeOutlined className="minimal-download-icon" aria-hidden="true" />
             <span className="minimal-download-meta">

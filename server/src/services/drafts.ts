@@ -379,8 +379,8 @@ async function assertOAuthSendQuota(auth: AuthContext, tx: Tx) {
   if (limit <= 0)
     throw new ActionError(
       L(
-        '706工坊谷歌邮箱平台 未允许 OAuth 客户端直接发信，请用 request_send 提交审批',
-        '706工坊谷歌邮箱平台 does not allow OAuth clients to send directly; use request_send to submit for approval',
+        '星云邮箱平台 未允许 OAuth 客户端直接发信，请用 request_send 提交审批',
+        '星云邮箱平台 does not allow OAuth clients to send directly; use request_send to submit for approval',
       ),
       403,
     );

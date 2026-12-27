@@ -141,7 +141,7 @@ if (mcpOAuth.enabled) {
 const updates = {
   enabled: env.UPDATE_CHECK !== 'false',
   // owner/repo
-  repo: env.UPDATE_REPO ?? 'gopkg-dev/damail',
+  repo: env.UPDATE_REPO ?? 'violet27chen/damail',
   // 服务器直连不了 api.github.com 时经「代理设置」里的哪个代理（填代理 id）
   proxyId: env.UPDATE_CHECK_PROXY_ID ? Number(env.UPDATE_CHECK_PROXY_ID) : undefined,
 };

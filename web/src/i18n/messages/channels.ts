@@ -24,7 +24,7 @@ const zhTypes: Types = {
     desc: '推送到钉钉群',
     steps: [
       '群设置 → 机器人 → 添加机器人 → 自定义（通过 Webhook 接入）',
-      '安全设置二选一：**自定义关键词**填 706工坊谷歌邮箱平台，或者选**加签**并复制 SEC 开头的密钥',
+      '安全设置二选一：**自定义关键词**填 星云邮箱平台，或者选**加签**并复制 SEC 开头的密钥',
       '完成后复制 Webhook 地址',
     ],
     fields: {
@@ -61,7 +61,7 @@ const zhTypes: Types = {
     ],
     fields: {
       url: { label: 'URL', placeholder: 'https://example.com/hooks/damail' },
-      secret: { label: '签名密钥', extra: '用来校验请求来自 706工坊谷歌邮箱平台，可以留空' },
+      secret: { label: '签名密钥', extra: '用来校验请求来自 星云邮箱平台，可以留空' },
     },
   },
   webpush: {
@@ -101,7 +101,7 @@ const enTypes: Types = {
     desc: 'Post to a DingTalk group',
     steps: [
       'Group settings → Robots → Add robot → Custom (via webhook)',
-      'Pick one security option: **Custom keywords** with 706工坊谷歌邮箱平台, or **Signature** and copy the secret starting with SEC',
+      'Pick one security option: **Custom keywords** with 星云邮箱平台, or **Signature** and copy the secret starting with SEC',
       'Copy the webhook URL when done',
     ],
     fields: {
@@ -142,7 +142,7 @@ const enTypes: Types = {
     ],
     fields: {
       url: { label: 'URL', placeholder: 'https://example.com/hooks/damail' },
-      secret: { label: 'Signing secret', extra: 'Lets you verify requests come from 706工坊谷歌邮箱平台. Optional' },
+      secret: { label: 'Signing secret', extra: 'Lets you verify requests come from 星云邮箱平台. Optional' },
     },
   },
   webpush: {

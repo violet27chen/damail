@@ -37,7 +37,7 @@ jobs:
         env:
           DEFAULT_URL: ${{ inputs.server_url || vars.DAMAIL_CLIENT_URL || '' }}
         run: |
-          node -e 'const fs=require("fs");const url=(process.env.DEFAULT_URL||"").trim();fs.writeFileSync("client/launcher/config.js","window.__DAMAIL_CLIENT_CONFIG__ = "+JSON.stringify({defaultServerUrl:url,appName:"706工坊谷歌邮箱平台"})+";\n");'
+          node -e 'const fs=require("fs");const url=(process.env.DEFAULT_URL||"").trim();fs.writeFileSync("client/launcher/config.js","window.__DAMAIL_CLIENT_CONFIG__ = "+JSON.stringify({defaultServerUrl:url,appName:"星云邮箱平台"})+";\n");'
 
       - name: 安装依赖
         working-directory: client/windows
@@ -80,7 +80,7 @@ jobs:
         env:
           DEFAULT_URL: ${{ inputs.server_url || vars.DAMAIL_CLIENT_URL || '' }}
         run: |
-          node -e 'const fs=require("fs");const url=(process.env.DEFAULT_URL||"").trim();fs.writeFileSync("client/launcher/config.js","window.__DAMAIL_CLIENT_CONFIG__ = "+JSON.stringify({defaultServerUrl:url,appName:"706工坊谷歌邮箱平台"})+";\n");'
+          node -e 'const fs=require("fs");const url=(process.env.DEFAULT_URL||"").trim();fs.writeFileSync("client/launcher/config.js","window.__DAMAIL_CLIENT_CONFIG__ = "+JSON.stringify({defaultServerUrl:url,appName:"星云邮箱平台"})+";\n");'
           mkdir -p client/android/app/src/main/assets
           cp client/launcher/index.html client/launcher/offline.html client/launcher/config.js client/android/app/src/main/assets/
 

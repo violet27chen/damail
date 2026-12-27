@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "706工坊 谷歌邮箱助手",
-  "version": "0.0.2",
+  "name": "星云邮箱助手",
+  "version": "0.0.3",
   "description": "扩展内查看并复制全部邮箱的身份验证码；一键「自动登录」全自动完成输邮箱、密码、身份验证码直到登录成功；VIP 密码网页隐藏，验证通过后返回密码页自动跳回。",
   "permissions": ["storage", "tabs", "scripting", "clipboardWrite"],
   "host_permissions": [

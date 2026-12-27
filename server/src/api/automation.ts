@@ -409,7 +409,7 @@ export const automationAdminRoutes = new Hono<AppEnv>()
     try {
       await sendToChannel(ch, {
         event: 'test',
-        title: L('706工坊谷歌邮箱平台 测试通知', '706工坊谷歌邮箱平台 test notification'),
+        title: L('星云邮箱平台 测试通知', '星云邮箱平台 test notification'),
         body: L(
           `如果你看到这条消息，说明「${body.name || ch.name}」配置正确。\n验证码示例：123456`,
           `If you can see this message, "${body.name || ch.name}" is set up correctly.\nSample verification code: 123456`,

@@ -348,7 +348,7 @@ export async function generateReport(kind: ReportKind, anchor?: Date, opts: { no
       .returning();
     if (opts.notify && !existed && until >= end) {
       await emitEvent(`report.${kind}`, {
-        title: `706工坊谷歌邮箱平台 ${title}`,
+        title: `星云邮箱平台 ${title}`,
         body: noticeBody(row!),
         url: appUrl(`/reports/${row!.id}`),
         data: { reportId: row!.id, kind },

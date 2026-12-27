@@ -49,7 +49,7 @@ describe('updateStatus', () => {
     assert.equal(s.latest?.tag, 'v0.2.0');
     assert.equal(s.latest?.body, '### 新增\n- 一条');
     assert.equal(s.error, null);
-    assert.match(calls[0]!.url, /\/repos\/gopkg-dev\/damail\/releases\/latest$/);
+    assert.match(calls[0]!.url, /\/repos\/violet27chen\/damail\/releases\/latest$/);
     assert.equal(calls[0]!.headers['If-None-Match'], undefined);
 
     clock += 5 * 3600_000;

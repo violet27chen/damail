@@ -2,5 +2,5 @@
 // 留空时客户端首次启动会显示地址输入框，填写一次后永久记住。
 window.__DAMAIL_CLIENT_CONFIG__ = {
   defaultServerUrl: '',
-  appName: '706工坊谷歌邮箱平台',
+  appName: '星云邮箱平台',
 };

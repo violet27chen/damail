@@ -307,7 +307,7 @@ export function ContactsPage() {
   );
 }
 
-/** 给联系人设置备注名：只在 706工坊谷歌邮箱平台 里显示，不会写进发出去的邮件 */
+/** 给联系人设置备注名：只在 星云邮箱平台 里显示，不会写进发出去的邮件 */
 function AliasEditor({ row }: { row: ContactRow }) {
   const qc = useQueryClient();
   const { message } = App.useApp();

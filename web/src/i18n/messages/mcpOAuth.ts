@@ -45,7 +45,7 @@ const zh = {
   challengeTool: '工具返回错误',
   unsaved: '有未保存的修改',
   settingsTitle: 'OAuth 设置',
-  settingsDesc: 'ChatGPT 等不方便填 API Key 的客户端，可以通过登录 706工坊谷歌邮箱平台 并同意授权的方式接入 MCP。保存后立即生效。',
+  settingsDesc: 'ChatGPT 等不方便填 API Key 的客户端，可以通过登录 星云邮箱平台 并同意授权的方式接入 MCP。保存后立即生效。',
   revokedToast: '已撤销，该应用需要重新授权才能访问',
   grantsTitle: 'OAuth 授权',
   grantsDesc: '通过 OAuth 接入的应用。撤销后它的访问令牌和刷新令牌立即失效，需要重新授权才能访问。',
@@ -111,7 +111,7 @@ const en: typeof zh = {
   unsaved: 'Unsaved changes',
   settingsTitle: 'OAuth settings',
   settingsDesc:
-    "Clients like ChatGPT that can't use an API key can connect to MCP by signing in to 706工坊谷歌邮箱平台 and approving access. Changes take effect when saved.",
+    "Clients like ChatGPT that can't use an API key can connect to MCP by signing in to 星云邮箱平台 and approving access. Changes take effect when saved.",
   revokedToast: 'Revoked. The app must re-authorize to get access',
   grantsTitle: 'OAuth grants',
   grantsDesc: 'Apps connected through OAuth. Revoking invalidates their access and refresh tokens immediately; they must re-authorize to get access.',

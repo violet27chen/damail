@@ -89,7 +89,7 @@ const en: typeof zh = {
   generateNow: 'Generate now',
   introTitle: 'Daily and weekly mail reports',
   intro1:
-    "Every morning 706工坊谷歌邮箱平台 summarizes the previous day's mail: how much arrived, what's important, what's waiting for your reply and which bills are due, with a short AI brief. Every Monday there's a report for the previous week.",
+    "Every morning 星云邮箱平台 summarizes the previous day's mail: how much arrived, what's important, what's waiting for your reply and which bills are due, with a short AI brief. Every Monday there's a report for the previous week.",
   intro2: 'To get them on WeChat, Telegram and other channels, subscribe to the "Daily mail report" and "Weekly mail report" events in Notification channels.',
   dateLong: 'MMM D, YYYY',
   dateShort: 'MMM D',

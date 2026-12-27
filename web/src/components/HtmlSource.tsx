@@ -5,7 +5,7 @@ import { t } from '../i18n';
 import scrollbarStyles from '../scrollbars.css?inline';
 import { Tooltip } from './Tooltip';
 
-/** 在隔离的 iframe 里显示 HTML：不执行脚本、不能访问 706工坊谷歌邮箱平台 页面 */
+/** 在隔离的 iframe 里显示 HTML：不执行脚本、不能访问 星云邮箱平台 页面 */
 export function HtmlPreview({ html, className }: { html: string; className?: string }) {
   return (
     <iframe
