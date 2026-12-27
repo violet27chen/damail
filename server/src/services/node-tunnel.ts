@@ -75,9 +75,26 @@ async function start(key: string, tunnel: Tunnel) {
   const child = spawn(config.mihomoPath, ['-f', '-', '-d', directory], {
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
     windowsHide: true,
-    stdio: ['pipe', 'ignore', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   tunnel.child = child;
+  // mihomo 的运行日志默认写到 stdout，stderr 只有致命错误，两个流都要抓
+  const capture = (chunk: Buffer) => {
+    for (const line of chunk.toString('utf8').split('\n')) {
+      const s = line.trim();
+      if (!s) continue;
+      const safe = s
+        .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
+        .slice(0, 300);
+      if (/\[(WARN|ERROR)\]|upstream|TLS|handshake|certificate|connect|dial|failed|refused|timeout|error/i.test(safe)) {
+        console.warn(`[node-tunnel] ${safe}`);
+      }
+      tunnel.errors.push(safe);
+      if (tunnel.errors.length > 12) tunnel.errors.shift();
+    }
+  };
+  child.stdout?.on('data', capture);
+  child.stderr?.on('data', capture);
   const remove = () => {
     if (tunnels.get(key) === tunnel) tunnels.delete(key);
   };
@@ -92,21 +109,6 @@ async function start(key: string, tunnel: Tunnel) {
   });
   child.stdin.on('error', remove);
   child.stdin.end(JSON.stringify(settings));
-  // 保留上游 mihomo 的原始错误并转发到容器日志（脱敏后），用于定位协议/TLS/QUIC 失败原因
-  child.stderr?.on('data', (chunk: Buffer) => {
-    for (const line of chunk.toString('utf8').split('\n')) {
-      const s = line.trim();
-      if (!s) continue;
-      const safe = s
-        .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
-        .slice(0, 300);
-      if (/\[(WARN|ERROR)\]|upstream|TLS|handshake|certificate|connect|dial|failed|refused|timeout|error/i.test(safe)) {
-        console.warn(`[node-tunnel] ${safe}`);
-      }
-      tunnel.errors.push(safe);
-      if (tunnel.errors.length > 12) tunnel.errors.shift();
-    }
-  });
   for (let i = 0; i < 100 && tunnels.get(key) === tunnel; i++) {
     if (await ready(port, password)) {
       if (tunnels.get(key) !== tunnel) break;
