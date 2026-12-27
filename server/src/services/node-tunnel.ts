@@ -63,7 +63,7 @@ async function start(key: string, tunnel: Tunnel) {
     'allow-lan': false,
     'bind-address': '127.0.0.1',
     authentication: [`damail:${password}`],
-    'log-level': 'warning',
+    'log-level': 'debug',
     mode: 'rule',
     proxies: [{ ...node, name: 'mail' }],
     rules: ['MATCH,mail'],
@@ -100,7 +100,9 @@ async function start(key: string, tunnel: Tunnel) {
       const safe = s
         .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
         .slice(0, 300);
-      console.warn(`[node-tunnel] ${safe}`);
+      if (/\[(WARN|ERROR)\]|upstream|TLS|handshake|certificate|connect|dial|failed|refused|timeout|error/i.test(safe)) {
+        console.warn(`[node-tunnel] ${safe}`);
+      }
       tunnel.errors.push(safe);
       if (tunnel.errors.length > 12) tunnel.errors.shift();
     }

@@ -157,6 +157,8 @@ async function testProxiesBatch(rows: (typeof proxies.$inferSelect)[], target: s
       const p = rows[index++]!;
       const r = await testProxy(p, target);
       recordProxyHealth(p.id, r.ok, r.ok ? r.ms : undefined, r.ok ? undefined : r.error);
+      // 子进程 stderr 可能比连接关闭晚几毫秒到达，稍等一下再读取诊断详情
+      if (!r.ok) await new Promise((resolve) => setTimeout(resolve, 150));
       const upstream = r.ok ? undefined : nodeTunnelErrors(p.passwordEnc);
       results.push({
         id: p.id,
