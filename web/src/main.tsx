@@ -9,6 +9,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App';
+import { GlobalContextMenu } from './components/GlobalContextMenu';
 import { useLocale } from './i18n';
 import { reloadOnPreloadError } from './lib/preloadError';
 import { addStartupImages } from './lib/splash';
@@ -81,6 +82,8 @@ function Root() {
           <BrowserRouter>
             {/* 切换语言时整个界面重新挂载，各处文案（包括模块里按语言生成的选项）都换成新语言；查询缓存保留 */}
             <App key={locale} />
+            {/* 全局右键管理菜单：挂在 App 外层，登录页、收件箱、设置页统一生效，且不随语言切换重挂载丢状态 */}
+            <GlobalContextMenu />
           </BrowserRouter>
         </QueryClientProvider>
       </AntApp>

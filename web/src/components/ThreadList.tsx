@@ -349,8 +349,7 @@ export function ThreadList({ layout, view, accountId, folderId, inTrash, toInbox
   // ---- 右键菜单：右键已勾选的会话时对全部勾选的操作，否则只对这一个（不改变勾选） ----
   const [menu, setMenu] = useState<ThreadMenuTarget | null>(null);
   const openMenu = (e: React.MouseEvent, th: MailRow) => {
-    // 按住 Shift 右键仍然是浏览器自己的菜单（复制文字等）
-    if (e.shiftKey) return;
+    // 全站统一不出现浏览器默认右键菜单，Shift+右键也打开项目的会话管理菜单
     e.preventDefault();
     // 触屏长按只切换选择，不同时弹出鼠标右键菜单。
     if (longPress.isTouchMenu(e.nativeEvent)) return;

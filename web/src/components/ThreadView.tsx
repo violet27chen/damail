@@ -819,7 +819,6 @@ export function ThreadView({
             onCompose={(mode) => compose({ mode, sourceMessageId: m.id })}
             needsReplyAction={{ loading: acting === `reply:${m.id}`, setDismissed: (d) => void setReplyDismissed(m.id, d) }}
             onContextMenu={(e) => {
-              if (e.shiftKey) return;
               e.preventDefault();
               setMsgMenu({ x: e.clientX, y: e.clientY, message: m });
             }}

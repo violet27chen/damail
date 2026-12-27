@@ -862,8 +862,6 @@ function Shell({ username, userId }: { username: string; userId: number }) {
     return null;
   };
   const onNavContextMenu = (e: ReactMouseEvent) => {
-    // 按住 Shift 保留浏览器自己的菜单
-    if (e.shiftKey) return;
     const el = (e.target as HTMLElement).closest('[data-menu-id]');
     const key = el?.getAttribute('data-menu-id')?.replace(/^app-nav-/, '');
     const info = key ? navMenuInfo(key) : null;
