@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireSession, type AppEnv } from '../auth/index.js';
@@ -746,6 +746,47 @@ export const adminRoutes = new Hono<AppEnv>()
       void detectAccountGeo(a.id, { force: true }).catch(() => {});
     }
     return c.json({ ok: true });
+  })
+  // 批量删除节点：一次事务删除并停掉对应 mihomo 隧道；直连绑定这些节点的邮箱在提交后统一重启一次
+  .post('/proxies/batch-delete', async (c) => {
+    const body = z
+      .object({ ids: z.array(z.number().int().positive()).max(1000) })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success || !body.data.ids.length) return c.json({ error: L('请选择要删除的节点', 'Select nodes to delete') }, 400);
+    const ids = [...new Set(body.data.ids)];
+    const { deletedRows, restartIds } = await db.transaction(async (tx) => {
+      const rows = await tx.select().from(proxies).where(inArray(proxies.id, ids));
+      // 删除前查出直连绑定这些节点的账号（删除时外键 ON DELETE SET NULL 会把 proxy_id 置空）
+      const direct = rows.length
+        ? await tx.select({ id: accounts.id, enabled: accounts.enabled }).from(accounts).where(inArray(accounts.proxyId, ids))
+        : [];
+      if (rows.length) await tx.delete(proxies).where(inArray(proxies.id, ids));
+      return { deletedRows: rows, restartIds: [...new Set(direct.filter((a) => a.enabled).map((a) => a.id))] };
+    });
+    for (const row of deletedRows) releaseProxy(row);
+    for (const accountId of restartIds) {
+      await closeImapWriter(accountId);
+      await syncEngine.restartAccount(accountId);
+      void detectAccountGeo(accountId, { force: true }).catch(() => {});
+    }
+    return c.json({ ok: true, deleted: deletedRows.length });
+  })
+  // 批量调整节点分组：groupId 为 null 表示移出分组（变为未分组）
+  .post('/proxies/batch-group', async (c) => {
+    const body = z
+      .object({
+        ids: z.array(z.number().int().positive()).max(1000),
+        groupId: z.number().int().positive().nullable(),
+      })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success || !body.data.ids.length) return c.json({ error: L('请选择节点', 'Select nodes') }, 400);
+    const ids = [...new Set(body.data.ids)];
+    if (body.data.groupId !== null) {
+      const group = await db.query.proxyGroups.findFirst({ where: eq(proxyGroups.id, body.data.groupId), columns: { id: true } });
+      if (!group) return c.json({ error: L('目标分组不存在', 'Target group does not exist') }, 400);
+    }
+    const rows = await db.update(proxies).set({ groupId: body.data.groupId }).where(inArray(proxies.id, ids)).returning({ id: proxies.id });
+    return c.json({ ok: true, updated: rows.length });
   })
   // 测试已保存的代理（id）或表单里还没保存的配置；编辑时密码留空就用已保存的
   .post('/proxies/test', async (c) => {

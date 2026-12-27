@@ -167,6 +167,8 @@ export function ProxiesPage() {
   const [protoFilter, setProtoFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
+  const [batchActionBusy, setBatchActionBusy] = useState(false);
   const [form] = Form.useForm<FormValues>();
   const current = editing && editing !== 'new' ? editing : null;
 
@@ -438,11 +440,57 @@ export function ProxiesPage() {
   const remove = async (p: ProxyItem) => {
     try {
       await api(`/api/admin/proxies/${p.id}`, { method: 'DELETE' });
+      setSelectedRowKeys((prev) => prev.filter((id) => id !== p.id));
       message.success(t.common.deleted);
       await Promise.all(['proxies', 'admin-accounts', 'oauth'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
     } catch (e) {
       message.error((e as Error).message);
     }
+  };
+
+  const batchDelete = async () => {
+    if (!selectedRowKeys.length) return;
+    setBatchActionBusy(true);
+    try {
+      const res = await api<{ deleted: number }>('/api/admin/proxies/batch-delete', {
+        method: 'POST',
+        body: { ids: selectedRowKeys },
+      });
+      message.success(zh ? `已删除 ${res.deleted} 个节点` : `Deleted ${res.deleted} nodes`);
+      setSelectedRowKeys([]);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['proxies'] }),
+        qc.invalidateQueries({ queryKey: ['proxy-groups'] }),
+        qc.invalidateQueries({ queryKey: ['proxy-subscriptions'] }),
+        qc.invalidateQueries({ queryKey: ['admin-accounts'] }),
+      ]);
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBatchActionBusy(false);
+    }
+  };
+
+  const batchSetGroup = async (groupId: number | null) => {
+    if (!selectedRowKeys.length) return;
+    setBatchActionBusy(true);
+    try {
+      await api('/api/admin/proxies/batch-group', {
+        method: 'POST',
+        body: { ids: selectedRowKeys, groupId },
+      });
+      message.success(groupId ? (zh ? `已把所选节点移入分组` : 'Moved selected nodes to group') : (zh ? '已把所选节点移出分组' : 'Removed selected nodes from group'));
+      setSelectedRowKeys([]);
+      await invalidateProxyData();
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBatchActionBusy(false);
+    }
+  };
+
+  const toggleSelectRow = (id: number, checked: boolean) => {
+    setSelectedRowKeys((prev) => (checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id)));
   };
 
   const renderGroupSelect = (p: ProxyItem) => (
@@ -501,7 +549,7 @@ export function ProxiesPage() {
               { value: 'ungrouped', label: zh ? '未分组' : 'Ungrouped' },
               ...groupList.map((g) => ({ value: g.id, label: `${g.name} (${g.nodeCount})` })),
             ]}
-            onChange={(v) => { setGroupFilter(v); setPage(1); }}
+            onChange={(v) => { setGroupFilter(v); setPage(1); setSelectedRowKeys([]); }}
           />
           <Button size="small" icon={<PlusOutlined />} onClick={() => openGroupModal('new')}>
             {zh ? '新建分组（带当前筛选）' : 'New group (with filtered)'}
@@ -629,6 +677,38 @@ export function ProxiesPage() {
         </Typography.Text>
       </Flex>
 
+      {selectedRowKeys.length > 0 && (
+        <Flex align="center" gap={8} wrap style={{ padding: '8px 12px', marginBottom: 12, borderRadius: 8, background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+          <Typography.Text strong>{zh ? `已选 ${selectedRowKeys.length} 个节点` : `${selectedRowKeys.length} selected`}</Typography.Text>
+          {filtered.length > selectedRowKeys.length && (
+            <Button size="small" type="link" onClick={() => setSelectedRowKeys(filtered.map((p) => p.id))}>
+              {zh ? `全选当前筛选 (${filtered.length})` : `Select all filtered (${filtered.length})`}
+            </Button>
+          )}
+          <Button size="small" type="link" onClick={() => setSelectedRowKeys([])}>{zh ? '取消选择' : 'Clear'}</Button>
+          <Popconfirm
+            title={zh ? `删除这 ${selectedRowKeys.length} 个节点？` : `Delete ${selectedRowKeys.length} nodes?`}
+            description={zh ? '节点记录会被删除并立即停用对应隧道；直连绑定它们的邮箱将改为直连。若是订阅节点，下次刷新订阅可能重新加回。' : 'Nodes and their tunnels are removed. Direct-bound accounts fall back to direct.'}
+            okText={t.common.delete}
+            okButtonProps={{ danger: true }}
+            onConfirm={() => void batchDelete()}
+          >
+            <Button size="small" danger icon={<DeleteOutlined />} loading={batchActionBusy}>{zh ? '批量删除' : 'Delete selected'}</Button>
+          </Popconfirm>
+          <Select
+            size="small"
+            placeholder={zh ? '加入分组…' : 'Move to group…'}
+            style={{ minWidth: 130 }}
+            options={groupList.filter((g) => g.id !== (typeof groupFilter === 'number' ? groupFilter : undefined)).map((g) => ({ value: g.id, label: g.name }))}
+            onChange={(v) => void batchSetGroup(v)}
+            disabled={batchActionBusy}
+          />
+          <Button size="small" loading={batchActionBusy} onClick={() => void batchSetGroup(null)}>
+            {zh ? '移出分组' : 'Remove from group'}
+          </Button>
+        </Flex>
+      )}
+
       {isMobile ? (
         list.isPending ? (
           <Flex justify="center" style={{ padding: 32 }}>
@@ -641,6 +721,11 @@ export function ProxiesPage() {
             {pageItems.map((p) => (
               <div key={p.id} className="mobile-entity-card">
                 <div className="mobile-entity-head">
+                  <Checkbox
+                    checked={selectedRowKeys.includes(p.id)}
+                    onChange={(e) => toggleSelectRow(p.id, e.target.checked)}
+                    style={{ alignSelf: 'flex-start', marginTop: 2 }}
+                  />
                   <div className="mobile-entity-identity">
                     <div className="mobile-entity-title">{p.name}</div>
                     <div className="mobile-entity-sub">
@@ -703,6 +788,10 @@ export function ProxiesPage() {
       {!isMobile && (
         <Table<ProxyItem>
           rowKey="id"
+          rowSelection={{
+            selectedRowKeys,
+            onChange: (keys) => setSelectedRowKeys(keys.map(Number)),
+          }}
           bordered
           loading={list.isPending}
           dataSource={pageItems}
