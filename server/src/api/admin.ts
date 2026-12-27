@@ -5,7 +5,7 @@ import { requireSession, type AppEnv } from '../auth/index.js';
 import { config } from '../config.js';
 import { toolCatalog } from '../mcp/server.js';
 import { db } from '../db/index.js';
-import { accounts, apiKeys, folders, proxies, proxyGroups, settings, type SendAlias } from '../db/schema.js';
+import { accounts, apiKeys, folders, proxies, proxyGroups, proxySubscriptions, settings, type SendAlias } from '../db/schema.js';
 import { decryptSecret, encryptSecret, generateApiKey, sha256 } from '../lib/crypto.js';
 import { errorMessage } from '../lib/db-errors.js';
 import { syncEngine } from '../sync/engine.js';
@@ -22,6 +22,12 @@ import {
 } from '../services/proxy-groups.js';
 import { nodeTunnelErrors } from '../services/node-tunnel.js';
 import { parseNodeInput, readSubscription } from '../services/proxy-subscription.js';
+import {
+  filterRealNodes,
+  listSubscriptions,
+  refreshSubscriptionRecord,
+  SubscriptionRefreshInProgress,
+} from '../services/proxy-subscriptions.js';
 import { closeImapWriter } from '../sync/imap-writer.js';
 import { providers } from '../sync/providers.js';
 import { isGmailAllMail } from '../sync/status.js';
@@ -505,31 +511,157 @@ export const adminRoutes = new Hono<AppEnv>()
 
   .get('/proxies', async (c) => c.json(await listProxies()))
   .post('/proxies/import', async (c) => {
-    const body = z.object({ subscription: z.string().trim().min(1).max(1024 * 1024) }).safeParse(await c.req.json().catch(() => null));
+    const body = z
+      .object({
+        subscription: z.string().trim().min(1).max(1024 * 1024),
+        groupId: z.number().int().positive().nullable().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: L('请填写订阅地址或节点内容', 'Enter a subscription URL or node list') }, 400);
+    const groupId = body.data.groupId ?? null;
+    if (groupId) {
+      const group = await db.query.proxyGroups.findFirst({ where: eq(proxyGroups.id, groupId), columns: { id: true } });
+      if (!group) return c.json({ error: L('目标分组不存在', 'Target group does not exist') }, 400);
+    }
     let parsed: ReturnType<typeof parseNodeInput>;
     try {
       parsed = parseNodeInput(await readSubscription(body.data.subscription));
     } catch {
       return c.json({ error: L('无法读取订阅，请检查地址或内容格式', 'Could not read the subscription. Check the URL or format') }, 400);
     }
-    if (!parsed.nodes.length) return c.json({ error: L('没有找到支持的节点', 'No supported nodes found') }, 400);
+    const real = filterRealNodes(parsed.nodes);
+    if (!real.nodes.length) return c.json({ error: L('没有找到支持的节点', 'No supported nodes found') }, 400);
     const added = await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('damail:proxy-import'))`);
       const existing = await tx.select().from(proxies);
-      const identity = (p: typeof proxies.$inferSelect | (typeof parsed.nodes)[number]) =>
+      const identity = (p: { name: string; protocol: string; host: string; port: number; username: string | null; passwordEnc: string | null }) =>
         JSON.stringify([p.name, p.protocol, p.host, p.port, p.username, p.passwordEnc && decryptSecret(p.passwordEnc)]);
       const known = new Set(existing.map(identity));
-      const rows = parsed.nodes.filter((p) => {
+      const rows = real.nodes.filter((p) => {
         const key = identity(p);
         if (known.has(key)) return false;
         known.add(key);
         return true;
       });
-      if (rows.length) await tx.insert(proxies).values(rows);
+      if (rows.length) await tx.insert(proxies).values(rows.map((r) => ({ ...r, groupId })));
       return rows.length;
     });
-    return c.json({ added, duplicates: parsed.nodes.length - added, skipped: parsed.skipped });
+    return c.json({ added, duplicates: real.nodes.length - added, skipped: parsed.skipped, filtered: real.filtered });
+  })
+
+  // 订阅管理与刷新：保存订阅 URL + 绑定分组，刷新时更新已有、补齐新增、清理本订阅过期节点，不误删手动节点
+  .get('/proxy-subscriptions', async (c) => c.json(await listSubscriptions()))
+  .post('/proxy-subscriptions', async (c) => {
+    const body = z
+      .object({
+        url: z.string().trim().max(2048).regex(/^https?:\/\/\S+$/i),
+        name: z.string().trim().min(1).max(100).optional(),
+        groupId: z.number().int().positive().nullable().optional(),
+        pruneGroup: z.boolean().default(false),
+        autoRefreshMin: z.number().int().min(30).max(10080).nullable().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    const { url, name, groupId, pruneGroup, autoRefreshMin } = body.data;
+    if (groupId) {
+      const group = await db.query.proxyGroups.findFirst({ where: eq(proxyGroups.id, groupId), columns: { id: true } });
+      if (!group) return c.json({ error: L('目标分组不存在', 'Target group does not exist') }, 400);
+    }
+    let defaultName = name;
+    if (!defaultName) {
+      try { defaultName = new URL(url).hostname; } catch { defaultName = url.slice(0, 60); }
+    }
+    const existingSub = await db.query.proxySubscriptions.findFirst({ where: eq(proxySubscriptions.url, url) });
+    const [saved] = existingSub
+      ? await db
+          .update(proxySubscriptions)
+          .set({
+            ...(name !== undefined || !existingSub.name ? { name: name ?? defaultName! } : {}),
+            ...(groupId !== undefined ? { groupId } : {}),
+            ...(autoRefreshMin !== undefined ? { autoRefreshMin } : {}),
+          })
+          .where(eq(proxySubscriptions.id, existingSub.id))
+          .returning()
+      : await db.insert(proxySubscriptions).values({ url, name: defaultName!, groupId: groupId ?? null, autoRefreshMin: autoRefreshMin === undefined ? 360 : autoRefreshMin }).returning();
+    try {
+      const result = await refreshSubscriptionRecord(saved!, pruneGroup);
+      return c.json({ subscription: saved, result, refreshed: true }, existingSub ? 200 : 201);
+    } catch (err) {
+      if (err instanceof SubscriptionRefreshInProgress) {
+        return c.json({ error: L('该订阅正在刷新中，请稍候', 'This subscription is currently refreshing') }, 409);
+      }
+      if (!existingSub) await db.delete(proxySubscriptions).where(eq(proxySubscriptions.id, saved!.id));
+      console.warn('[proxy-subscriptions] save+refresh failed:', err instanceof Error ? err.message : err);
+      return c.json({ error: L('订阅刷新失败：无法下载或未解析到有效节点', 'Subscription refresh failed: could not download or no valid nodes found') }, 400);
+    }
+  })
+  .patch('/proxy-subscriptions/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    const prev = await db.query.proxySubscriptions.findFirst({ where: eq(proxySubscriptions.id, id) });
+    if (!prev) return c.json({ error: 'not found' }, 404);
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(100).optional(),
+        groupId: z.number().int().positive().nullable().optional(),
+        autoRefreshMin: z.number().int().min(30).max(10080).nullable().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    const { name, groupId, autoRefreshMin } = body.data;
+    if (groupId) {
+      const group = await db.query.proxyGroups.findFirst({ where: eq(proxyGroups.id, groupId), columns: { id: true } });
+      if (!group) return c.json({ error: L('目标分组不存在', 'Target group does not exist') }, 400);
+    }
+    const [row] = await db
+      .update(proxySubscriptions)
+      .set({
+        ...(name !== undefined ? { name } : {}),
+        ...(groupId !== undefined ? { groupId } : {}),
+        ...(autoRefreshMin !== undefined ? { autoRefreshMin } : {}),
+      })
+      .where(eq(proxySubscriptions.id, id))
+      .returning();
+    // 换绑分组时把该订阅名下的节点一起带过去（解绑 groupId=null 时不动节点当前分组）
+    if (groupId !== undefined && groupId !== null && groupId !== prev.groupId) {
+      await db.update(proxies).set({ groupId }).where(eq(proxies.subscriptionId, id));
+    }
+    return c.json(row);
+  })
+  .delete('/proxy-subscriptions/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    const prev = await db.query.proxySubscriptions.findFirst({ where: eq(proxySubscriptions.id, id) });
+    if (!prev) return c.json({ error: 'not found' }, 404);
+    const deleteNodes = c.req.query('deleteNodes') === '1' || c.req.query('deleteNodes') === 'true';
+    if (deleteNodes) {
+      const owned = await db.select().from(proxies).where(eq(proxies.subscriptionId, id));
+      await db.delete(proxies).where(eq(proxies.subscriptionId, id));
+      for (const row of owned) releaseProxy(row);
+    }
+    // 不删节点时，外键 ON DELETE SET NULL 自动把节点的 subscription_id 置空（变成手动节点保留）
+    await db.delete(proxySubscriptions).where(eq(proxySubscriptions.id, id));
+    return c.json({ ok: true, deleteNodes });
+  })
+  .post('/proxy-subscriptions/:id/refresh', async (c) => {
+    const id = Number(c.req.param('id'));
+    const prev = await db.query.proxySubscriptions.findFirst({ where: eq(proxySubscriptions.id, id) });
+    if (!prev) return c.json({ error: 'not found' }, 404);
+    const body = z.object({ pruneGroup: z.boolean().default(false) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json(badRequest(body.error), 400);
+    if (prev.groupId) {
+      const group = await db.query.proxyGroups.findFirst({ where: eq(proxyGroups.id, prev.groupId), columns: { id: true } });
+      if (!group) return c.json({ error: L('绑定的目标分组已不存在，请先修改订阅分组', 'Bound target group no longer exists; update subscription group first') }, 400);
+    }
+    try {
+      const result = await refreshSubscriptionRecord(prev, body.data.pruneGroup);
+      const [updated] = await db.select().from(proxySubscriptions).where(eq(proxySubscriptions.id, id));
+      return c.json({ subscription: updated, result });
+    } catch (err) {
+      if (err instanceof SubscriptionRefreshInProgress) {
+        return c.json({ error: L('该订阅正在刷新中，请稍候', 'This subscription is currently refreshing') }, 409);
+      }
+      console.warn('[proxy-subscriptions] refresh failed:', err instanceof Error ? err.message : err);
+      return c.json({ error: L('刷新失败：订阅下载失败或未解析到有效节点（原有节点未改动）', 'Refresh failed: download failed or no valid nodes found (existing nodes unchanged)') }, 400);
+    }
   })
   .post('/proxies', async (c) => {
     const parsed = proxyInput.extend({ groupId: z.number().int().positive().nullable().optional() }).safeParse(await c.req.json().catch(() => ({})));

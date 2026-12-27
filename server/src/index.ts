@@ -8,6 +8,7 @@ import { purgeExpiredOAuthPayloads } from './oauth/adapter.js';
 import { loadMcpOAuthSettings } from './oauth/settings.js';
 import { startFollowUps, stopFollowUps } from './services/followups.js';
 import { startAccountGeoRefresh, stopAccountGeoRefresh } from './services/account-geo.js';
+import { startSubscriptionAutoRefresh, stopSubscriptionAutoRefresh } from './services/proxy-subscriptions.js';
 import { startJobs, stopJobs } from './services/jobs.js';
 import { stopNodeTunnels } from './services/node-tunnel.js';
 import { backfillListInfo } from './services/subscriptions.js';
@@ -44,6 +45,7 @@ await startJobs();
 startReports();
 startFollowUps();
 startAccountGeoRefresh();
+startSubscriptionAutoRefresh();
 void backfillListInfo();
 // 没做过安全检测的邮件（功能上线前收到的、规则改过的）补算一遍，风险邮件列表才完整
 void backfillSecurity();
@@ -77,6 +79,7 @@ async function shutdown(signal: string) {
   stopReports();
   stopFollowUps();
   stopAccountGeoRefresh();
+  stopSubscriptionAutoRefresh();
   await syncEngine.stopAll();
   await closeImapWriters();
   stopNodeTunnels();

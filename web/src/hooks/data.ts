@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router';
 import { t } from '../i18n';
 import { desktopPermission, notifyInbox, trackForeground } from '../lib/desktopNotifications';
 import { useDesktopNotifications } from '../lib/theme';
-import { api, type AccountSummary, type Category, type DraftSummary, type Folder, type Label, type PromptItem, type ProxyGroup, type ProxyHealth, type ProxyItem } from '../api';
+import { api, type AccountSummary, type Category, type DraftSummary, type Folder, type Label, type PromptItem, type ProxyGroup, type ProxyHealth, type ProxyItem, type ProxySubscriptionItem } from '../api';
 import { setCategoryCatalog } from '../components/Insight';
 
 export function useAccounts(refetchInterval?: number | false | ((data: AccountSummary[] | undefined) => number | false)) {
@@ -78,6 +78,14 @@ export function useProxyGroups(enabled = true) {
   return useQuery({
     queryKey: ['proxy-groups'],
     queryFn: () => api<{ groups: ProxyGroup[]; health: Record<string, ProxyHealth> }>('/api/admin/proxy-groups'),
+    enabled,
+  });
+}
+
+export function useProxySubscriptions(enabled = true) {
+  return useQuery({
+    queryKey: ['proxy-subscriptions'],
+    queryFn: () => api<ProxySubscriptionItem[]>('/api/admin/proxy-subscriptions'),
     enabled,
   });
 }

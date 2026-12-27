@@ -1,9 +1,9 @@
-import { ApiOutlined, CheckCircleOutlined, CloseCircleOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { ApiOutlined, CheckCircleOutlined, CloseCircleOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Flex, Form, Input, InputNumber, Modal, Pagination, Popconfirm, Progress, Segmented, Select, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Empty, Flex, Form, Input, InputNumber, Modal, Pagination, Popconfirm, Progress, Segmented, Select, Spin, Table, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { api, type ProxyBatchTestResult, type ProxyItem, type ProxyProtocol, type ProxyTestResult } from '../../api';
-import { useProxies, useProxyGroups } from '../../hooks/data';
+import { api, type ProxyBatchTestResult, type ProxyItem, type ProxyProtocol, type ProxySubscriptionItem, type ProxySubscriptionSyncResult, type ProxyTestResult } from '../../api';
+import { useProxies, useProxyGroups, useProxySubscriptions } from '../../hooks/data';
 import { useIsMobile } from '../../hooks/viewport';
 import { horizontalForm, tip } from '../../lib/form';
 import { t, useLocale } from '../../i18n';
@@ -18,26 +18,64 @@ const PROTOCOLS: { value: ProxyProtocol; label: string; port: number }[] = [
 
 const DEFAULT_TARGET = 'imap.gmail.com:993';
 
+const AUTO_REFRESH_OPTIONS = [
+  { value: 30, labelZh: '每 30 分钟', labelEn: 'Every 30m' },
+  { value: 60, labelZh: '每小时', labelEn: 'Hourly' },
+  { value: 180, labelZh: '每 3 小时', labelEn: 'Every 3h' },
+  { value: 360, labelZh: '每 6 小时', labelEn: 'Every 6h' },
+  { value: 720, labelZh: '每 12 小时', labelEn: 'Every 12h' },
+  { value: 1440, labelZh: '每天一次', labelEn: 'Daily' },
+];
+
 type FormValues = { name: string; protocol: ProxyItem['protocol']; host: string; port: number; username?: string; password?: string; target: string };
 
 const address = (p: Pick<ProxyItem, 'protocol' | 'host' | 'port'>) => `${p.protocol}://${p.host.includes(':') ? `[${p.host}]` : p.host}:${p.port}`;
 
-function ImportSubscription({ onClose }: { onClose: () => void }) {
+function summarizeSync(r: ProxySubscriptionSyncResult, zh: boolean) {
+  const base = zh
+    ? `刷新完成：新增 ${r.added}、更新 ${r.updated}、清理过期 ${r.removed}、未变 ${r.unchanged}`
+    : `Refreshed: +${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unchanged} unchanged`;
+  const extra = [
+    r.movedOut ? (zh ? `移出组内旧节点 ${r.movedOut}` : `${r.movedOut} moved out of group`) : '',
+    r.filtered ? (zh ? `过滤提示假节点 ${r.filtered}` : `${r.filtered} info nodes filtered`) : '',
+  ].filter(Boolean);
+  return extra.length ? `${base}（${extra.join('，')}）` : base;
+}
+
+function ImportSubscription({ onClose, defaultGroupId }: { onClose: () => void; defaultGroupId?: number | null }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const zh = useLocale() === 'zh-CN';
+  const groups = useProxyGroups();
   const [loading, setLoading] = useState(false);
   const [subscription, setSubscription] = useState('');
+  const [groupId, setGroupId] = useState<number | null>(defaultGroupId ?? null);
+  const [saveSub, setSaveSub] = useState(true);
+  const [pruneGroup, setPruneGroup] = useState(false);
+  const [autoRefreshMin, setAutoRefreshMin] = useState<number>(360);
   const [error, setError] = useState('');
+  const isUrl = /^https?:\/\/\S+$/i.test(subscription.trim());
+
   const submit = async () => {
     setLoading(true);
     setError('');
     try {
-      const result = await api<{ added: number; duplicates: number; skipped: number }>('/api/admin/proxies/import', {
-        method: 'POST', body: { subscription },
-      });
-      await qc.invalidateQueries({ queryKey: ['proxies'] });
-      message.success(t.proxies.imported(result.added, result.duplicates, result.skipped));
+      if (isUrl && saveSub) {
+        const res = await api<{ result: ProxySubscriptionSyncResult }>('/api/admin/proxy-subscriptions', {
+          method: 'POST',
+          body: { url: subscription.trim(), groupId, pruneGroup, autoRefreshMin },
+        });
+        message.success(summarizeSync(res.result, zh));
+      } else {
+        const result = await api<{ added: number; duplicates: number; skipped: number; filtered?: number }>('/api/admin/proxies/import', {
+          method: 'POST', body: { subscription, groupId },
+        });
+        message.success(
+          t.proxies.imported(result.added, result.duplicates, result.skipped) +
+            (result.filtered ? (zh ? `（另过滤 ${result.filtered} 个流量/到期提示节点）` : ` (${result.filtered} info nodes filtered)`) : ''),
+        );
+      }
+      await Promise.all(['proxies', 'proxy-groups', 'proxy-subscriptions'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
       onClose();
     } catch (err) {
       setError((err as Error).message);
@@ -46,20 +84,55 @@ function ImportSubscription({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Modal open title={t.proxies.import} onCancel={onClose} onOk={submit} okText={t.proxies.import}
-      confirmLoading={loading} okButtonProps={{ disabled: !subscription.trim() }} width={540}>
+    <Modal open title={t.proxies.import} onCancel={onClose} onOk={submit} okText={isUrl && saveSub && groupId ? (zh ? '保存并刷新到分组' : 'Save & refresh') : t.proxies.import}
+      confirmLoading={loading} okButtonProps={{ disabled: !subscription.trim() }} width={560}>
       <Flex vertical gap={12}>
         <Typography.Text type="secondary">{t.proxies.importHint}</Typography.Text>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {zh
-            ? '支持订阅链接、Clash YAML、多行分享链接或单个节点 JSON；协议覆盖 AnyTLS、HY2、Vless/Reality、VMess、Trojan、SS/SSR、TUIC、WireGuard、Snell、ShadowTLS、Mieru、HTTP/SOCKS 等。'
-            : 'Supports subscription URLs, Clash YAML, share links, or a single node JSON: AnyTLS, HY2, Vless/Reality, VMess, Trojan, SS/SSR, TUIC, WireGuard, Snell, ShadowTLS, Mieru, HTTP/SOCKS, and more.'}
+            ? '支持订阅链接、Clash YAML、多行分享链接或单个节点 JSON；协议覆盖 AnyTLS、HY2、Vless/Reality、VMess、Trojan、SS/SSR、TUIC、WireGuard、Snell、ShadowTLS、Mieru、HTTP/SOCKS 等。自动过滤「剩余流量/套餐到期」提示假节点。'
+            : 'Supports subscription URLs, Clash YAML, share links, or a single node JSON. Airport info pseudo-nodes (traffic/expiry notices) are filtered out automatically.'}
         </Typography.Text>
         <Input.TextArea
           autoFocus rows={6} autoComplete="off" spellCheck={false} maxLength={1024 * 1024}
           placeholder={t.proxies.importPlaceholder} value={subscription} disabled={loading}
           onChange={(e) => setSubscription(e.target.value)}
         />
+        <Flex align="center" gap={10} wrap>
+          <Typography.Text>{zh ? '目标分组：' : 'Target group:'}</Typography.Text>
+          <Select
+            style={{ minWidth: 200 }}
+            allowClear
+            placeholder={zh ? '未分组' : 'Ungrouped'}
+            value={groupId}
+            options={(groups.data?.groups ?? []).map((g) => ({ value: g.id, label: `${g.name} (${g.nodeCount})` }))}
+            onChange={(v) => setGroupId(v ?? null)}
+          />
+        </Flex>
+        {isUrl && (
+          <Flex vertical gap={6}>
+            <Checkbox checked={saveSub} onChange={(e) => setSaveSub(e.target.checked)}>
+              {zh ? '保存为订阅（支持一键刷新与定时自动刷新）' : 'Save as subscription (manual & scheduled refresh)'}
+            </Checkbox>
+            {saveSub && (
+              <Flex align="center" gap={8} style={{ paddingLeft: 24 }} wrap>
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>{zh ? '自动刷新：' : 'Auto refresh:'}</Typography.Text>
+                <Select
+                  size="small"
+                  style={{ minWidth: 130 }}
+                  value={autoRefreshMin}
+                  options={AUTO_REFRESH_OPTIONS.map((o) => ({ value: o.value, label: zh ? o.labelZh : o.labelEn }))}
+                  onChange={setAutoRefreshMin}
+                />
+              </Flex>
+            )}
+            {saveSub && groupId && (
+              <Checkbox checked={pruneGroup} onChange={(e) => setPruneGroup(e.target.checked)}>
+                {zh ? '同时把该组内不属于本订阅的旧节点移出该组（不删除节点记录）' : 'Also move non-subscription nodes out of this group (keep records)'}
+              </Checkbox>
+            )}
+          </Flex>
+        )}
         {error && <Alert type="error" title={error} showIcon />}
       </Flex>
     </Modal>
@@ -73,6 +146,9 @@ export function ProxiesPage() {
   const isMobile = useIsMobile();
   const list = useProxies();
   const groups = useProxyGroups();
+  const subscriptions = useProxySubscriptions();
+  const subList = subscriptions.data ?? [];
+  const [subBusy, setSubBusy] = useState<number | null>(null);
   const [groupFilter, setGroupFilter] = useState<number | 'all' | 'ungrouped'>('all');
   const [groupModal, setGroupModal] = useState<'new' | number | null>(null);
   const [groupDraft, setGroupDraft] = useState('');
@@ -125,6 +201,55 @@ export function ProxiesPage() {
       qc.invalidateQueries({ queryKey: ['proxies'] }),
       qc.invalidateQueries({ queryKey: ['proxy-groups'] }),
     ]);
+
+  const invalidateSubscriptions = () =>
+    Promise.all([invalidateProxyData(), qc.invalidateQueries({ queryKey: ['proxy-subscriptions'] })]);
+
+  const refreshSubscription = async (sub: ProxySubscriptionItem, pruneGroup = false) => {
+    setSubBusy(sub.id);
+    try {
+      const res = await api<{ result: ProxySubscriptionSyncResult }>(`/api/admin/proxy-subscriptions/${sub.id}/refresh`, {
+        method: 'POST',
+        body: { pruneGroup },
+      });
+      message.success(`${summarizeSync(res.result, zh)}${res.result.total && sub.groupId ? (zh ? '，后台已开始测速本组节点' : '; group speed test started in background') : ''}`);
+      await invalidateSubscriptions();
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setSubBusy(null);
+    }
+  };
+
+  const changeSubscriptionGroup = async (sub: ProxySubscriptionItem, groupId: number | null) => {
+    try {
+      await api(`/api/admin/proxy-subscriptions/${sub.id}`, { method: 'PATCH', body: { groupId } });
+      message.success(t.common.saved);
+      await invalidateSubscriptions();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const changeSubscriptionAutoRefresh = async (sub: ProxySubscriptionItem, autoRefreshMin: number | null) => {
+    try {
+      await api(`/api/admin/proxy-subscriptions/${sub.id}`, { method: 'PATCH', body: { autoRefreshMin } });
+      message.success(autoRefreshMin ? (zh ? `已开启定时刷新（间隔 ${autoRefreshMin} 分钟）` : 'Auto refresh enabled') : (zh ? '已关闭定时自动刷新' : 'Auto refresh disabled'));
+      await qc.invalidateQueries({ queryKey: ['proxy-subscriptions'] });
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const deleteSubscription = async (sub: ProxySubscriptionItem, deleteNodes: boolean) => {
+    try {
+      await api(`/api/admin/proxy-subscriptions/${sub.id}?deleteNodes=${deleteNodes ? 1 : 0}`, { method: 'DELETE' });
+      message.success(t.common.deleted);
+      await invalidateSubscriptions();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
 
   const assignGroup = async (p: ProxyItem, groupId: number | null) => {
     try {
@@ -361,7 +486,7 @@ export function ProxiesPage() {
           <Button type="primary" icon={<DownloadOutlined />} onClick={() => setImporting(true)}>{t.proxies.import}</Button>
         </Flex>
       </Flex>
-      {importing && <ImportSubscription onClose={() => setImporting(false)} />}
+      {importing && <ImportSubscription onClose={() => setImporting(false)} defaultGroupId={typeof groupFilter === 'number' ? groupFilter : null} />}
 
       {/* 代理分组栏：账号选代理组后，连接时自动在组内挑可用节点 */}
       <div className="proxy-group-bar" style={{ padding: '10px 12px', marginBottom: 12, border: '1px solid #e5e7eb', borderRadius: 10, background: '#fafbfc' }}>
@@ -406,6 +531,83 @@ export function ProxiesPage() {
             : 'Accounts bound to a group automatically pick tested-OK nodes in round-robin and fail over on errors.'}
         </div>
       </div>
+
+      {subList.length > 0 && (
+        <div style={{ padding: '10px 12px', marginBottom: 12, border: '1px solid #e5e7eb', borderRadius: 10, background: '#fff' }}>
+          <Flex align="center" justify="space-between" wrap gap={8} style={{ marginBottom: 6 }}>
+            <Typography.Text strong>{zh ? `订阅刷新（${subList.length}）` : `Subscriptions (${subList.length})`}</Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {zh
+                ? '支持定时自动刷新。手动或定时刷新都会更新已有节点、补入新节点、清理本订阅下线的旧节点，不误删手动节点；刷新后自动后台测速绑定分组。'
+                : 'Refresh updates existing, adds new and removes stale nodes from this subscription. Manually added nodes are never deleted.'}
+            </Typography.Text>
+          </Flex>
+          <Flex vertical gap={8}>
+            {subList.map((sub) => (
+              <Flex key={sub.id} align="center" justify="space-between" wrap gap={8} style={{ paddingTop: 6, borderTop: '1px solid #f3f4f6' }}>
+                <Flex vertical style={{ minWidth: 0, flex: '1 1 260px' }} gap={2}>
+                  <Flex align="center" gap={6} wrap>
+                    <Typography.Text strong ellipsis style={{ maxWidth: 220 }}>{sub.name}</Typography.Text>
+                    <Tag style={{ marginInlineEnd: 0 }}>{zh ? `${sub.nodeCount} 节点` : `${sub.nodeCount} nodes`}</Tag>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {sub.lastSyncAt ? (zh ? `上次刷新 ${new Date(sub.lastSyncAt).toLocaleString()}` : `Last sync ${new Date(sub.lastSyncAt).toLocaleString()}`) : (zh ? '从未刷新' : 'Never synced')}
+                    </Typography.Text>
+                  </Flex>
+                  <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }} title={sub.url}>{sub.url}</Typography.Text>
+                </Flex>
+                <Flex align="center" gap={6} wrap>
+                  <Select
+                    size="small"
+                    style={{ minWidth: 130 }}
+                    allowClear
+                    placeholder={zh ? '未绑定分组' : 'No group'}
+                    value={sub.groupId}
+                    options={groupList.map((g) => ({ value: g.id, label: g.name }))}
+                    onChange={(v) => void changeSubscriptionGroup(sub, v ?? null)}
+                  />
+                  <Select
+                    size="small"
+                    style={{ minWidth: 118 }}
+                    value={sub.autoRefreshMin ?? 0}
+                    options={[
+                      { value: 0, label: zh ? '自动：关闭' : 'Auto: off' },
+                      ...AUTO_REFRESH_OPTIONS.map((o) => ({ value: o.value, label: zh ? `自动：${o.labelZh}` : `Auto: ${o.labelEn}` })),
+                    ]}
+                    onChange={(v) => void changeSubscriptionAutoRefresh(sub, v === 0 ? null : v)}
+                  />
+                  <Button size="small" type="primary" icon={<ReloadOutlined />} loading={subBusy === sub.id} onClick={() => void refreshSubscription(sub)}>
+                    {zh ? '刷新订阅' : 'Refresh'}
+                  </Button>
+                  {sub.groupId && (
+                    <Popconfirm
+                      title={zh ? '刷新并移出组内旧节点？' : 'Refresh and clean group?'}
+                      description={zh ? '会把该组内不属于本订阅结果的旧节点移出该组（变为未分组，不删除节点记录）。' : 'Moves non-subscription nodes out of this group without deleting them.'}
+                      onConfirm={() => void refreshSubscription(sub, true)}
+                    >
+                      <Button size="small" disabled={subBusy === sub.id}>{zh ? '刷新并清组' : 'Refresh & clean'}</Button>
+                    </Popconfirm>
+                  )}
+                  <Popconfirm
+                    title={zh ? '移除这条订阅记录？' : 'Remove this subscription?'}
+                    description={zh ? '默认保留已导入的节点（转为手动节点）。如需一并清理，请点右侧「连节点删」。' : 'Nodes are kept by default. Use the adjacent danger action to also delete its nodes.'}
+                    onConfirm={() => void deleteSubscription(sub, false)}
+                  >
+                    <Button size="small">{zh ? '移除订阅' : 'Remove'}</Button>
+                  </Popconfirm>
+                  <Popconfirm
+                    title={zh ? '删除订阅并删除它的所有节点？' : 'Delete subscription and all its nodes?'}
+                    description={zh ? '该订阅名下的节点会被直接删除（直连这些节点的邮箱将改为直连）。' : 'Nodes owned by this subscription will be deleted.'}
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => void deleteSubscription(sub, true)}
+                  >
+                    <Button size="small" danger type="text">{zh ? '连节点删' : 'Delete nodes'}</Button>
+                  </Popconfirm>
+                </Flex>
+              </Flex>
+            ))}
+          </Flex>
+        </div>
+      )}
 
       <Flex align="center" gap={8} wrap style={{ marginBottom: 12 }}>
         <Input
@@ -516,7 +718,18 @@ export function ProxiesPage() {
           scroll={{ x: 720 }}
           locale={{ emptyText: t.proxies.empty }}
               columns={[
-                { title: t.proxies.name, dataIndex: 'name', width: 200, ellipsis: true },
+                {
+                  title: t.proxies.name,
+                  dataIndex: 'name',
+                  width: 220,
+                  ellipsis: true,
+                  render: (name: string, p) => (
+                    <Flex align="center" gap={4}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
+                      {p.subscriptionId ? <Tag color="blue" style={{ marginInlineEnd: 0, flex: 'none' }}>{zh ? '订阅' : 'Sub'}</Tag> : null}
+                    </Flex>
+                  ),
+                },
                 {
                   title: t.proxies.address,
                   width: 280,

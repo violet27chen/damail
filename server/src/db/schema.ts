@@ -124,6 +124,18 @@ export const proxyGroups = pgTable('proxy_groups', {
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
+// 订阅源：保存订阅地址与目标分组，支持一键刷新覆盖更新
+export const proxySubscriptions = pgTable('proxy_subscriptions', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  name: text().notNull(),
+  url: text().notNull().unique(),
+  groupId: integer().references(() => proxyGroups.id, { onDelete: 'set null' }),
+  // 定时自动刷新间隔（分钟），null 表示关闭
+  autoRefreshMin: integer(),
+  lastSyncAt: timestamp({ withTimezone: true }),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
 // 邮箱连接用的代理，密码加密保存
 export const proxies = pgTable('proxies', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -136,6 +148,8 @@ export const proxies = pgTable('proxies', {
   // 订阅节点使用同一加密列存储完整连接参数，普通代理只存密码
   passwordEnc: text(),
   groupId: integer().references(() => proxyGroups.id, { onDelete: 'set null' }),
+  // 来源订阅；手动添加或旧导入为 null，刷新订阅时不会误删手动节点
+  subscriptionId: integer().references(() => proxySubscriptions.id, { onDelete: 'set null' }),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -314,6 +328,7 @@ export const threadAliases = pgTable(
 
 export type Account = typeof accounts.$inferSelect;
 export type Proxy = typeof proxies.$inferSelect;
+export type ProxySubscription = typeof proxySubscriptions.$inferSelect;
 export type Folder = typeof folders.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;

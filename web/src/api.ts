@@ -867,6 +867,8 @@ export type ProxyItem = {
   hasPassword: boolean;
   /** 所属代理组，null 表示未分组 */
   groupId: number | null;
+  /** 来源订阅；null 表示手动添加或旧导入的节点 */
+  subscriptionId?: number | null;
   /** 使用这个代理的邮箱数 */
   accountCount: number;
 };
@@ -877,6 +879,29 @@ export type ProxyGroup = {
   createdAt: string;
   nodeCount: number;
   accountCount: number;
+};
+
+export type ProxySubscriptionItem = {
+  id: number;
+  name: string;
+  url: string;
+  groupId: number | null;
+  /** 定时自动刷新间隔（分钟），null 表示关闭 */
+  autoRefreshMin: number | null;
+  lastSyncAt: string | null;
+  createdAt: string;
+  nodeCount: number;
+};
+
+export type ProxySubscriptionSyncResult = {
+  added: number;
+  updated: number;
+  removed: number;
+  unchanged: number;
+  reused: number;
+  movedOut: number;
+  filtered: number;
+  total: number;
 };
 
 export type ProxyHealth = { ok: boolean; at: number; ms?: number; error?: string };

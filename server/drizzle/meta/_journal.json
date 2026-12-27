@@ -253,6 +253,13 @@
       "when": 1798301048033,
       "tag": "0035_account_vip",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798352337692,
+      "tag": "0036_proxy_subscriptions",
+      "breakpoints": true
     }
   ]
 }
