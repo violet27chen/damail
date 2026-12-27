@@ -518,7 +518,7 @@ export function ThreadView({
     const copies = merged ? (query.data.copyThreadIds ?? []) : [];
     if (!unread.length && !copies.length) return;
     Promise.all([unread.length && batchAction(unread, 'read'), copies.length && threadBatchAction(copies, 'read')])
-      .then(() => qc.invalidateQueries({ queryKey: ['threads'] }))
+      .then(() => Promise.all([qc.invalidateQueries({ queryKey: ['threads'] }), qc.invalidateQueries({ queryKey: readerKey(threadId) })]))
       .catch((e: Error) => message.warning(t.reader.markReadFailed(e.message)));
   }, [query.data, qc, message, merged, aliasTarget]);
 

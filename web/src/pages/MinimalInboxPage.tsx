@@ -530,6 +530,7 @@ export function MinimalInboxPage() {
     markedReadRef.current.add(detail.id);
     void batchAction([detail.id], 'read')
       .then(() => {
+        qc.setQueryData<MessageDetail>(['minimal-message', detail.id], (old) => (old ? { ...old, seen: true } : old));
         void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
         void qc.invalidateQueries({ queryKey: ['accounts'] });
         void qc.invalidateQueries({ queryKey: ['folders'] });

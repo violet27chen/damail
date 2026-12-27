@@ -60,6 +60,58 @@ function chunks<T>(list: T[]): T[][] {
   return out;
 }
 
+async function applyImapFlagPatch(accountId: number, path: string, uids: number[], add: string[], remove: string[]) {
+  await withImapWriter(accountId, async (client) => {
+    const lock = await client.getMailboxLock(path);
+    try {
+      for (const part of chunks(uids)) {
+        if (add.length) await client.messageFlagsAdd(part, add, { uid: true });
+        if (remove.length) await client.messageFlagsRemove(part, remove, { uid: true });
+      }
+    } finally {
+      lock.release();
+    }
+  });
+}
+
+/**
+ * IMAP 标志写入失败后的后台补偿重试（4s / 12s / 30s，共 3 轮）。
+ * 重试前只挑出「本地当前仍是本次目标值」的行：如果用户后来手动标回未读，旧补偿任务自动作废，不会反向覆盖。
+ */
+function scheduleDeferredFlagRetry(accountId: number, ids: number[], patch: FlagPatch, attempt = 0) {
+  const delays = [4_000, 12_000, 30_000];
+  if (attempt >= delays.length || !ids.length) return;
+  const timer = setTimeout(() => {
+    void (async () => {
+      const rows = await db
+        .select({ id: messages.id, uid: messages.uid, seen: messages.seen, flagged: messages.flagged, answered: messages.answered, folderId: messages.folderId, path: folders.path })
+        .from(messages)
+        .innerJoin(folders, eq(folders.id, messages.folderId))
+        .where(inArray(messages.id, ids));
+      const pending = rows.filter(
+        (r) =>
+          (patch.seen === undefined || r.seen === patch.seen) &&
+          (patch.flagged === undefined || r.flagged === patch.flagged) &&
+          (patch.answered === undefined || r.answered === patch.answered),
+      );
+      if (!pending.length) return;
+      const add = FLAG_NAMES.filter(([k]) => patch[k] === true).map(([, f]) => f);
+      const remove = FLAG_NAMES.filter(([k]) => patch[k] === false).map(([, f]) => f);
+      // 同一批消息同属一个文件夹（setFlags 按 folderId 分组），逐文件夹保险起见按 folderId 分组写入
+      const byFolder = new Map<string, number[]>();
+      for (const r of pending) {
+        const key = `${r.folderId}:${r.path}`;
+        byFolder.set(key, [...(byFolder.get(key) ?? []), r.uid]);
+      }
+      for (const [key, uids] of byFolder) {
+        const path = key.slice(key.indexOf(':') + 1);
+        await applyImapFlagPatch(accountId, path, uids, add, remove);
+      }
+    })().catch(() => scheduleDeferredFlagRetry(accountId, ids, patch, attempt + 1));
+  }, delays[attempt]);
+  timer.unref?.();
+}
+
 /**
  * Graph 账户：每封邮件一个请求，批量发出。返回服务器上成功的那些，本地只改这些；
  * 有失败的话在改完本地之后由调用方抛出，避免本地和服务器不一致
@@ -98,6 +150,7 @@ export async function setFlags(scope: Scope, ids: number[], patch: FlagPatch) {
   if (!add.length && !remove.length) return { updated: 0 };
   const groups = await loadGroups(scope, ids);
   let error: string | null = null;
+  let deferredImap = false;
 
   for (const g of groups) {
     let rows = g.rows;
@@ -112,18 +165,17 @@ export async function setFlags(scope: Scope, ids: number[], patch: FlagPatch) {
         rows = res.ok;
         error ??= res.error;
       }
-    } else
-      await withImapWriter(g.accountId, async (client) => {
-        const lock = await client.getMailboxLock(g.path);
-        try {
-          for (const part of chunks(g.rows.map((r) => r.uid))) {
-            if (add.length) await client.messageFlagsAdd(part, add, { uid: true });
-            if (remove.length) await client.messageFlagsRemove(part, remove, { uid: true });
-          }
-        } finally {
-          lock.release();
-        }
-      });
+    } else {
+      try {
+        await applyImapFlagPatch(g.accountId, g.path, g.rows.map((r) => r.uid), add, remove);
+      } catch (err) {
+        // 本地先立即生效（读邮件不应因临时连不上 IMAP 写连接而一直显示未读），
+        // IMAP 标志幂等，放后台按间隔补偿重试；同步远端 flag 与用户后续反向操作也不会被旧任务覆盖。
+        deferredImap = true;
+        console.warn(`[actions] IMAP flag write deferred for account ${g.accountId} (will retry in background):`, err instanceof Error ? err.message : err);
+        scheduleDeferredFlagRetry(g.accountId, g.rows.map((r) => r.id), patch);
+      }
+    }
     if (!rows.length) continue;
     const rowIds = rows.map((r) => r.id);
     await db
@@ -137,7 +189,7 @@ export async function setFlags(scope: Scope, ids: number[], patch: FlagPatch) {
   if (patch.seen !== undefined) await refreshUnread(groups.map((g) => g.folderId));
   publishUpdated(groups);
   if (error) throw new ActionError(error, 409);
-  return { updated: groups.reduce((n, g) => n + g.rows.length, 0) };
+  return { updated: groups.reduce((n, g) => n + g.rows.length, 0), ...(deferredImap ? { deferred: true } : {}) };
 }
 
 const isInboxFolder = (f: Folder) => f.specialUse === '\\Inbox' || f.path.toUpperCase() === 'INBOX';
