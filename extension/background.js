@@ -3,7 +3,8 @@
 /**
  * 全自动登录后台编排器（MV3 service worker）：
  * - 一键「自动登录」自动完成：邮箱 → 密码 → 身份验证码 → 登录成功离开登录域。
- * - 若谷歌要求非身份验证器的验证（如设备验证码 skotp、手机确认、通行密钥等），自动点「试试其他方式」并优先选择身份验证器；
+ * - 若谷歌要求非身份验证器的验证（如设备验证码 skotp、手机确认、通行密钥验证等），自动点「试试其他方式」并优先选择身份验证器；
+ * - 若出现「更快登录 / 创建通行密钥」推广页（部分账号会出现），自动点「以后再说」跳过，不创建通行密钥；
  *   尝试多次仍无身份验证器选项时暂停，并在页面注入显眼提示交给用户处理。
  * - 遇到人机验证（reCAPTCHA/图形验证）立即停止一切自动点击与填入，在页面注入显眼横幅引导用户手动通过验证后继续。
  * - 密码只存内存缓存与单次消息里，绝不写入 storage；storage.session 仅存非敏感会话元数据以便 worker 休眠重启恢复。
@@ -130,6 +131,16 @@ async function driveStep(tabId) {
         '检测到页面出现验证码/人机验证。为保护账号，扩展已停止所有自动点击和填入。请你手动完成验证，完成后点右侧按钮继续。',
         '我已完成人机验证，继续自动登录',
       );
+      return;
+    }
+
+    // 1.5 通行密钥（Passkey）创建推广页：部分账号有、部分没有，自动点「以后再说」跳过
+    if (probe.passkeyPrompt) {
+      if (Date.now() - (meta.lastPasskeySkipAt || 0) < 3000) return;
+      meta.lastPasskeySkipAt = Date.now();
+      const res = await sendToContent(tabId, { type: 'SKIP_PASSKEY_PROMPT' }).catch(() => null);
+      if (res && res.clicked) meta.lastFilledStep = '';
+      await saveMeta(meta);
       return;
     }
 

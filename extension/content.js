@@ -249,6 +249,27 @@
     return selectionPage && hasEntry;
   }
 
+  // 通行密钥（Passkey）创建/推广页：标题常为「更快登录」「创建通行密钥」「Set up a passkey」等，
+  // 正文提到通行密钥/Windows PIN，且只有「以后再说」和「继续」，没有「试试其他方式」。
+  // 必须要求存在跳过按钮且页面提及通行密钥，避免误碰真正的通行密钥验证挑战页。
+  const SKIP_LATER_TEXT_RE = /^(以后再说|以後再說|稍后再说|稍後再說|下次再说|下次再說|暂不|暫不|跳过|跳過|Not now|Maybe later|Skip|Skip for now)$/i;
+
+  function isPasskeyUpsellPage() {
+    if (detectCurrentStep() !== 'none' || hasHumanVerification()) return false;
+    if (!findButtonByText(SKIP_LATER_TEXT_RE)) return false;
+    if (location.pathname.toLowerCase().includes('/passkey')) return true;
+    const mainEl = document.querySelector('main, [role="main"]');
+    const text = ((mainEl && mainEl.textContent) || (document.body && document.body.textContent) || '').slice(0, 8000);
+    return /通行密钥|通行金鑰|通行密碼|passkeys?\b|更快登录|更快登入|faster sign-?in/i.test(text);
+  }
+
+  function skipPasskeyPromptInPage() {
+    const btn = findButtonByText(SKIP_LATER_TEXT_RE);
+    if (!btn || !isPasskeyUpsellPage()) return { clicked: null };
+    btn.click();
+    return { clicked: 'skipLater' };
+  }
+
   function tryTotpMethodInPage() {
     // 1. 谷歌身份验证器选项类型固定为 data-challengetype="6"，直接点它的可点祖先
     const typed = document.querySelector('[data-challengetype="6"]');
@@ -607,6 +628,7 @@
     else if (cur === 'password') text = '正在填入密码并进入下一步…';
     else if (cur === 'totp') text = '正在填入身份验证码并验证…';
     else if (cur === 'email') text = '正在填入邮箱并进入下一步…';
+    else if (isPasskeyUpsellPage()) text = '正在点「以后再说」跳过通行密钥推广…';
     else text = '正在切换到身份验证器方式…';
     if (lastTickInfo.lastError) text += `（${lastTickInfo.lastError}）`;
     stepEl.textContent = text;
@@ -714,7 +736,12 @@
         step: detectCurrentStep(),
         captcha: hasHumanVerification(),
         nonTotpChallenge: isNonTotpVerificationPage(),
+        passkeyPrompt: isPasskeyUpsellPage(),
       });
+      return false;
+    }
+    if (msg.type === 'SKIP_PASSKEY_PROMPT') {
+      sendResponse(skipPasskeyPromptInPage());
       return false;
     }
     if (msg.type === 'TRY_TOTP_METHOD') {
