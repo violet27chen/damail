@@ -16,6 +16,7 @@ import { createImapClient, describeImapError, fillSpecialUse } from './imap.js';
 import { arrivalPolicy, autoSyncFolders, type SyncPhase, isGmailAllMail, newFolderSync, refreshUnread, StatusReporter } from './status.js';
 import { L } from '../i18n/index.js';
 import { errorMessage } from '../lib/db-errors.js';
+import { applyLocalFlagGuards } from '../lib/flag-guard.js';
 
 const BATCH = 25;
 /** 一批邮件正文的下载字节上限；内存里最多同时有两批（正在入库的和预取的）。单封超过上限时独占一批 */
@@ -784,7 +785,8 @@ export class AccountWorker {
       if (!flags) continue;
       byUid.set(uid, { uid, flags: [...flags], seen: flags.has('\\Seen'), flagged: flags.has('\\Flagged'), answered: flags.has('\\Answered') });
     }
-    const rows = [...byUid.values()];
+    // 本地刚标记（如标已读）还在保护窗口内时，忽略服务器尚未更新的旧标记字段，防止未读角标回弹
+    const rows = applyLocalFlagGuards(folderId, [...byUid.values()]);
     let updated = 0;
     for (let i = 0; i < rows.length; i += FLAG_CHUNK) {
       const res = await db.execute(sql`

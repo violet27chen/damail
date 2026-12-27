@@ -56,6 +56,30 @@ import { useSyncDefaults } from './settings/AccountForm';
 
 type MessagePage = { items: MinimalMessageItem[]; nextCursor: string | null };
 
+/** 标已读时立即更新本地缓存：邮件行去掉未读蓝点/标签，同时扣减对应文件夹未读数（账号卡片「N 未读」随之减少） */
+function applyOptimisticReadToCache(qc: ReturnType<typeof useQueryClient>, target: { id: number; accountId: number; folder: string }) {
+  qc.setQueriesData<{ pages: MessagePage[]; pageParams: unknown[] }>(
+    { queryKey: ['minimal-messages'] },
+    (old) =>
+      old?.pages
+        ? {
+            ...old,
+            pages: old.pages.map((p) => ({
+              ...p,
+              items: p.items.map((m) => (m.id === target.id ? { ...m, seen: true } : m)),
+            })),
+          }
+        : old,
+  );
+  qc.setQueryData<Folder[]>(['folders'], (old) =>
+    old?.map((f) =>
+      f.accountId === target.accountId && f.path === target.folder && f.unreadCount > 0
+        ? { ...f, unreadCount: f.unreadCount - 1 }
+        : f,
+    ),
+  );
+}
+
 type MinimalMessageParams = {
   account?: number;
   folder?: number | null;
@@ -523,20 +547,25 @@ export function MinimalInboxPage() {
     staleTime: 30_000,
   });
 
-  // 打开未读邮件后静默标为已读
+  // 打开未读邮件后静默标为已读（本地缓存立即生效，不等后端接口返回）
   useEffect(() => {
     const detail = detailQuery.data;
     if (!detail || detail.seen || markedReadRef.current.has(detail.id)) return;
     markedReadRef.current.add(detail.id);
+    qc.setQueryData<MessageDetail>(['minimal-message', detail.id], (old) => (old ? { ...old, seen: true } : old));
+    applyOptimisticReadToCache(qc, { id: detail.id, accountId: detail.accountId, folder: detail.folder });
     void batchAction([detail.id], 'read')
       .then(() => {
-        qc.setQueryData<MessageDetail>(['minimal-message', detail.id], (old) => (old ? { ...old, seen: true } : old));
         void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
         void qc.invalidateQueries({ queryKey: ['accounts'] });
         void qc.invalidateQueries({ queryKey: ['folders'] });
       })
       .catch(() => {
         markedReadRef.current.delete(detail.id);
+        void qc.invalidateQueries({ queryKey: ['minimal-message', detail.id] });
+        void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
+        void qc.invalidateQueries({ queryKey: ['accounts'] });
+        void qc.invalidateQueries({ queryKey: ['folders'] });
       });
   }, [detailQuery.data, qc]);
 
@@ -648,41 +677,31 @@ export function MinimalInboxPage() {
     }
   };
 
-  // 单封静默标已读：先本地乐观去掉未读样式，再同步到服务端与邮箱服务器，并刷新未读计数
-  const markOneRead = (messageId: number) => {
-    if (markedReadRef.current.has(messageId)) return;
-    markedReadRef.current.add(messageId);
-    qc.setQueriesData<{ pages: MessagePage[]; pageParams: unknown[] }>(
-      { queryKey: ['minimal-messages'] },
-      (old) =>
-        old?.pages
-          ? {
-              ...old,
-              pages: old.pages.map((p) => ({
-                ...p,
-                items: p.items.map((m) => (m.id === messageId ? { ...m, seen: true } : m)),
-              })),
-            }
-          : old,
-    );
-    void batchAction([messageId], 'read')
+  // 单封静默标已读：立即去掉未读样式并扣减文件夹/账号未读角标，再同步到服务端
+  const markOneRead = (item: Pick<MinimalMessageItem, 'id' | 'accountId' | 'folder'>) => {
+    if (markedReadRef.current.has(item.id)) return;
+    markedReadRef.current.add(item.id);
+    applyOptimisticReadToCache(qc, item);
+    void batchAction([item.id], 'read')
       .then(() => {
         void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
         void qc.invalidateQueries({ queryKey: ['accounts'] });
         void qc.invalidateQueries({ queryKey: ['folders'] });
       })
       .catch(() => {
-        markedReadRef.current.delete(messageId);
+        markedReadRef.current.delete(item.id);
         void qc.invalidateQueries({ queryKey: ['minimal-messages'] });
+        void qc.invalidateQueries({ queryKey: ['accounts'] });
+        void qc.invalidateQueries({ queryKey: ['folders'] });
       });
   };
 
-  const onCopyMailCode = async (messageId: number, code: string, isUnread = true) => {
-    if (isUnread) markOneRead(messageId);
+  const onCopyMailCode = async (item: Pick<MinimalMessageItem, 'id' | 'accountId' | 'folder' | 'seen'>, code: string) => {
+    if (!item.seen) markOneRead(item);
     const ok = await copyText(code);
     if (ok) {
       message.success(zh ? `已复制验证码 ${code}` : `Copied code ${code}`);
-      markCopied(`mailcode:${messageId}`);
+      markCopied(`mailcode:${item.id}`);
     } else {
       message.error(zh ? '复制失败，请手动复制验证码' : 'Copy failed; please copy the code manually');
     }
@@ -1242,7 +1261,7 @@ export function MinimalInboxPage() {
                               title={zh ? '点击一键复制验证码' : 'Click to copy verification code'}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void onCopyMailCode(item.id, code, !item.seen);
+                                void onCopyMailCode(item, code);
                               }}
                             >
                               <span className="minimal-mail-code-label">{zh ? '验证码' : 'Code'}</span>
@@ -1676,7 +1695,7 @@ function MinimalDetailCard({
   detail: MessageDetail;
   copiedKey: string | null;
   onCopyEmail: (email: string) => Promise<void> | void;
-  onCopyMailCode: (messageId: number, code: string, isUnread?: boolean) => Promise<void> | void;
+  onCopyMailCode: (item: Pick<MessageDetail, 'id' | 'accountId' | 'folder' | 'seen'>, code: string) => Promise<void> | void;
 }) {
   const { message: toast } = App.useApp();
   const qc = useQueryClient();
@@ -1769,7 +1788,7 @@ function MinimalDetailCard({
               size="small"
               type={copiedKey === `mailcode:${detail.id}` ? "primary" : "default"}
               icon={copiedKey === `mailcode:${detail.id}` ? <CheckOutlined /> : <CopyOutlined />}
-              onClick={() => void onCopyMailCode(detail.id, detail.verificationCode!, false)}
+              onClick={() => void onCopyMailCode(detail, detail.verificationCode!)}
             >
               {copiedKey === `mailcode:${detail.id}` ? (zh ? "已复制" : "Copied") : zh ? "一键复制" : "Copy code"}
             </Button>

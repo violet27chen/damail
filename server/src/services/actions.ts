@@ -3,6 +3,7 @@ import { db } from '../db/index.js';
 import { accounts, folders, messageInsights, messages, type Folder } from '../db/schema.js';
 import { ActionError } from '../lib/action-error.js';
 import { bus } from '../lib/events.js';
+import { rememberLocalFlags } from '../lib/flag-guard.js';
 import { whileMoving } from '../lib/moving.js';
 import { graphBatch, type BatchItem } from '../sync/graph.js';
 import { withImapWriter } from '../sync/imap-writer.js';
@@ -75,11 +76,12 @@ async function applyImapFlagPatch(accountId: number, path: string, uids: number[
 }
 
 /**
- * IMAP 标志写入失败后的后台补偿重试（4s / 12s / 30s，共 3 轮）。
+ * IMAP 标志写入失败后的后台补偿重试（4s / 12s / 30s / 60s，共 4 轮，总窗口约 106s < 本地保护窗口 120s）。
  * 重试前只挑出「本地当前仍是本次目标值」的行：如果用户后来手动标回未读，旧补偿任务自动作废，不会反向覆盖。
+ * （本地值在保护窗口内不会被后台同步的旧服务器 FLAGS 覆盖，因此这里读到的状态始终准确）
  */
 function scheduleDeferredFlagRetry(accountId: number, ids: number[], patch: FlagPatch, attempt = 0) {
-  const delays = [4_000, 12_000, 30_000];
+  const delays = [4_000, 12_000, 30_000, 60_000];
   if (attempt >= delays.length || !ids.length) return;
   const timer = setTimeout(() => {
     void (async () => {
@@ -143,53 +145,75 @@ function publishUpdated(groups: Group[]) {
   for (const g of groups) bus.publish({ type: 'messages.updated', accountId: g.accountId, folderId: g.folderId });
 }
 
-/** 修改已读 / 星标 / 已回复标记，先写 IMAP，成功后更新本地 */
+/**
+ * 修改已读 / 星标 / 已回复标记：
+ * - IMAP 账号：本地数据库与未读角标立即生效并立刻返回（毫秒级），写 IMAP 服务器放后台异步执行、失败按间隔补偿重试；
+ *   避免用户读完邮件还要等代理 IMAP 写连接握手/重连（实测常卡 5~25 秒）才看到未读标识消失。
+ *   保护窗口内后台同步拉到的旧 FLAGS 不会把本地新标记刷回未读（见 lib/flag-guard.ts）。
+ * - Graph 账号：先写微软接口，本地只改成功的行，有失败在改完后抛 409。
+ */
 export async function setFlags(scope: Scope, ids: number[], patch: FlagPatch) {
   const add = FLAG_NAMES.filter(([k]) => patch[k] === true).map(([, f]) => f);
   const remove = FLAG_NAMES.filter(([k]) => patch[k] === false).map(([, f]) => f);
   if (!add.length && !remove.length) return { updated: 0 };
   const groups = await loadGroups(scope, ids);
   let error: string | null = null;
-  let deferredImap = false;
 
-  for (const g of groups) {
-    let rows = g.rows;
-    if (g.graph) {
-      // Graph 没有「已回复」标记可写，只在本地记录
-      const body = {
-        ...(patch.seen !== undefined ? { isRead: patch.seen } : {}),
-        ...(patch.flagged !== undefined ? { flag: { flagStatus: patch.flagged ? 'flagged' : 'notFlagged' } } : {}),
-      };
-      if (Object.keys(body).length) {
-        const res = await graphEach(g, (id) => ({ method: 'PATCH', url: `/me/messages/${id}`, body }));
-        rows = res.ok;
-        error ??= res.error;
-      }
-    } else {
-      try {
-        await applyImapFlagPatch(g.accountId, g.path, g.rows.map((r) => r.uid), add, remove);
-      } catch (err) {
-        // 本地先立即生效（读邮件不应因临时连不上 IMAP 写连接而一直显示未读），
-        // IMAP 标志幂等，放后台按间隔补偿重试；同步远端 flag 与用户后续反向操作也不会被旧任务覆盖。
-        deferredImap = true;
-        console.warn(`[actions] IMAP flag write deferred for account ${g.accountId} (will retry in background):`, err instanceof Error ? err.message : err);
-        scheduleDeferredFlagRetry(g.accountId, g.rows.map((r) => r.id), patch);
-      }
-    }
-    if (!rows.length) continue;
-    const rowIds = rows.map((r) => r.id);
-    await db
+  const localUpdate = (rowIds: number[]) =>
+    db
       .update(messages)
       .set({
         ...patch,
         flags: sql`ARRAY(SELECT DISTINCT f FROM unnest(array_cat(${messages.flags}, ${sql.param(add)}::text[])) f WHERE f <> ALL(${sql.param(remove)}::text[]))`,
       })
       .where(inArray(messages.id, rowIds));
+
+  const imapGroups = groups.filter((g) => !g.graph);
+  for (const g of imapGroups) {
+    rememberLocalFlags(g.folderId, g.rows.map((r) => r.uid), patch);
   }
+  // 本地更新并行落库，尽快刷新未读数并返回
+  await Promise.all(imapGroups.map((g) => (g.rows.length ? localUpdate(g.rows.map((r) => r.id)) : Promise.resolve())));
+
+  for (const g of groups) {
+    if (!g.graph) continue;
+    // Graph 没有「已回复」标记可写，只在本地记录
+    const body = {
+      ...(patch.seen !== undefined ? { isRead: patch.seen } : {}),
+      ...(patch.flagged !== undefined ? { flag: { flagStatus: patch.flagged ? 'flagged' : 'notFlagged' } } : {}),
+    };
+    let rows = g.rows;
+    if (Object.keys(body).length) {
+      const res = await graphEach(g, (id) => ({ method: 'PATCH', url: `/me/messages/${id}`, body }));
+      rows = res.ok;
+      error ??= res.error;
+    }
+    if (rows.length) await localUpdate(rows.map((r) => r.id));
+  }
+
   if (patch.seen !== undefined) await refreshUnread(groups.map((g) => g.folderId));
   publishUpdated(groups);
+
+  // 后台异步把 IMAP 标志写到邮箱服务器（不同账号并行，同一账号内部由 AccountWriter 队列串行）
+  if (imapGroups.length) {
+    void Promise.all(
+      imapGroups.map(async (g) => {
+        const uids = g.rows.map((r) => r.uid);
+        try {
+          await applyImapFlagPatch(g.accountId, g.path, uids, add, remove);
+        } catch (err) {
+          console.warn(
+            `[actions] IMAP flag write deferred for account ${g.accountId} (will retry in background):`,
+            err instanceof Error ? err.message : err,
+          );
+          scheduleDeferredFlagRetry(g.accountId, g.rows.map((r) => r.id), patch);
+        }
+      }),
+    ).catch((err) => console.warn('[actions] background IMAP flag write error:', err));
+  }
+
   if (error) throw new ActionError(error, 409);
-  return { updated: groups.reduce((n, g) => n + g.rows.length, 0), ...(deferredImap ? { deferred: true } : {}) };
+  return { updated: groups.reduce((n, g) => n + g.rows.length, 0) };
 }
 
 const isInboxFolder = (f: Folder) => f.specialUse === '\\Inbox' || f.path.toUpperCase() === 'INBOX';
