@@ -7,7 +7,7 @@ export const FREE_AI_API_KEY = 'sk-162c79fe08967daf9b45b5af3f56e1e238d3a01e8b1b8
 export const FREE_AI_BASE_URL = 'https://api.pirten.com/v1';
 export const FREE_AI_ANTHROPIC_BASE_URL = 'https://api.pirten.com';
 
-/** Codex config.toml（默认模式与 API Key 模式内容一致，已内置 experimental_bearer_token，无需 codex login） */
+/** Codex API Key 模式 config.toml：requires_openai_auth = false，内置 experimental_bearer_token 与专属 Header */
 export const CODEX_CONFIG_TOML = `model_provider = "OpenAI"
 model = "gpt-6.3-astra"
 review_model = "gpt-6.3-astra"
@@ -31,6 +31,31 @@ http_headers = { "x-openai-actor-authorization" = "local-image-extension" }
 [features]
 api_key_model_discovery = true
 image_generation = true
+responses_websockets_v2 = true
+goals = true
+`;
+
+/** Codex 兼容模式 config.toml：requires_openai_auth = true，使用 Codex 登录态鉴权，不内置 bearer token */
+export const CODEX_COMPAT_CONFIG_TOML = `model_provider = "OpenAI"
+model = "gpt-6.3-astra"
+review_model = "gpt-6.3-astra"
+web_search = "live"
+experimental_realtime_ws_base_url = "wss://api.pirten.com/v1"
+model_reasoning_effort = "persistent"
+
+[sandbox_workspace_write]
+network_access = true
+
+[model_providers.OpenAI]
+name = "OpenAI"
+base_url = "https://api.pirten.com/v1"
+model_catalog_url = "https://api.pirten.com/v1/models"
+wire_api = "responses"
+supports_websockets = true
+requires_openai_auth = true
+
+[features]
+api_key_model_discovery = true
 responses_websockets_v2 = true
 goals = true
 `;
@@ -133,25 +158,25 @@ export type FreeAiToolPreset = {
 export const FREE_AI_PRESETS: FreeAiToolPreset[] = [
   {
     key: 'codex',
-    tabLabel: 'Codex',
-    cardTitle: 'Codex',
-    cardSub: 'OpenAI 官方终端编程助手',
+    tabLabel: 'Codex 兼容模式',
+    cardTitle: 'Codex 兼容模式',
+    cardSub: '使用 Codex 登录态（auth）兼容运行',
     accent: '#4f46e5',
     gradient: 'linear-gradient(135deg, #7A9DFF 0%, #3941FF 100%)',
     lang: 'TOML',
-    title: 'Codex CLI 完整配置',
+    title: 'Codex 兼容模式配置（config.toml）',
     fileName: 'config.toml',
     windowsPath: 'C:\\Users\\<你的用户名>\\.codex\\config.toml',
     unixPath: '~/.codex/config.toml',
     defaultModel: 'gpt-6.3-astra',
-    modelsHint: '默认主模型与 Review 模型均为 gpt-6.3-astra，推理强度 persistent，开箱即用。',
-    highlights: ['gpt-6.3-astra 默认模型', '联网实时搜索', 'WebSocket 加速', '图像生成', '沙箱网络放行'],
+    modelsHint: 'requires_openai_auth = true，走 Codex 自身登录态鉴权访问 api.pirten.com，默认模型 gpt-6.3-astra。',
+    highlights: ['gpt-6.3-astra 默认模型', 'requires_openai_auth = true', '登录态兼容', '联网实时搜索', 'WebSocket 加速'],
     quickOpen: 'Win + R 输入 %USERPROFILE%\\.codex 回车，即可直达配置目录',
-    config: CODEX_CONFIG_TOML,
+    config: CODEX_COMPAT_CONFIG_TOML,
     steps: [
       '关闭正在运行的 Codex，下载或复制右侧内容完整覆盖 config.toml（没有 .codex 目录就新建一个）。',
-      '密钥已内置在 experimental_bearer_token，并配好了专属 Header，无需执行 codex login 或设置环境变量。',
-      '重新打开终端运行 codex 即可直接使用，默认模型 gpt-6.3-astra。',
+      '这份兼容模式使用 requires_openai_auth = true，鉴权读取本机 Codex 的 auth 登录态；如果本机还没登录过，先执行一次 codex login。',
+      '保存后重新在终端运行 codex 即可使用，默认模型 gpt-6.3-astra。',
     ],
   },
   {
