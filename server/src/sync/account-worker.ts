@@ -221,9 +221,10 @@ export class AccountWorker {
       }
       this.syncDays = account.syncSinceDays;
       this.retryNow = false;
-      const chosenProxyId = await accountProxyId(account);
-      this.lastProxyId = chosenProxyId;
+      let chosenProxyId: number | null = null;
       try {
+        chosenProxyId = await accountProxyId(account);
+        this.lastProxyId = chosenProxyId;
         await this.setStatus('connecting');
         const client = createImapClient({
           host: account.imapHost,

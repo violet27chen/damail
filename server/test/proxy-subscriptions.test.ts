@@ -139,6 +139,34 @@ test('识别 subconverter 拼前缀的提示节点（机场名 - 套餐到期/�
   for (const f of fake) assert.equal(isInfoNode(f), true, f.name);
 });
 
+test('属于其它订阅的同配置节点：绝不抢占归属或把它搬进本订阅分组，而是独立插入本订阅行', () => {
+  const existing = [
+    proxyRow({ id: 1, name: '美国 01', host: 'us1.com', subscriptionId: 99, groupId: 5 }),
+  ];
+  const incoming = [node({ name: '美国 01', host: 'us1.com' })];
+  const plan = planSubscriptionRefresh({ incoming, existing, subscriptionId: 10, groupId: 6, pruneGroup: true, decrypt });
+  assert.equal(plan.insert.length, 1);
+  assert.deepEqual(plan.update, []); // 绝不把 #1 改 groupId 到 6 或抢走归属
+  assert.deepEqual(plan.deleteIds, []);
+  assert.deepEqual(plan.removeFromGroupIds, []); // pruneGroup 也不动组内属于其它订阅的节点
+});
+
+test('手动节点已停在其它分组时不被搬走；未分组或就在本组的手动重复节点仍被认领，不留 0 节点订阅', () => {
+  const existing = [
+    proxyRow({ id: 1, name: '美国 01', host: 'us1.com', subscriptionId: null, groupId: 5 }), // 手动放在分组 5
+    proxyRow({ id: 2, name: '美国 02', host: 'us2.com', subscriptionId: null, groupId: null }), // 未分组手动节点
+  ];
+  const incoming = [
+    node({ name: '美国 01', host: 'us1.com' }),
+    node({ name: '美国 02', host: 'us2.com' }),
+  ];
+  const plan = planSubscriptionRefresh({ incoming, existing, subscriptionId: 10, groupId: 3, decrypt });
+  assert.equal(plan.insert.length, 1);
+  assert.equal(plan.insert[0]!.name, '美国 01'); // 给分组 3 独立插一行，不动分组 5 的 #1
+  assert.deepEqual(plan.update, [{ id: 2, set: { subscriptionId: 10, groupId: 3 } }]);
+  assert.equal(plan.reused, 1);
+});
+
 test('isSubscriptionDue 按间隔判断到期：关闭则永不自动刷新，从未刷新过立即到期', () => {
   const now = new Date('2026-12-27T12:00:00Z').getTime();
   assert.equal(isSubscriptionDue({ autoRefreshMin: null, lastSyncAt: null }, now), false);

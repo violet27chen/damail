@@ -144,16 +144,22 @@ export function planSubscriptionRefresh(opts: {
       applyMatch(match, node);
       continue;
     }
-    // 非本订阅已有节点：库里有完全相同的就不重复插。
-    // 若它是手动/未归属节点（subscriptionId 为空），认领进本订阅（挂上 subscriptionId），否则会出现「订阅 0 节点」且后续无法自动清理过期节点；
-    // 若它属于别的订阅则只复用不抢占。
+    // 非本订阅已有节点：只在「它是未归属手动节点、且不会被抢出其它分组」时才原地认领。
+    // 若它属于别的订阅，或手动节点已经停在另一个分组里：绝不改它的归属和分组（避免跨订阅/跨分组抽走节点，
+    // 也避免被复用节点仍挂在别人名下导致本订阅显示 0 节点），而是给本订阅独立插一行。
     const fullKey = nodeFullKey(node, decrypt);
-    const dup = existing.find((row) => !keepIds.has(row.id) && nodeFullKey(row, decrypt) === fullKey);
+    const dup = existing.find(
+      (row) =>
+        !keepIds.has(row.id) &&
+        row.subscriptionId === null &&
+        (groupId === null || row.groupId === null || row.groupId === groupId) &&
+        nodeFullKey(row, decrypt) === fullKey,
+    );
     if (dup) {
       keepIds.add(dup.id);
       reused += 1;
       const set: Partial<ParsedNode> & { groupId?: number | null; subscriptionId?: number } = {};
-      if (dup.subscriptionId === null) set.subscriptionId = subscriptionId;
+      set.subscriptionId = subscriptionId;
       if (groupId !== null && dup.groupId !== groupId) set.groupId = groupId;
       if (Object.keys(set).length) update.push({ id: dup.id, set });
       continue;
@@ -164,7 +170,9 @@ export function planSubscriptionRefresh(opts: {
   const deleteIds = owned.filter((row) => !keepIds.has(row.id)).map((row) => row.id);
   const removeFromGroupIds =
     pruneGroup && groupId !== null
-      ? existing.filter((row) => row.groupId === groupId && !keepIds.has(row.id)).map((row) => row.id)
+      ? existing
+          .filter((row) => row.groupId === groupId && !keepIds.has(row.id) && (row.subscriptionId === null || row.subscriptionId === subscriptionId))
+          .map((row) => row.id)
       : [];
 
   return { insert, update, deleteIds, removeFromGroupIds, unchanged, reused };
@@ -281,7 +289,7 @@ export async function listSubscriptions(): Promise<SubscriptionWithCount[]> {
   const rows = await db
     .select({
       sub: proxySubscriptions,
-      nodeCount: sql<number>`(SELECT count(*) FROM proxies p WHERE p.subscription_id = ${proxySubscriptions.id})::int`,
+      nodeCount: sql<number>`(SELECT count(*) FROM proxies p WHERE p.subscription_id = "proxy_subscriptions"."id")::int`,
     })
     .from(proxySubscriptions)
     .orderBy(proxySubscriptions.id);

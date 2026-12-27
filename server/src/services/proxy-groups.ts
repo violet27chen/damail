@@ -1,6 +1,7 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { accounts, proxies, proxyGroups, type Proxy } from '../db/schema.js';
+import { L } from '../i18n/index.js';
 
 /** 节点测试结果只保存在内存，重启后自动清空重新探测 */
 export type ProxyHealth = { ok: boolean; at: number; ms?: number; error?: string };
@@ -72,11 +73,14 @@ export async function pickGroupProxy(groupId: number): Promise<Proxy | undefined
   return chosen;
 }
 
-/** 账号实际要用的代理 ID：绑定了代理组时从组内动态选取，否则用固定代理 */
+/** 账号实际要用的代理 ID：绑定了代理组时从组内动态选取（组内无节点时报错等待恢复，绝不退回直连），否则用固定代理 */
 export async function accountProxyId(account: { proxyId: number | null; proxyGroupId?: number | null }): Promise<number | null> {
   if (account.proxyGroupId) {
     const proxy = await pickGroupProxy(account.proxyGroupId);
-    return proxy?.id ?? null;
+    if (!proxy) {
+      throw new Error(L('绑定的代理组内暂无可用节点，等待组内加入节点后自动重试', 'No available nodes in the bound proxy group; retrying until nodes are added'));
+    }
+    return proxy.id;
   }
   return account.proxyId ?? null;
 }
