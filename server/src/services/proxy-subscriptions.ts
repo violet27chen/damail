@@ -19,14 +19,21 @@ export type ParsedNode = {
 };
 
 const INFO_NAME_PATTERN =
-  /^(?:剩余流量|流量剩余|可用流量|总流量|套餐到期|到期时间|套餐到期时间|距离下次重置|下次重置|重置时间|订阅信息|订阅地址|官网|官网地址|永久官网|官方地址|使用教程|新手教程|教程|客服|官方群|电报群|TG群|QQ群|交流群|更新订阅|获取订阅)/i;
+  /^(?:剩余流量|流量剩余|可用流量|总流量|套餐到期|到期时间|套餐到期时间|距离下次重置|下次重置|重置时间|订阅信息|订阅地址|官网|官网地址|永久官网|官方地址|使用教程|新手教程|客服|官方群|电报群|TG群|QQ群|交流群|更新订阅|获取订阅)/i;
 
-/** 机场订阅里常见的流量/到期提示假节点（常配 127.0.0.1 或 0.0.0.0） */
+/** 机场订阅里常见的流量/到期提示假节点（有配 127.0.0.1 的，也有 subconverter 拼机场名前缀配真实地址的） */
 export function isInfoNode(node: { name: string; host: string }): boolean {
-  const cleaned = node.name.replace(/^[^\p{Script=Han}\p{L}\p{N}]+/u, '').trim();
-  if (INFO_NAME_PATTERN.test(cleaned)) return true;
+  const name = node.name.trim();
+  // 强特征短语出现即视为提示节点（正常节点名不会叫「剩余流量：xx」「距离下次重置剩余：xx」「套餐到期：xx」）
+  if (/剩余流量|流量剩余|套餐到期|距离下次重置|下次重置剩余/.test(name)) return true;
+  // 按常见分隔符切分后，任一段以提示词开头（兼容「GA 赔钱机场 - 剩余流量：70 GB」这种前缀）
+  const segments = name.split(/[-—|丨–]/);
+  for (const seg of segments) {
+    const cleaned = seg.replace(/^[^\p{Script=Han}\p{L}\p{N}]+/u, '').trim();
+    if (INFO_NAME_PATTERN.test(cleaned)) return true;
+  }
   const local = node.host === '127.0.0.1' || node.host === '0.0.0.0' || node.host === 'localhost' || node.host === '::1';
-  return local && /流量|到期|重置|官网|套餐|订阅/.test(node.name);
+  return local && /流量|到期|重置|官网|套餐|订阅/.test(name);
 }
 
 export function filterRealNodes(input: ParsedNode[]): { nodes: ParsedNode[]; filtered: number } {
@@ -64,7 +71,7 @@ function nodeNameAddressKey(p: { name: string; protocol: string; host: string; p
 
 export type RefreshPlan = {
   insert: ParsedNode[];
-  update: Array<{ id: number; set: Partial<ParsedNode> & { groupId?: number | null } }>;
+  update: Array<{ id: number; set: Partial<ParsedNode> & { groupId?: number | null; subscriptionId?: number } }>;
   deleteIds: number[];
   removeFromGroupIds: number[];
   unchanged: number;
@@ -137,13 +144,18 @@ export function planSubscriptionRefresh(opts: {
       applyMatch(match, node);
       continue;
     }
-    // 非本订阅已有节点：库里有完全相同的就复用不重复插；若还没分组且本次指定了组，顺手归入该组
+    // 非本订阅已有节点：库里有完全相同的就不重复插。
+    // 若它是手动/未归属节点（subscriptionId 为空），认领进本订阅（挂上 subscriptionId），否则会出现「订阅 0 节点」且后续无法自动清理过期节点；
+    // 若它属于别的订阅则只复用不抢占。
     const fullKey = nodeFullKey(node, decrypt);
     const dup = existing.find((row) => !keepIds.has(row.id) && nodeFullKey(row, decrypt) === fullKey);
     if (dup) {
       keepIds.add(dup.id);
       reused += 1;
-      if (groupId !== null && dup.groupId !== groupId) update.push({ id: dup.id, set: { groupId } });
+      const set: Partial<ParsedNode> & { groupId?: number | null; subscriptionId?: number } = {};
+      if (dup.subscriptionId === null) set.subscriptionId = subscriptionId;
+      if (groupId !== null && dup.groupId !== groupId) set.groupId = groupId;
+      if (Object.keys(set).length) update.push({ id: dup.id, set });
       continue;
     }
     insert.push(node);

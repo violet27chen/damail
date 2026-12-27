@@ -112,9 +112,31 @@ test('pruneGroup=true 只把组内非本次订阅节点移出组（groupId 置 n
   assert.deepEqual(plan.removeFromGroupIds, [3]); // 只有组内 #3 被移出该组；#1、#6 保留，#5 不在本组不受影响
   assert.equal(plan.insert.length, 1);
   assert.equal(plan.reused, 1);
-  // #6 复用节点被拉进目标组（只改 groupId）
+  // #6 复用的未归属节点被认领进本订阅并拉进目标组（不新增重复行，后续刷新可自动管理/清理它）
   const reuseUpdate = plan.update.find((u) => u.id === 6);
-  assert.deepEqual(reuseUpdate?.set, { groupId: 3 });
+  assert.deepEqual(reuseUpdate?.set, { subscriptionId: 10, groupId: 3 });
+});
+
+test('认领历史手动导入的同名同配置节点：首次刷新后归入本订阅，第二次订阅消失时能被自动清理', () => {
+  const existing = [proxyRow({ id: 1, name: '美国 01', host: 'us1.com', subscriptionId: null, groupId: null })];
+  const first = planSubscriptionRefresh({ incoming: [node({ name: '美国 01', host: 'us1.com' })], existing, subscriptionId: 10, groupId: 3, decrypt });
+  assert.equal(first.insert.length, 0);
+  assert.equal(first.deleteIds.length, 0);
+  assert.deepEqual(first.update, [{ id: 1, set: { subscriptionId: 10, groupId: 3 } }]);
+
+  // 模拟认领后的库状态：订阅再刷新一次空订阅节点已消失时（若有其它节点保留不至于整单为空），#1 会被清理
+  const ownedRow = proxyRow({ id: 1, name: '美国 01', host: 'us1.com', subscriptionId: 10, groupId: 3 });
+  const next = planSubscriptionRefresh({ incoming: [node({ name: '美国 02', host: 'us2.com' })], existing: [ownedRow], subscriptionId: 10, groupId: 3, decrypt });
+  assert.deepEqual(next.deleteIds, [1]);
+});
+
+test('识别 subconverter 拼前缀的提示节点（机场名 - 套餐到期/剩余流量）', () => {
+  const fake = [
+    node({ name: 'GA 赔钱机场 - 剩余流量：70.59 GB', host: 'pq.aws63.yydjc.top' }),
+    node({ name: '🌐 赔钱机场 - 距离下次重置剩余：21 天', host: 'pq.aws63.yydjc.top' }),
+    node({ name: '🌐 赔钱机场 - 套餐到期：2027-01-16', host: 'pq.aws63.yydjc.top' }),
+  ];
+  for (const f of fake) assert.equal(isInfoNode(f), true, f.name);
 });
 
 test('isSubscriptionDue 按间隔判断到期：关闭则永不自动刷新，从未刷新过立即到期', () => {

@@ -2,7 +2,7 @@ import { ApiOutlined, CheckCircleOutlined, CloseCircleOutlined, DeleteOutlined, 
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Empty, Flex, Form, Input, InputNumber, Modal, Pagination, Popconfirm, Progress, Segmented, Select, Spin, Table, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { api, type ProxyBatchTestResult, type ProxyItem, type ProxyProtocol, type ProxySubscriptionItem, type ProxySubscriptionSyncResult, type ProxyTestResult } from '../../api';
+import { api, type ProxyBatchTestResult, type ProxyGroup, type ProxyHealth, type ProxyItem, type ProxyProtocol, type ProxySubscriptionItem, type ProxySubscriptionSyncResult, type ProxyTestResult } from '../../api';
 import { useProxies, useProxyGroups, useProxySubscriptions } from '../../hooks/data';
 import { useIsMobile } from '../../hooks/viewport';
 import { horizontalForm, tip } from '../../lib/form';
@@ -428,6 +428,19 @@ export function ProxiesPage() {
     setTesting(p.id);
     try {
       const r = await api<ProxyTestResult>('/api/admin/proxies/test', { method: 'POST', body: { id: p.id, target: DEFAULT_TARGET } });
+      // 立即把单测结果写进健康缓存并触发列表刷新，「测试结果」列马上更新而不是一直停在「未测」
+      qc.setQueryData<{ groups: ProxyGroup[]; health: Record<string, ProxyHealth> } | undefined>(['proxy-groups'], (old) =>
+        old
+          ? {
+              ...old,
+              health: {
+                ...old.health,
+                [String(p.id)]: { ok: r.ok, at: Date.now(), ms: r.ok ? r.ms : undefined, error: r.ok ? undefined : r.error },
+              },
+            }
+          : old,
+      );
+      void qc.invalidateQueries({ queryKey: ['proxy-groups'] });
       if (r.ok) message.success(t.proxies.rowTestOk(p.name, DEFAULT_TARGET, r.ms));
       else message.error(t.proxies.rowTestFailed(p.name, r.error));
     } catch (e) {
