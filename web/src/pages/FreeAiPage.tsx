@@ -14,6 +14,10 @@ import {
 import { App, Button } from 'antd';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import claudeLogo from '../assets/brand/claude.svg';
+import codexLogo from '../assets/brand/codex.svg';
+import openaiLogo from '../assets/brand/openai.svg';
+import opencodeLogo from '../assets/brand/opencode.svg';
 import { copyText } from '../lib/clipboard';
 import {
   FREE_AI_ANTHROPIC_BASE_URL,
@@ -26,32 +30,12 @@ import {
 } from '../lib/freeAiConfigs';
 import '../styles/free-ai.css';
 
-const TOOL_ICONS: Record<FreeAiToolKey, ReactNode> = {
-  codex: (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 16.5 9.5 11 4 5.5" />
-      <path d="M12 19h8" />
-    </svg>
-  ),
-  'codex-apikey': (
-    <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="7.5" cy="15.5" r="4.5" />
-      <path d="M10.7 12.3 21 2" />
-      <path d="M15.5 7.5 18.5 10.5" />
-    </svg>
-  ),
-  'claude-code': (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="#fff">
-      <path d="M11 2h2l.5 7.5L18 4l1.5 1.3-4.3 6.1 7.3-.9.2 2-7.3.9 5.6 4.9-1.3 1.6-5.7-4.5L14 23h-2l-.5-7.6L6 19.5l-1.6-1.3 5.6-4.9-7.3.9-.2-2 7.3-.9L5.5 5.3 7 4l4.5 5.5L11 2z" />
-    </svg>
-  ),
-  opencode: (
-    <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m8 6-6 6 6 6" />
-      <path d="m16 6 6 6-6 6" />
-      <path d="M14.5 3.5 9.5 20.5" />
-    </svg>
-  ),
+/** 真实官方品牌 Logo（本地 SVG 打包，内网加载无外部依赖） */
+const LOGO_META: Record<FreeAiToolKey, { src: string; alt: string; tileClass: string }> = {
+  codex: { src: codexLogo, alt: 'Codex', tileClass: 'fa-tile-codex' },
+  'codex-apikey': { src: openaiLogo, alt: 'OpenAI', tileClass: 'fa-tile-openai' },
+  'claude-code': { src: claudeLogo, alt: 'Claude Code', tileClass: 'fa-tile-claude' },
+  opencode: { src: opencodeLogo, alt: 'OpenCode', tileClass: 'fa-tile-opencode' },
 };
 
 function softBg(hex: string) {
@@ -216,10 +200,11 @@ export function FreeAiPage() {
         {FREE_AI_PRESETS.map((p) => {
           const active = p.key === preset.key;
           const cardStyle = { '--accent': p.accent, '--accent-soft': softBg(p.accent) } as CSSProperties;
+          const logo = LOGO_META[p.key];
           return (
             <button type="button" key={p.key} className={`fa-client-card${active ? ' is-active' : ''}`} style={cardStyle} onClick={() => onSelectCard(p.key)}>
-              <span className="fa-client-icon" style={{ background: p.gradient }}>
-                {TOOL_ICONS[p.key]}
+              <span className={`fa-client-icon ${logo.tileClass}`}>
+                <img src={logo.src} alt={logo.alt} />
               </span>
               <div className="fa-client-meta">
                 <div className="fa-client-name">{p.cardTitle}</div>
@@ -354,9 +339,7 @@ export function FreeAiPage() {
                   type="primary"
                   icon={copiedMain ? <CheckOutlined /> : <CopyOutlined />}
                   style={{
-                    background: copiedMain
-                      ? 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)'
-                      : `linear-gradient(135deg, ${preset.accent} 0%, ${preset.key === 'claude-code' ? '#b4432c' : preset.key === 'codex' ? '#0d7a5f' : preset.key === 'codex-apikey' ? '#1d4ed8' : '#4f46e5'} 100%)`,
+                    background: copiedMain ? 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)' : preset.gradient,
                   }}
                   onClick={() => void doCopy(preset.config, 'main', `已复制完整 ${preset.fileName} 配置`)}
                 >
