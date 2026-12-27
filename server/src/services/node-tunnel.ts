@@ -63,7 +63,7 @@ async function start(key: string, tunnel: Tunnel) {
     'allow-lan': false,
     'bind-address': '127.0.0.1',
     authentication: [`damail:${password}`],
-    'log-level': 'debug',
+    'log-level': 'warning',
     mode: 'rule',
     proxies: [{ ...node, name: 'mail' }],
     rules: ['MATCH,mail'],
