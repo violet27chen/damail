@@ -106,17 +106,26 @@ export const OPENCODE_CONFIG_JSON = JSON.stringify(
   2,
 );
 
+export const OPENCODE_MODEL_IDS = OPENCODE_MODEL_SPECS.map(([id]) => id);
+
 export type FreeAiToolKey = 'codex' | 'codex-apikey' | 'claude-code' | 'opencode';
 
 export type FreeAiToolPreset = {
   key: FreeAiToolKey;
   tabLabel: string;
+  cardTitle: string;
+  cardSub: string;
+  accent: string;
+  gradient: string;
+  lang: string;
   title: string;
   fileName: string;
   windowsPath: string;
   unixPath: string;
   defaultModel: string;
   modelsHint: string;
+  highlights: string[];
+  quickOpen: string;
   config: string;
   steps: string[];
 };
@@ -125,31 +134,45 @@ export const FREE_AI_PRESETS: FreeAiToolPreset[] = [
   {
     key: 'codex',
     tabLabel: 'Codex',
-    title: 'Codex CLI 配置（config.toml）',
+    cardTitle: 'Codex',
+    cardSub: 'OpenAI 官方终端编程助手',
+    accent: '#10a37f',
+    gradient: 'linear-gradient(135deg, #10a37f 0%, #0d7a5f 100%)',
+    lang: 'TOML',
+    title: 'Codex CLI 完整配置',
     fileName: 'config.toml',
     windowsPath: 'C:\\Users\\<你的用户名>\\.codex\\config.toml',
     unixPath: '~/.codex/config.toml',
     defaultModel: 'gpt-6.3-astra',
-    modelsHint: '默认模型 gpt-6.3-astra（思考强度 persistent），已开启联网搜索、WebSocket 与图像生成。',
+    modelsHint: '默认主模型与 Review 模型均为 gpt-6.3-astra，推理强度 persistent，开箱即用。',
+    highlights: ['gpt-6.3-astra 默认模型', '联网实时搜索', 'WebSocket 加速', '图像生成', '沙箱网络放行'],
+    quickOpen: 'Win + R 输入 %USERPROFILE%\\.codex 回车，即可直达配置目录',
     config: CODEX_CONFIG_TOML,
     steps: [
-      '关闭正在运行的 Codex，用下面的「下载 config.toml」或复制内容覆盖到上述配置文件路径（目录不存在就先新建 .codex 文件夹）。',
-      '配置里已经内置了 experimental_bearer_token 和自定义 Header，不需要再执行 codex login 或设置环境变量。',
-      '保存后直接在终端运行 codex 即可使用，默认模型为 gpt-6.3-astra。',
+      '关闭正在运行的 Codex，下载或复制右侧内容完整覆盖 config.toml（没有 .codex 目录就新建一个）。',
+      '密钥已内置在 experimental_bearer_token，并配好了专属 Header，无需执行 codex login 或设置环境变量。',
+      '重新打开终端运行 codex 即可直接使用，默认模型 gpt-6.3-astra。',
     ],
   },
   {
     key: 'codex-apikey',
-    tabLabel: 'Codex（API Key 模式）',
-    title: 'Codex API Key 模式配置（config.toml）',
+    tabLabel: 'Codex API Key',
+    cardTitle: 'Codex API Key',
+    cardSub: '免登录纯密钥鉴权模式',
+    accent: '#0ea5e9',
+    gradient: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)',
+    lang: 'TOML',
+    title: 'Codex API Key 模式配置',
     fileName: 'config.toml',
     windowsPath: 'C:\\Users\\<你的用户名>\\.codex\\config.toml',
     unixPath: '~/.codex/config.toml',
     defaultModel: 'gpt-6.3-astra',
-    modelsHint: '与上方 Codex 配置一致：requires_openai_auth = false，密钥直接走 experimental_bearer_token 鉴权。',
+    modelsHint: 'requires_openai_auth = false，直接以 experimental_bearer_token 鉴权，不依赖 ChatGPT 账号登录态。',
+    highlights: ['免 ChatGPT 登录', '纯 API Key 鉴权', 'gpt-6.3-astra', 'WebSocket 加速', '联网搜索'],
+    quickOpen: 'Win + R 输入 %USERPROFILE%\\.codex 回车，即可直达配置目录',
     config: CODEX_CONFIG_TOML,
     steps: [
-      '这份 API Key 模式配置与 Codex 主配置内容相同，密钥已写死在 experimental_bearer_token 中。',
+      '这份 API Key 模式配置与 Codex 主配置一致，密钥已写死在 experimental_bearer_token 中。',
       '完整覆盖 C:\\Users\\<你的用户名>\\.codex\\config.toml（macOS / Linux 为 ~/.codex/config.toml）。',
       '无需登录 OpenAI 账号，保存后直接运行 codex 即可走 api.pirten.com 接口。',
     ],
@@ -157,33 +180,47 @@ export const FREE_AI_PRESETS: FreeAiToolPreset[] = [
   {
     key: 'claude-code',
     tabLabel: 'Claude Code',
-    title: 'Claude Code 配置（settings.json）',
+    cardTitle: 'Claude Code',
+    cardSub: 'Anthropic 终端智能体',
+    accent: '#d97757',
+    gradient: 'linear-gradient(135deg, #e07a5f 0%, #c2553d 100%)',
+    lang: 'JSON',
+    title: 'Claude Code 环境配置',
     fileName: 'settings.json',
     windowsPath: 'C:\\Users\\<你的用户名>\\.claude\\settings.json',
     unixPath: '~/.claude/settings.json',
-    defaultModel: '由中转站自动映射（直接运行 claude）',
-    modelsHint: '通过 ANTHROPIC_BASE_URL 指向 https://api.pirten.com，ANTHROPIC_AUTH_TOKEN 鉴权，无需 Anthropic 官方订阅。',
+    defaultModel: '自动路由 · 直接运行 claude',
+    modelsHint: '通过 ANTHROPIC_BASE_URL 指向中转接口，无需 Anthropic 官方订阅，内置关闭非必要遥测流量。',
+    highlights: ['无需官方订阅', 'ANTHROPIC_AUTH_TOKEN 鉴权', '关闭非必要流量', '终端全功能 Agent'],
+    quickOpen: 'Win + R 输入 %USERPROFILE%\\.claude 回车，即可直达配置目录',
     config: CLAUDE_CODE_SETTINGS_JSON,
     steps: [
-      '如果之前设置过 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN 系统环境变量，请先清除或在终端会话里以配置文件的 env 为准。',
-      '用下面的「下载 settings.json」或复制内容覆盖到上述路径（目录不存在就新建 .claude 文件夹）。',
-      '保存后直接在终端运行 claude 即可使用。注意：若 ~/.claude.json 里有旧登录态提示，按提示跳过登录即可。',
+      '若系统里曾配置过 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN 环境变量，请先清除避免冲突。',
+      '下载或复制右侧内容覆盖到 settings.json（目录不存在就新建 .claude 文件夹）。',
+      '终端直接运行 claude 即可使用；若提示已有登录态，按提示跳过登录即可。',
     ],
   },
   {
     key: 'opencode',
     tabLabel: 'OpenCode',
-    title: 'OpenCode 配置（opencode.json）',
+    cardTitle: 'OpenCode',
+    cardSub: '开源多模型终端编程助手',
+    accent: '#6366f1',
+    gradient: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+    lang: 'JSON',
+    title: 'OpenCode 全模型配置',
     fileName: 'opencode.json',
     windowsPath: 'C:\\Users\\<你的用户名>\\.config\\opencode\\opencode.json',
-    unixPath: '~/.config/opencode/opencode.json（也可放在项目根目录 ./opencode.json）',
-    defaultModel: 'gpt-6.3-astra（内置 15 个模型可选）',
-    modelsHint: '已预置 gpt-6.3-astra、gpt-6、gpt-6.2-sol、gpt-5.6 等 15 个模型，全部支持推理档位切换，上下文 1.05M（Spark 128K）。',
+    unixPath: '~/.config/opencode/opencode.json（或项目根目录 ./opencode.json）',
+    defaultModel: 'gpt-6.3-astra（内置 15 个模型）',
+    modelsHint: '一次预置 15 个模型，均支持推理档位切换，上下文最高 1.05M，build / plan 双 Agent 均禁用 store。',
+    highlights: ['内置 15 个模型', '1.05M 超长上下文', '全推理档位支持', 'build / plan 双模式'],
+    quickOpen: 'Win + R 输入 %USERPROFILE%\\.config\\opencode 回车；也可直接放到项目根目录',
     config: OPENCODE_CONFIG_JSON,
     steps: [
-      '把下面的 JSON 保存为 opencode.json，放到上述全局配置目录（或当前项目根目录）。',
-      '如果已有 opencode.json，把 provider.openai 和 agent 两段合并进去即可，apiKey 已直接写死在配置中。',
-      '运行 opencode，通过模型选择器切换到 openai/gpt-6.3-astra 或其它已预置的模型即可。',
+      '把右侧 JSON 保存为 opencode.json，放到全局配置目录或当前项目根目录。',
+      '若已有配置，把 provider.openai 与 agent 两段合并进去即可，apiKey 已写死在配置中。',
+      '运行 opencode，在模型选择器里切换 openai/gpt-6.3-astra 或其它预置模型即可。',
     ],
   },
 ];
