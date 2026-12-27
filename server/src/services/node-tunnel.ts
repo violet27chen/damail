@@ -92,16 +92,17 @@ async function start(key: string, tunnel: Tunnel) {
   });
   child.stdin.on('error', remove);
   child.stdin.end(JSON.stringify(settings));
-  // 只在内存里保留最近几条上游错误，用于解释节点 TLS/连接失败；过滤掉 UUID 等凭证
+  // 保留上游 mihomo 的原始错误并转发到容器日志（脱敏后），用于定位协议/TLS/QUIC 失败原因
   child.stderr?.on('data', (chunk: Buffer) => {
     for (const line of chunk.toString('utf8').split('\n')) {
       const s = line.trim();
-      if (!s || !/\[(WARN|ERROR)\]|upstream|TLS|handshake|certificate|connect failed|refused|timeout/i.test(s)) continue;
+      if (!s) continue;
       const safe = s
         .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
         .slice(0, 300);
+      console.warn(`[node-tunnel] ${safe}`);
       tunnel.errors.push(safe);
-      if (tunnel.errors.length > 8) tunnel.errors.shift();
+      if (tunnel.errors.length > 12) tunnel.errors.shift();
     }
   });
   for (let i = 0; i < 100 && tunnels.get(key) === tunnel; i++) {
@@ -135,6 +136,11 @@ export function nodeTunnel(proxy: Pick<Proxy, 'passwordEnc'>) {
 /** 读取节点内核最近一条上游报错（仅内存，不含凭证） */
 export function nodeTunnelLastError(key: string | null | undefined) {
   return key ? (tunnels.get(key)?.errors.at(-1) ?? null) : null;
+}
+
+/** 读取节点内核最近多条上游报错，供测速接口直接展示诊断详情 */
+export function nodeTunnelErrors(key: string | null | undefined) {
+  return key ? [...(tunnels.get(key)?.errors ?? [])] : [];
 }
 
 export function stopNodeTunnel(key: string | null) {

@@ -244,18 +244,21 @@ export async function testProxy(proxy: Pick<Proxy, 'protocol' | 'host' | 'port' 
 }
 
 export function describeProxyError(err: unknown, upstreamHint?: string | null) {
+  const base = describeProxyErrorBase(err);
+  return upstreamHint ? `${base}（${upstreamHint}）` : base;
+}
+
+function describeProxyErrorBase(err: unknown) {
   const e = err as Error & { code?: string };
   // socks 库的错误没有 code，只能看信息
   const text = `${e?.code ?? ''} ${e?.message ?? ''}`;
   if (/upstream connect failed/i.test(text))
     return L('节点上游拒绝连接，节点可能已失效或拥堵，请换一个节点或稍后重试', 'The node upstream refused the connection; the node may be down or congested. Try another node or retry later');
-  if (/disconnected before secure TLS|certificate|CERT_|EPROTO|SSL|TLS/i.test(text)) {
-    const base = L(
+  if (/disconnected before secure TLS|certificate|CERT_|EPROTO|SSL|TLS/i.test(text))
+    return L(
       '节点 TLS/SSL 握手失败，多半是节点本身不稳定或证书/SNI 配置有误，请换一个节点或稍后重试',
       'Node TLS/SSL handshake failed; the node is likely unstable or has a bad certificate/SNI. Try another node or retry later',
     );
-    return upstreamHint ? `${base}（${upstreamHint}）` : base;
-  }
   if (/ECONNREFUSED/.test(text)) return L('代理拒绝连接，请检查代理地址和端口', 'The proxy refused the connection; check the proxy host and port');
   if (/ENOTFOUND|EAI_AGAIN/.test(text)) return L('无法解析代理地址', 'Could not resolve the proxy host');
   if (e?.code === 'ETIMEDOUT' || /timed? ?out|超时/i.test(e?.message ?? ''))

@@ -106,6 +106,8 @@ test('explains upstream TLS failures instead of showing raw socket errors', () =
   const upstream = describeProxyError(new Error('upstream connect failed: 由于目标计算机积极拒绝，无法连接。 (os error 10061)'));
   assert.match(upstream, /节点上游/);
   assert.match(describeProxyError(new Error('ECONNREFUSED')), /代理拒绝连接/);
+  // 非 TLS 错误也应带上 mihomo 上游详情，便于定位 QUIC/认证/超时等真实原因
+  assert.match(describeProxyError(new Error('ECONNREFUSED'), 'dial tcp: connection refused'), /dial tcp: connection refused/);
 });
 
 test('group auto-select prefers tested healthy nodes and skips cooling failures', () => {

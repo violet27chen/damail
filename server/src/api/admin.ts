@@ -20,6 +20,7 @@ import {
   proxySelectionChanged,
   recordProxyHealth,
 } from '../services/proxy-groups.js';
+import { nodeTunnelErrors } from '../services/node-tunnel.js';
 import { parseNodeInput, readSubscription } from '../services/proxy-subscription.js';
 import { closeImapWriter } from '../sync/imap-writer.js';
 import { providers } from '../sync/providers.js';
@@ -149,14 +150,22 @@ function normalizeAliases(
 
 /** 并发测试一批节点，并把结果写入内存健康缓存供代理组选节点 */
 async function testProxiesBatch(rows: (typeof proxies.$inferSelect)[], target: string, concurrency = 8) {
-  const results: Array<{ id: number; name: string; ok: boolean; ms?: number; error?: string }> = [];
+  const results: Array<{ id: number; name: string; ok: boolean; ms?: number; error?: string; upstream?: string[] }> = [];
   let index = 0;
   const workers = Array.from({ length: Math.min(concurrency, rows.length) }, async () => {
     while (index < rows.length) {
       const p = rows[index++]!;
       const r = await testProxy(p, target);
       recordProxyHealth(p.id, r.ok, r.ok ? r.ms : undefined, r.ok ? undefined : r.error);
-      results.push({ id: p.id, name: p.name, ok: r.ok, ms: r.ok ? r.ms : undefined, error: r.ok ? undefined : r.error });
+      const upstream = r.ok ? undefined : nodeTunnelErrors(p.passwordEnc);
+      results.push({
+        id: p.id,
+        name: p.name,
+        ok: r.ok,
+        ms: r.ok ? r.ms : undefined,
+        error: r.ok ? undefined : r.error,
+        ...(upstream?.length ? { upstream } : {}),
+      });
     }
   });
   await Promise.all(workers);
