@@ -1,24 +1,15 @@
 import {
-  BarChartOutlined,
   BulbOutlined,
-  CalendarOutlined,
   CopyOutlined,
-  CreditCardOutlined,
   DeleteOutlined,
   EditOutlined,
-  FileTextOutlined,
-  InboxOutlined,
   MailOutlined,
   MenuOutlined,
-  MessageOutlined,
   MoreOutlined,
   PlusOutlined,
-  ReadOutlined,
   RedoOutlined,
   RobotOutlined,
-  SafetyCertificateOutlined,
   SendOutlined,
-  StarOutlined,
   StopOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
@@ -28,12 +19,12 @@ import { App, Button, Dropdown, Input, Select, Spin, Tooltip } from 'antd';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, type AiEffort, type AiProvider } from '../api';
-import { AnswerError, MessageSources, STOPPED, ThinkingBlock, ToolChain, UsageMeta, citedIds, fetchMessage, messageQueryKey } from '../components/AssistantParts';
+import { AnswerError, MessageSources, STOPPED, ThinkingBlock, ToolChain, UsageMeta, citedIds, fetchMessage, messageQueryKey, suggestions } from '../components/AssistantParts';
 import { MARKDOWN_COMPONENTS, withCitations } from '../components/assistant/markdown';
 import type { Msg } from '../components/assistant/types';
 import { readDraft, readLocal, useAgentChat, writeDraft, writeLocal, type SendOptions } from '../components/assistant/useAgentChat';
 import { t, useLocale } from '../i18n';
-import { agentPresets, matchPresets, type AgentPreset, type PresetIconKey } from '../lib/assistantPresets';
+import { matchPresets, type MatchablePreset } from '../lib/assistantPresets';
 import { copyText } from '../lib/clipboard';
 import { greeting } from '../lib/format';
 import '../styles/assistant-page.css';
@@ -54,20 +45,7 @@ const EFFORTS: Record<AiProvider, AiEffort[]> = {
   'openai-responses': ['low', 'medium', 'high'],
 };
 
-const PRESET_ICONS: Record<PresetIconKey, ReactNode> = {
-  bills: <CreditCardOutlined />,
-  reply: <MessageOutlined />,
-  digest: <ReadOutlined />,
-  draft: <EditOutlined />,
-  stats: <BarChartOutlined />,
-  unread: <MailOutlined />,
-  code: <SafetyCertificateOutlined />,
-  ship: <InboxOutlined />,
-  important: <StarOutlined />,
-  weekly: <CalendarOutlined />,
-  invoice: <FileTextOutlined />,
-  clean: <DeleteOutlined />,
-};
+type Preset = MatchablePreset & { icon: ReactNode };
 
 function formatConvTime(iso: string, zh: boolean) {
   const d = new Date(iso);
@@ -78,10 +56,11 @@ function formatConvTime(iso: string, zh: boolean) {
   return d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { month: '2-digit', day: '2-digit' });
 }
 
-/** 站内 AI 助手：完整的网页 Agent 聊天页（流式输出、工具调用、输出缓存、编辑重发/编辑回复、预设自动补全） */
+/** 站内 AI 助手：完整的网页 Agent 聊天页（流式输出、工具调用、输出缓存、编辑重发/编辑回复、输入框灰色预设补全） */
 export function AssistantPage() {
   const { message, modal } = App.useApp();
-  const zh = useLocale() === 'zh-CN';
+  const locale = useLocale();
+  const zh = locale === 'zh-CN';
   const navigate = useNavigate();
   const qc = useQueryClient();
   const {
@@ -102,16 +81,15 @@ export function AssistantPage() {
     deleteConversation,
   } = useAgentChat();
 
-  const me = qc.getQueryData<{ user?: { username?: string; name?: string } | null }>(['auth'])?.user;
-  const username = me?.username ?? me?.name ?? '';
+  const me = qc.getQueryData<{ user?: { username?: string } | null }>(['auth'])?.user;
+  const username = me?.username ?? '';
 
   const [input, setInput] = useState('');
   const [sideOpen, setSideOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<{ index: number; text: string } | null>(null);
   const [editingReply, setEditingReply] = useState<{ index: number; text: string } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
-  const [suggestOpen, setSuggestOpen] = useState(true);
-  const [suggestIndex, setSuggestIndex] = useState(-1);
+  const [cycle, setCycle] = useState(0);
   const [copied, setCopied] = useState<string | null>(null);
 
   // 对话框里临时选的模型和思考强度，记在本地，下次打开沿用
@@ -139,13 +117,52 @@ export function AssistantPage() {
 
   // 默认模型像是翻译模型时提醒去设置里换一个支持工具调用的聊天模型
   const defaultModel = opts?.default.model ?? '';
-  const defaultChannelName = opts?.channels.find((c) => c.id === opts?.default.channelId)?.name ?? '';
-  const needBetterModel =
-    !!opts && !picked && (/hunyuan-mt|translate/i.test(defaultModel) || /翻译|translate/i.test(defaultChannelName));
+  const needBetterModel = !!opts && !picked && /hunyuan-mt|translate/i.test(defaultModel);
 
-  const presets = useMemo(() => agentPresets(zh), [zh]);
-  const matches = useMemo(() => matchPresets(presets, input), [presets, input]);
-  const showSuggest = suggestOpen && matches.length > 0 && !busy && !editingUser;
+  // 预设就是平台自带的快捷问题（与旧版助手一致）
+  const presets: Preset[] = useMemo(
+    () =>
+      suggestions().map((s) => ({
+        key: s.key,
+        icon: s.icon,
+        title: s.title,
+        desc: s.desc,
+        prompt: s.prompt,
+        keywords: [s.title, s.desc, ...s.prompt.split(/[，,。？?！!、：:\s]+/).filter(Boolean)],
+      })),
+    [locale],
+  );
+
+  // 输入框灰色补全：空输入 / 关键词 / 问题前缀都能匹配到一条预设，Tab 接收
+  const trimmedInput = input.trim();
+  const matches = useMemo(() => {
+    if (!trimmedInput || trimmedInput === '/') return presets;
+    if (trimmedInput.startsWith('/')) return matchPresets(presets, trimmedInput.slice(1));
+    return matchPresets(presets, trimmedInput);
+  }, [presets, trimmedInput]);
+  const ghostPreset = matches.length ? matches[cycle % matches.length] : undefined;
+  const ghost = useMemo(() => {
+    if (!ghostPreset) return '';
+    if (!trimmedInput) return ghostPreset.prompt;
+    const q = trimmedInput.startsWith('/') ? trimmedInput.slice(1).trim() : trimmedInput;
+    if (!q) return ghostPreset.prompt;
+    if (ghostPreset.prompt.toLowerCase().startsWith(q.toLowerCase())) return ghostPreset.prompt.slice(q.length);
+    return ` · ${ghostPreset.prompt}`;
+  }, [ghostPreset, trimmedInput]);
+  useEffect(() => {
+    setCycle(0);
+  }, [input]);
+
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const acceptGhost = (prompt: string) => {
+    setInput(prompt);
+    requestAnimationFrame(() => {
+      const el = taRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(prompt.length, prompt.length);
+    });
+  };
 
   // 草稿：按会话分别保存；切换会话时恢复，刷新不丢
   const draftKey = activeId === null ? 'new' : String(activeId);
@@ -178,7 +195,6 @@ export function AssistantPage() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, loading]);
 
-  const taRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = taRef.current;
     if (!el) return;
@@ -191,53 +207,20 @@ export function AssistantPage() {
     if (!text || busy || loading) return;
     setInput('');
     writeDraft(draftKey, '');
-    setSuggestOpen(false);
-    setSuggestIndex(-1);
     void send(text, modelOpts());
-  };
-
-  const applyPreset = (p: AgentPreset) => {
-    setInput(p.prompt);
-    setSuggestOpen(false);
-    setSuggestIndex(-1);
-    requestAnimationFrame(() => {
-      const el = taRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(p.prompt.length, p.prompt.length);
-    });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (showSuggest) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSuggestIndex((i) => (i + 1) % matches.length);
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSuggestIndex((i) => (i <= 0 ? matches.length - 1 : i - 1));
-        return;
-      }
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        const p = matches[suggestIndex >= 0 ? suggestIndex : 0];
-        if (p) applyPreset(p);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setSuggestOpen(false);
-        return;
-      }
-      if (e.key === 'Enter' && !e.shiftKey && suggestIndex >= 0) {
-        e.preventDefault();
-        const p = matches[suggestIndex];
-        if (p) applyPreset(p);
-        return;
-      }
+    if (ghost && matches.length > 1 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      setCycle((c) => (e.key === 'ArrowDown' ? (c + 1) % matches.length : (c + matches.length - 1) % matches.length));
+      return;
+    }
+    if (e.key === 'Tab' && ghostPreset && ghost) {
+      e.preventDefault();
+      acceptGhost(ghostPreset.prompt);
+      return;
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -313,7 +296,6 @@ export function AssistantPage() {
   const confirmDelete = (c: { id: number; title: string }) => {
     modal.confirm({
       title: zh ? '删除这个会话？' : 'Delete this conversation?',
-      content: zh ? `「${c.title}」的所有消息都会删除，不能恢复。` : `All messages in "${c.title}" will be deleted. This can't be undone.`,
       okText: zh ? '删除' : 'Delete',
       okButtonProps: { danger: true },
       cancelText: zh ? '取消' : 'Cancel',
@@ -481,7 +463,7 @@ export function AssistantPage() {
                   </Tooltip>
                 )}
                 {m.cached && (
-                  <span className="agent-badge is-cache" title={zh ? '相同问题命中输出缓存，没有重新调用模型' : 'Served from output cache'}>
+                  <span className="agent-badge is-cache" title={zh ? '输出缓存' : 'Output cache'}>
                     <ThunderboltOutlined />
                     {zh ? '缓存命中' : 'Cached'}
                   </span>
@@ -507,34 +489,23 @@ export function AssistantPage() {
         <RobotOutlined />
       </div>
       <h1 className="agent-welcome-title">{username ? `${greeting()}，${username}` : greeting()}</h1>
-      <p className="agent-welcome-desc">
-        {zh ? '查邮件、做汇总、找账单，也能起草回复。支持流式输出、工具调用、编辑重发与预设自动补全。' : 'Search mail, summarize, find bills, or draft replies. Streaming, tools, editing and preset autocomplete included.'}
-      </p>
       {needBetterModel && (
         <div className="agent-model-warn">
           <BulbOutlined />
-          <span>
-            {zh ? `当前助手默认使用「${defaultModel}」，可能不支持工具调用。` : `The default assistant model is "${defaultModel}", which may not support tool calls.`}
-          </span>
-          <Link to="/settings/ai">{zh ? '去设置聊天模型' : 'Choose a chat model'}</Link>
+          <span>{zh ? '当前默认模型不支持工具调用' : 'The default model does not support tool calls'}</span>
+          <Link to="/settings/ai">{zh ? '去设置' : 'Settings'}</Link>
         </div>
       )}
       <div className="agent-cards">
-        {presets.slice(0, 8).map((p) => (
+        {presets.map((p) => (
           <button key={p.key} type="button" className="agent-card" title={p.prompt} onClick={() => void send(p.prompt, modelOpts())}>
-            <span className="agent-card-icon">{PRESET_ICONS[p.icon]}</span>
+            <span className="agent-card-icon">{p.icon}</span>
             <span className="agent-card-text">
               <b>{p.title}</b>
               <em>{p.desc}</em>
             </span>
           </button>
         ))}
-      </div>
-      <div className="agent-feature-row">
-        <span><ThunderboltOutlined />{zh ? '流式输出' : 'Streaming'}</span>
-        <span><RedoOutlined />{zh ? '编辑重发 / 编辑回复' : 'Edit & resend'}</span>
-        <span><CopyOutlined />{zh ? '输出缓存命中' : 'Output cache'}</span>
-        <span><BulbOutlined />{zh ? '预设自动补全' : 'Preset autocomplete'}</span>
       </div>
     </div>
   );
@@ -617,7 +588,7 @@ export function AssistantPage() {
               style={{ width: 'auto', minWidth: 0, maxWidth: 220 }}
               aria-label={t.assistant.model}
               options={[
-                { value: '', label: opts?.default.model ? t.assistant.defaultModel(opts.default.model) : t.assistant.defaultModelPlain },
+                { value: '', label: t.assistant.defaultModelPlain },
                 ...(opts?.channels
                   .filter((c) => c.models.length)
                   .map((c) => ({ label: c.name, title: c.name, options: c.models.map((m) => ({ value: `${c.id}${SEP}${m}`, label: m })) })) ?? []),
@@ -634,7 +605,7 @@ export function AssistantPage() {
               style={{ width: 'auto', minWidth: 0 }}
               aria-label={t.assistant.effortLabel}
               options={[
-                { value: '', label: t.assistant.effortDefault(opts?.default.effort ? t.assistant.effort[opts.default.effort] : null) },
+                { value: '', label: t.assistant.effortDefault(null) },
                 ...EFFORTS[provider].map((v) => ({ value: v, label: t.assistant.effortValue(t.assistant.effort[v]) })),
               ]}
             />
@@ -664,78 +635,26 @@ export function AssistantPage() {
         </div>
 
         <div className="agent-composer-wrap">
-          {showSuggest && (
-            <div className="agent-suggest" role="listbox" aria-label={zh ? '预设自动补全' : 'Preset suggestions'}>
-              <div className="agent-suggest-head">
-                <span>{zh ? '预设问题' : 'Presets'}</span>
-                <span>{zh ? 'Tab 补全 · ↑↓ 选择 · Esc 关闭' : 'Tab to fill · ↑↓ to pick · Esc to close'}</span>
-              </div>
-              {matches.map((p, idx) => (
-                <button
-                  key={p.key}
-                  type="button"
-                  role="option"
-                  aria-selected={idx === suggestIndex}
-                  className={`agent-suggest-item${idx === suggestIndex ? ' is-active' : ''}`}
-                  onMouseEnter={() => setSuggestIndex(idx)}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    applyPreset(p);
-                  }}
-                >
-                  <span className="agent-suggest-icon">{PRESET_ICONS[p.icon]}</span>
-                  <span className="agent-suggest-text">
-                    <b>{p.title}</b>
-                    <em>{p.desc}</em>
-                  </span>
-                  <span className="agent-suggest-fill">{zh ? '补全' : 'Fill'}</span>
-                </button>
-              ))}
-            </div>
-          )}
           <div className="agent-input-box">
-            <textarea
-              ref={taRef}
-              className="agent-input"
-              value={input}
-              rows={1}
-              placeholder={
-                zh ? '问点什么… 输入关键词自动补全预设，/ 查看全部预设，Shift+Enter 换行' : 'Ask anything… type for preset suggestions, / for all presets, Shift+Enter for new line'
-              }
-              onChange={(e) => {
-                setInput(e.target.value);
-                setSuggestOpen(true);
-                setSuggestIndex(-1);
-              }}
-              onKeyDown={onKeyDown}
-              onFocus={() => setSuggestOpen(true)}
-              aria-label={zh ? '输入消息' : 'Message'}
-            />
+            <div className="agent-input-wrap">
+              {ghost && (
+                <div className="agent-input-ghost" aria-hidden="true">
+                  <span className="agent-ghost-typed">{input}</span>
+                  <span className="agent-ghost-text">{ghost}</span>
+                </div>
+              )}
+              <textarea
+                ref={taRef}
+                className="agent-input"
+                value={input}
+                rows={1}
+                placeholder={ghost ? '' : zh ? '问点什么…' : 'Ask anything…'}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={onKeyDown}
+                aria-label={zh ? '输入消息' : 'Message'}
+              />
+            </div>
             <div className="agent-input-foot">
-              <div className="agent-input-chips">
-                <button
-                  type="button"
-                  className="agent-quick-btn"
-                  onClick={() => {
-                    setInput('/');
-                    setSuggestOpen(true);
-                    setSuggestIndex(-1);
-                    requestAnimationFrame(() => {
-                      const el = taRef.current;
-                      if (el) {
-                        el.focus();
-                        el.setSelectionRange(1, 1);
-                      }
-                    });
-                  }}
-                >
-                  <ThunderboltOutlined />
-                  {zh ? '预设' : 'Presets'}
-                </button>
-                <span className="agent-input-hint-inline">
-                  {zh ? 'Enter 发送 · Shift+Enter 换行 · Tab 补全 · 对话与草稿自动缓存' : 'Enter to send · Shift+Enter new line · Tab to fill · chats & drafts cached'}
-                </span>
-              </div>
               <div className="agent-input-actions">
                 {busy ? (
                   <Button danger icon={<StopOutlined />} onClick={stop}>

@@ -495,12 +495,7 @@
   letter-spacing: -0.01em;
 }
 
-.agent-welcome-desc {
-  margin: 0 0 18px;
-  color: #64748b;
-  font-size: 13.5px;
-  line-height: 1.6;
-}
+
 
 .agent-model-warn {
   display: inline-flex;
@@ -525,8 +520,9 @@
 }
 
 .agent-cards {
+  margin-top: 18px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   text-align: left;
 }
@@ -586,23 +582,6 @@
   white-space: nowrap;
 }
 
-.agent-feature-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 14px;
-  margin-top: 18px;
-  color: #94a3b8;
-  font-size: 12px;
-}
-
-.agent-feature-row span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-/* ---------- 输入区 ---------- */
 .agent-composer-wrap {
   position: relative;
   flex: none;
@@ -611,90 +590,29 @@
   background: #ffffff;
 }
 
-.agent-suggest {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 6px);
-  transform: translateX(-50%);
-  width: min(860px, calc(100% - 32px));
-  max-height: 340px;
-  overflow-y: auto;
-  z-index: 30;
-  padding: 6px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
-}
-
-.agent-suggest-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px 6px;
-  font-size: 11.5px;
-  color: #94a3b8;
-}
-
-.agent-suggest-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 8px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  font-family: inherit;
-  color: #0f172a;
-}
-
-.agent-suggest-item:hover,
-.agent-suggest-item.is-active {
-  background: #eff6ff;
-}
-
-.agent-suggest-icon {
-  flex: none;
-  width: 20px;
-  text-align: center;
-  color: #2563eb;
-}
-
-.agent-suggest-text {
-  flex: 1;
+.agent-input-wrap {
+  position: relative;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
 }
 
-.agent-suggest-text b {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.agent-suggest-text em {
-  font-style: normal;
-  font-size: 11.5px;
-  color: #64748b;
+.agent-input-ghost {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
-.agent-suggest-fill {
-  flex: none;
-  padding: 2px 6px;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 11px;
-  font-weight: 600;
+.agent-ghost-typed {
+  color: transparent;
+}
+
+.agent-ghost-text {
+  color: #94a3b8;
 }
 
 .agent-input-box {
@@ -717,6 +635,7 @@
 }
 
 .agent-input {
+  position: relative;
   width: 100%;
   min-height: 26px;
   max-height: 220px;
@@ -739,9 +658,8 @@
 .agent-input-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .agent-input-chips {
@@ -752,37 +670,7 @@
   gap: 6px;
 }
 
-.agent-quick-btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
-}
 
-.agent-quick-btn:hover {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
-}
-
-.agent-input-hint-inline {
-  min-width: 0;
-  font-size: 11.5px;
-  color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .agent-input-actions {
   flex: none;
@@ -854,10 +742,6 @@
     padding: 8px 10px;
   }
 
-  .agent-input-hint-inline {
-    display: none;
-  }
-
   .agent-welcome {
     padding-top: 14px;
   }
@@ -881,10 +765,6 @@
   }
 
   .agent-card-text em {
-    display: none;
-  }
-
-  .agent-suggest-head span:last-child {
     display: none;
   }
 
