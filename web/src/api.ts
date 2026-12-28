@@ -39,6 +39,12 @@ export type AccountSummary = {
   /** 账号绑定的代理组，与 proxyId 二选一 */
   proxyGroupId?: number | null;
   vip?: boolean;
+  /** 是否为 GPT 订阅账号，仅勾选后才显示 GPT 额度 */
+  gptSubscription?: boolean;
+  /** 是否为 Muse 订阅账号，仅勾选后才显示 Muse 额度 */
+  museSubscription?: boolean;
+  /** Muse 订阅账号的 Token 总额度（手动维护） */
+  museQuotaTokens?: number | null;
   /** 经代理出口检测到的地区（两位国家/地区代码）与出口 IP */
   geoRegion?: string | null;
   geoIp?: string | null;
@@ -93,6 +99,12 @@ export type Account = {
   proxyId: number | null;
   proxyGroupId: number | null;
   vip: boolean;
+  /** 是否为 GPT 订阅账号：仅勾选后才显示 GPT 额度 */
+  gptSubscription: boolean;
+  /** 是否为 Muse 订阅账号：仅勾选后才显示 Muse 额度 */
+  museSubscription: boolean;
+  /** Muse 订阅账号的 Token 总额度（手动维护，单位 token） */
+  museQuotaTokens: number | null;
   enabled: boolean;
   status: AccountSummary['status'];
   lastError: string | null;

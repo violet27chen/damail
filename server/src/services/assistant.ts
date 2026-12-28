@@ -90,8 +90,8 @@ const tools = {
   },
   get_gpt_usage: {
     description:
-      '查询 VIP 邮箱账号的 ChatGPT（GPT）真实额度：5 小时窗口和每周窗口的已用/剩余百分比、重置时间、套餐类型。不传 account_id 查全部 VIP 账号；未绑定凭证的账号 bound=false。',
-    schema: z.object({ account_id: z.number().int().optional().describe('VIP 账号 ID，不传查全部 VIP 账号') }),
+      '查询已标记为 GPT 订阅账号的 ChatGPT（GPT）真实额度：5 小时窗口和每周窗口的已用/剩余百分比、重置时间、套餐类型。不传 account_id 查全部 GPT 订阅账号；未绑定凭证的账号 bound=false。',
+    schema: z.object({ account_id: z.number().int().optional().describe('GPT 订阅账号 ID，不传查全部 GPT 订阅账号') }),
   },
   list_drafts: {
     description: '列出草稿、待审批、发送队列和最近发出 / 失败的记录。',
@@ -268,13 +268,13 @@ async function runTool(auth: AuthContext, name: ToolName, input: unknown): Promi
     case 'get_gpt_usage': {
       const a = tools.get_gpt_usage.schema.parse(input);
       const list = await listAccountsWithStats(scope);
-      const vips = list.filter((x) => x.vip);
+      const gptAccounts = list.filter((x) => x.gptSubscription);
       if (a.account_id !== undefined) {
-        const target = vips.find((x) => x.id === a.account_id);
-        if (!target) throw new ActionError(L('没有这个 VIP 账号', 'No such VIP mailbox'));
+        const target = gptAccounts.find((x) => x.id === a.account_id);
+        if (!target) throw new ActionError(L('没有这个 GPT 订阅账号', 'No such GPT subscription account'));
       }
-      const targets = a.account_id !== undefined ? vips.filter((x) => x.id === a.account_id) : vips;
-      if (!targets.length) throw new ActionError(L('还没有 VIP 账号', 'No VIP mailboxes yet'));
+      const targets = a.account_id !== undefined ? gptAccounts.filter((x) => x.id === a.account_id) : gptAccounts;
+      if (!targets.length) throw new ActionError(L('还没有勾选 GPT 订阅账号', 'No GPT subscription accounts yet'));
       const items = [];
       for (const acc of targets) {
         const u = await getChatGptUsage(acc.id);

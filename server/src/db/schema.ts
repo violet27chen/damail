@@ -187,6 +187,12 @@ export const accounts = pgTable('accounts', {
   proxyGroupId: integer().references(() => proxyGroups.id, { onDelete: 'set null' }),
   // 有 AI 会员等权益、共享出来的 VIP 账号标记，仅作展示突出，不影响同步逻辑
   vip: boolean().notNull().default(false),
+  // 是否为 GPT 订阅账号：仅勾选后显示 GPT 额度面板与凭证绑定，与 VIP 标记相互独立
+  gptSubscription: boolean().notNull().default(false),
+  // 是否为 Muse 订阅账号：仅勾选后显示 Muse 额度面板，额度由用户手动维护（Muse 无公开余额查询接口）
+  museSubscription: boolean().notNull().default(false),
+  // Muse 订阅账号的 Token 总额度（手动填写，单位 token；null 表示未填写）
+  museQuotaTokens: bigint('muse_quota_tokens', { mode: 'number' }),
   enabled: boolean().notNull().default(true),
   // connecting | syncing | idle | error | disabled
   status: text().notNull().default('connecting'),

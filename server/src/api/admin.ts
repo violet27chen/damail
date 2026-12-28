@@ -89,6 +89,9 @@ const accountInput = z.object({
   proxyId: z.number().int().positive().nullish(),
   proxyGroupId: z.number().int().positive().nullish(),
   vip: z.boolean().optional(),
+  gptSubscription: z.boolean().optional(),
+  museSubscription: z.boolean().optional(),
+  museQuotaTokens: z.number().int().min(0).max(9_000_000_000_000).nullish(),
   enabled: z.boolean().default(true),
   // 网页登录凭据、验证器密钥、国家/地区与描述（单独保存在 settings 表，不影响 IMAP secretEnc）
   accountPassword: z.string().max(500).optional(),
@@ -265,12 +268,15 @@ export const adminRoutes = new Hono<AppEnv>()
     c.header('Cache-Control', 'no-store');
     return c.json({ password: await getAccountPassword(id) });
   })
-  // 查询 VIP 账号绑定的 ChatGPT 额度（5 小时窗口 + 每周窗口），真实调用 ChatGPT 接口
+  // 查询 GPT 订阅账号绑定的 ChatGPT 额度（5 小时窗口 + 每周窗口），真实调用 ChatGPT 接口
   .get('/accounts/:id/chatgpt-usage', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
-    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true } });
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, gptSubscription: true } });
     if (!existing) return c.json({ error: 'not found' }, 404);
+    if (!existing.gptSubscription) {
+      return c.json({ error: L('该账号未标记为 GPT 订阅账号，请先在设置里勾选', 'This account is not marked as a GPT subscription; enable it in account settings first') }, 400);
+    }
     c.header('Cache-Control', 'no-store');
     return c.json(await getChatGptUsage(id, { force: c.req.query('force') === '1' }));
   })
@@ -282,8 +288,11 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!parsed.success) {
       return c.json({ error: L('请粘贴 Codex 的 auth.json 内容或 access_token', 'Paste the Codex auth.json content or an access_token') }, 400);
     }
-    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true } });
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, gptSubscription: true } });
     if (!existing) return c.json({ error: 'not found' }, 404);
+    if (!existing.gptSubscription) {
+      return c.json({ error: L('该账号未标记为 GPT 订阅账号，请先在设置里勾选', 'This account is not marked as a GPT subscription; enable it in account settings first') }, 400);
+    }
     let auth;
     try {
       auth = parseChatGptAuthInput(parsed.data.content);

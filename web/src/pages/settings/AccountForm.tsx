@@ -35,6 +35,10 @@ type Values = {
   proxyId: number | null;
   proxyGroupId: number | null;
   vip: boolean;
+  gptSubscription?: boolean;
+  museSubscription?: boolean;
+  /** Muse 额度，单位「亿 token」（表单用，提交时换算为 token 数） */
+  museQuotaYi?: number;
   region?: string | null;
   description?: string | null;
   accountPassword?: string;
@@ -201,6 +205,7 @@ export function AccountForm({
   const locale = useLocale();
   const navigate = useNavigate();
   const [form] = Form.useForm<Values>();
+  const museSubscriptionOn = Form.useWatch('museSubscription', form);
   const [mode, setMode] = useState<Mode>('direct');
   const [advanced, setAdvanced] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -247,6 +252,9 @@ export function AccountForm({
         smtpPort: account.smtpPort ?? undefined,
         smtpSecure: account.smtpSecure ?? undefined,
         pollIntervalSec: account.pollIntervalSec ?? 0,
+        gptSubscription: Boolean(account.gptSubscription),
+        museSubscription: Boolean(account.museSubscription),
+        museQuotaYi: account.museQuotaTokens ? account.museQuotaTokens / 100_000_000 : undefined,
         region: account.region ?? undefined,
         description: account.description ?? '',
         accountPassword: '',
@@ -327,6 +335,9 @@ export function AccountForm({
         aliases,
         secret: values.secret || undefined,
         pollIntervalSec: values.pollIntervalSec || null,
+        museQuotaTokens: values.museSubscription
+          ? Math.max(0, Math.round((values.museQuotaYi || 0) * 100_000_000))
+          : null,
         region: account ? (values.region?.trim() || null) : (values.region?.trim() || undefined),
         description: account ? (values.description?.trim() || null) : (values.description?.trim() || undefined),
         accountPassword: values.clearAccountPassword ? undefined : values.accountPassword || undefined,
@@ -467,6 +478,9 @@ export function AccountForm({
             proxyId: null,
             proxyGroupId: null,
             vip: false,
+            gptSubscription: false,
+            museSubscription: false,
+            museQuotaYi: undefined,
             aliases: [],
           }}
         >
@@ -608,6 +622,56 @@ export function AccountForm({
           <Form.Item name="vip" label="VIP" valuePropName="checked" style={{ marginBottom: 12 }}>
             <Switch />
           </Form.Item>
+
+          <Form.Item
+            name="gptSubscription"
+            label={locale === 'zh-CN' ? 'GPT 订阅账号' : 'GPT subscription'}
+            valuePropName="checked"
+            style={{ marginBottom: 12 }}
+            tooltip={tip(
+              locale === 'zh-CN'
+                ? '仅勾选的账号才显示 GPT 额度面板与绑定 ChatGPT 凭证，与 VIP 开关相互独立'
+                : 'Only checked accounts show the GPT usage panel and ChatGPT credential binding; independent of the VIP switch',
+            )}
+          >
+            <Switch />
+          </Form.Item>
+
+          <Form.Item
+            name="museSubscription"
+            label={locale === 'zh-CN' ? 'Muse 订阅账号' : 'Muse subscription'}
+            valuePropName="checked"
+            style={{ marginBottom: 12 }}
+            tooltip={tip(
+              locale === 'zh-CN'
+                ? '仅勾选的账号才显示 Muse 额度面板，与 VIP / GPT 开关相互独立'
+                : 'Only checked accounts show the Muse quota panel; independent of VIP and GPT switches',
+            )}
+          >
+            <Switch />
+          </Form.Item>
+
+          {museSubscriptionOn && (
+            <Form.Item
+              name="museQuotaYi"
+              label={locale === 'zh-CN' ? 'Muse 额度（亿 token）' : 'Muse quota (100M tokens)'}
+              style={{ marginBottom: 12 }}
+              tooltip={tip(
+                locale === 'zh-CN'
+                  ? 'Muse 无公开余额查询接口，填入你在 Muse 账户看到的 Token 总额度，便于在邮箱列表里随时查看'
+                  : 'Muse has no public balance API; enter the total token quota shown in your Muse account',
+              )}
+            >
+              <InputNumber
+                min={0}
+                max={1000}
+                step={1}
+                precision={2}
+                style={{ width: '100%' }}
+                placeholder={locale === 'zh-CN' ? '例如 60 表示 60 亿 token' : 'e.g. 60 for 6B tokens'}
+              />
+            </Form.Item>
+          )}
 
           <ProxyField help={t.accountForm.proxyHelp} withGroups />
 

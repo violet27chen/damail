@@ -156,11 +156,11 @@ export const v1Routes = new Hono<AppEnv>()
     return c.json(await listAccountsWithStats(scope, kind === 'session' ? userId : undefined));
   })
   .get('/folders', async (c) => c.json(await listFolders(c.var.auth.scope, num(c.req.query('account')))))
-  // VIP 账号的 ChatGPT 真实额度（5 小时窗口 + 每周窗口）；可选 account 指定单个账号
+  // GPT 订阅账号的真实额度（5 小时窗口 + 每周窗口）；可选 account 指定单个账号
   .get('/gpt-usage', async (c) => {
     const accountId = num(c.req.query('account'));
     const list = await listAccountsWithStats(c.var.auth.scope, c.var.auth.kind === 'session' ? c.var.auth.userId : undefined);
-    const targets = list.filter((a) => a.vip && (!accountId || a.id === accountId));
+    const targets = list.filter((a) => a.gptSubscription && (!accountId || a.id === accountId));
     const out = [];
     for (const a of targets) {
       const u = await getChatGptUsage(a.id);

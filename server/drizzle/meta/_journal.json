@@ -267,6 +267,13 @@
       "when": 1798449823547,
       "tag": "0037_overconfident_jack_murdock",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798474023728,
+      "tag": "0038_funny_madame_web",
+      "breakpoints": true
     }
   ]
 }

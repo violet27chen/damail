@@ -268,6 +268,10 @@ export function MinimalInboxPage() {
   const [gptAuthSaving, setGptAuthSaving] = useState(false);
   const [gptAuthClearing, setGptAuthClearing] = useState(false);
   const [gptRefreshing, setGptRefreshing] = useState(false);
+  // Muse 订阅账号额度（手动维护，Muse 无公开余额接口）
+  const [museEditId, setMuseEditId] = useState<number | null>(null);
+  const [museEditYi, setMuseEditYi] = useState('');
+  const [museSaving, setMuseSaving] = useState(false);
   const inboxStickyBarRef = useRef<HTMLDivElement | null>(null);
 
   const [searchInput, setSearchInput] = useState(qParam);
@@ -341,12 +345,12 @@ export function MinimalInboxPage() {
     refetchOnWindowFocus: true,
   });
 
-  // 当前选中的 VIP 账号：查询真实 ChatGPT 额度（5 小时窗口 + 每周窗口），每 60 秒自动刷新
-  const activeVipId = activeAccount?.vip ? activeAccount.id : null;
+  // 当前选中的 GPT 订阅账号：查询真实 ChatGPT 额度（5 小时窗口 + 每周窗口），每 60 秒自动刷新
+  const activeGptId = activeAccount?.gptSubscription ? activeAccount.id : null;
   const gptUsageQuery = useQuery({
-    queryKey: ['chatgpt-usage', activeVipId],
-    enabled: Boolean(activeVipId),
-    queryFn: () => getChatGptUsage(activeVipId as number),
+    queryKey: ['chatgpt-usage', activeGptId],
+    enabled: Boolean(activeGptId),
+    queryFn: () => getChatGptUsage(activeGptId as number),
     staleTime: 30_000,
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
@@ -700,11 +704,11 @@ export function MinimalInboxPage() {
     setGptAuthOpen(true);
   };
   const refreshGptUsage = async () => {
-    if (!activeVipId) return;
+    if (!activeGptId) return;
     setGptRefreshing(true);
     try {
-      const usage = await getChatGptUsage(activeVipId, true);
-      qc.setQueryData(['chatgpt-usage', activeVipId], usage);
+      const usage = await getChatGptUsage(activeGptId, true);
+      qc.setQueryData(['chatgpt-usage', activeGptId], usage);
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -712,7 +716,7 @@ export function MinimalInboxPage() {
     }
   };
   const submitGptAuth = async () => {
-    if (!activeVipId) return;
+    if (!activeGptId) return;
     const content = gptAuthText.trim();
     if (!content) {
       message.warning(zh ? '请先粘贴 ChatGPT 凭证' : 'Paste the ChatGPT credential first');
@@ -720,8 +724,8 @@ export function MinimalInboxPage() {
     }
     setGptAuthSaving(true);
     try {
-      const usage = await saveChatGptAuth(activeVipId, content);
-      qc.setQueryData(['chatgpt-usage', activeVipId], usage);
+      const usage = await saveChatGptAuth(activeGptId, content);
+      qc.setQueryData(['chatgpt-usage', activeGptId], usage);
       if (usage.ok) {
         message.success(zh ? '已绑定，正在显示真实 GPT 额度' : 'Bound; showing real GPT usage');
         setGptAuthOpen(false);
@@ -736,11 +740,11 @@ export function MinimalInboxPage() {
     }
   };
   const clearGptAuth = async () => {
-    if (!activeVipId) return;
+    if (!activeGptId) return;
     setGptAuthClearing(true);
     try {
-      await clearChatGptAuth(activeVipId);
-      qc.setQueryData<ChatGptUsage>(['chatgpt-usage', activeVipId], {
+      await clearChatGptAuth(activeGptId);
+      qc.setQueryData<ChatGptUsage>(['chatgpt-usage', activeGptId], {
         bound: false,
         ok: false,
         email: null,
@@ -1114,7 +1118,7 @@ export function MinimalInboxPage() {
   };
 
   const renderGptQuota = (a: AccountSummary) => {
-    if (!a.vip || a.id !== activeVipId) return null;
+    if (!a.gptSubscription || a.id !== activeGptId) return null;
     const usage = gptUsageQuery.data;
     return (
       <div className="minimal-gpt-usage" onClick={(e) => e.stopPropagation()}>
@@ -1177,6 +1181,78 @@ export function MinimalInboxPage() {
             </div>
           </>
         ) : null}
+      </div>
+    );
+  };
+
+  const formatMuseQuota = (tokens: number) => {
+    const yi = tokens / 100_000_000;
+    if (zh) return `${Number.isInteger(yi) ? yi : yi.toFixed(2)} 亿 token`;
+    return `${(tokens / 1_000_000_000).toFixed(1)}B tokens`;
+  };
+
+  const submitMuseQuota = async () => {
+    const id = museEditId;
+    if (id === null) return;
+    const yi = Number(museEditYi);
+    if (!Number.isFinite(yi) || yi < 0) {
+      message.warning(zh ? '请输入有效的额度数字' : 'Enter a valid quota number');
+      return;
+    }
+    setMuseSaving(true);
+    try {
+      await api(`/api/admin/accounts/${id}`, {
+        method: 'PATCH',
+        body: { museQuotaTokens: Math.round(yi * 100_000_000) },
+      });
+      await qc.invalidateQueries({ queryKey: ['accounts'] });
+      void qc.invalidateQueries({ queryKey: ['admin-accounts'] });
+      message.success(zh ? 'Muse 额度已更新' : 'Muse quota updated');
+      setMuseEditId(null);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMuseSaving(false);
+    }
+  };
+
+  const renderMuseQuota = (a: AccountSummary) => {
+    if (!a.museSubscription || a.id !== activeAccount?.id) return null;
+    const tokens = a.museQuotaTokens;
+    return (
+      <div className="minimal-gpt-usage" onClick={(e) => e.stopPropagation()}>
+        <div className="minimal-gpt-head">
+          <span className="minimal-gpt-title">
+            <RobotOutlined aria-hidden="true" />
+            <span>{zh ? 'Muse 额度' : 'Muse quota'}</span>
+          </span>
+          <span className="minimal-gpt-actions">
+            <Button
+              type="text"
+              size="small"
+              className="minimal-gpt-bind"
+              icon={<EditOutlined />}
+              onClick={() => {
+                setMuseEditId(a.id);
+                setMuseEditYi(tokens ? String(tokens / 100_000_000) : '');
+              }}
+            >
+              {zh ? '更新额度' : 'Update'}
+            </Button>
+          </span>
+        </div>
+        <div className="minimal-gpt-hint">
+          {tokens != null && tokens > 0 ? (
+            <strong>{formatMuseQuota(tokens)}</strong>
+          ) : zh ? (
+            '未填写额度'
+          ) : (
+            'No quota set'
+          )}
+        </div>
+        <div className="minimal-gpt-foot">
+          {zh ? 'Muse 无公开余额接口，额度需手动维护' : 'Muse has no public balance API; quota is maintained manually'}
+        </div>
       </div>
     );
   };
@@ -1423,6 +1499,7 @@ export function MinimalInboxPage() {
                 )}
 
                 {renderGptQuota(a)}
+                {renderMuseQuota(a)}
               </div>
             );
   };
@@ -1930,6 +2007,33 @@ export function MinimalInboxPage() {
           <Button onClick={() => setGptAuthOpen(false)}>{zh ? '取消' : 'Cancel'}</Button>
           <Button type="primary" loading={gptAuthSaving} onClick={() => void submitGptAuth()}>
             {zh ? '保存并查询' : 'Save & check'}
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={museEditId !== null}
+        onCancel={() => setMuseEditId(null)}
+        footer={null}
+        title={zh ? '更新 Muse 额度' : 'Update Muse quota'}
+        width={420}
+      >
+        <p className="minimal-gpt-modal-tip">
+          {zh ? '填写 Muse 账户显示的 Token 总额度（单位：亿 token）' : 'Enter total token quota shown in Muse (unit: 100M tokens)'}
+        </p>
+        <Input
+          type="number"
+          min={0}
+          step="1"
+          value={museEditYi}
+          onChange={(e) => setMuseEditYi(e.target.value)}
+          placeholder={zh ? '例如 60 表示 60 亿 token' : 'e.g. 60 for 6B tokens'}
+        />
+        <div className="minimal-gpt-modal-actions">
+          <span style={{ flex: 1 }} />
+          <Button onClick={() => setMuseEditId(null)}>{zh ? '取消' : 'Cancel'}</Button>
+          <Button type="primary" loading={museSaving} onClick={() => void submitMuseQuota()}>
+            {zh ? '保存' : 'Save'}
           </Button>
         </div>
       </Modal>

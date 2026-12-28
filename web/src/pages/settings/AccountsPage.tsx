@@ -274,6 +274,8 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
               <Typography.Text strong>
                 {a.name}
                 {a.vip && <Tag color="gold" style={{ marginInlineStart: 6, fontSize: 11 }}>VIP</Tag>}
+                {a.gptSubscription && <Tag color="blue" style={{ marginInlineStart: 6, fontSize: 11 }}>GPT</Tag>}
+                {a.museSubscription && <Tag color="purple" style={{ marginInlineStart: 6, fontSize: 11 }}>Muse</Tag>}
               </Typography.Text>
               {proxyLabel(a.proxyId, a.proxyGroupId) && (
                 <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{proxyLabel(a.proxyId, a.proxyGroupId)}</Typography.Text>
@@ -481,6 +483,8 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
                       <div className="mobile-entity-title">
                         <span>{a.name}</span>
                         {a.vip && <Tag color="gold" style={{ marginInlineEnd: 0, fontSize: 11 }}>VIP</Tag>}
+                        {a.gptSubscription && <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>GPT</Tag>}
+                        {a.museSubscription && <Tag color="purple" style={{ marginInlineEnd: 0, fontSize: 11 }}>Muse</Tag>}
                         <RegionBadge region={a.region} locale={locale} />
                         {a.authType === 'oauth2' && (
                           <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11 }}>
