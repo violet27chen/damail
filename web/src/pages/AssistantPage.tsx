@@ -91,6 +91,7 @@ export function AssistantPage() {
     loading,
     busy,
     streamingIndex,
+    followUps,
     send,
     stop,
     regenerate,
@@ -164,13 +165,24 @@ export function AssistantPage() {
     [locale],
   );
 
-  // 输入框灰色补全：空输入 / 关键词 / 问题前缀都能匹配到一条预设，Tab 接收
+  // 输入框灰色补全：优先用每次回答后根据回复内容生成的追问建议，平台预设作为补充和兜底
+  const ghostPool = useMemo<Preset[]>(() => {
+    const dynamic: Preset[] = followUps.map((q, i) => ({
+      key: `followup-${i}`,
+      icon: null,
+      title: q,
+      desc: '',
+      prompt: q,
+      keywords: [q, ...q.split(/[，,。？?！!、：:\s]+/).filter(Boolean)],
+    }));
+    return [...dynamic, ...presets];
+  }, [followUps, presets]);
   const trimmedInput = input.trim();
   const matches = useMemo(() => {
-    if (!trimmedInput || trimmedInput === '/') return presets;
-    if (trimmedInput.startsWith('/')) return matchPresets(presets, trimmedInput.slice(1));
-    return matchPresets(presets, trimmedInput);
-  }, [presets, trimmedInput]);
+    if (!trimmedInput || trimmedInput === '/') return ghostPool;
+    if (trimmedInput.startsWith('/')) return matchPresets(ghostPool, trimmedInput.slice(1));
+    return matchPresets(ghostPool, trimmedInput);
+  }, [ghostPool, trimmedInput]);
   const ghostPreset = matches.length ? matches[cycle % matches.length] : undefined;
   const ghost = useMemo(() => {
     if (!ghostPreset) return '';

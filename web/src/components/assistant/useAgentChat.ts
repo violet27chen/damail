@@ -6,7 +6,19 @@ import type { ChatInput, ConversationDetail, ConversationSummary, Msg, ServerEve
 const ACTIVE_KEY = 'damail.assistant.active';
 const CACHE_PREFIX = 'damail.assistant.cache.v2.';
 const DRAFT_PREFIX = 'damail.assistant.draft.v1.';
+const FOLLOWUP_PREFIX = 'damail.assistant.followup.v1.';
 const MAX_CACHED = 80;
+
+function readFollowUps(id: number | string): string[] {
+  try {
+    const raw = localStorage.getItem(FOLLOWUP_PREFIX + String(id));
+    if (!raw) return [];
+    const arr = JSON.parse(raw) as unknown;
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function readLocal(key: string) {
   try {
@@ -87,6 +99,11 @@ export function useAgentChat() {
   });
   const [busy, setBusy] = useState(false);
   const [streamingIndex, setStreamingIndex] = useState<number | null>(null);
+  const [followUps, setFollowUps] = useState<string[]>(() => {
+    const id = Number(readLocal(ACTIVE_KEY)) || null;
+    return id ? readFollowUps(id) : [];
+  });
+  const followupSeq = useRef(0);
 
   const activeRef = useRef(activeId);
   activeRef.current = activeId;
@@ -168,6 +185,8 @@ export function useAgentChat() {
   }, []);
 
   const switchTo = useCallback((id: number | null) => {
+    followupSeq.current += 1;
+    setFollowUps(id !== null ? readFollowUps(id) : []);
     if (id !== null && id === activeRef.current) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = null;
@@ -233,6 +252,10 @@ export function useAgentChat() {
       let convId: number | null = convAtStart;
       let thinkStart: number | null = null;
       let failure: string | null = null;
+      const questionText = opts.regenerate
+        ? (cur.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '')
+        : content;
+      const seq = ++followupSeq.current;
 
       const initial = [...base, optimistic];
       messagesRef.current = initial;
@@ -384,6 +407,35 @@ export function useAgentChat() {
         setStreamingIndex(null);
       }
       if (convId !== null) void refreshRef.current();
+      // 后台生成与本次问答相关的追问补全；回来后自动替换输入框里的灰色建议
+      if (!failure && !aborted && acc.content.trim()) {
+        const answer = acc.content.trim();
+        const modelBody = {
+          ...(opts.channelId ? { channelId: opts.channelId } : {}),
+          ...(opts.model ? { model: opts.model } : {}),
+          ...(opts.effort ? { effort: opts.effort } : {}),
+        };
+        void fetch('/api/admin/assistant/followups', {
+          method: 'POST',
+          headers: { 'x-damail': '1', 'x-damail-locale': getLocale(), 'content-type': 'application/json' },
+          body: JSON.stringify({ question: questionText.slice(0, 1200), answer: answer.slice(0, 6000), ...modelBody }),
+          credentials: 'same-origin',
+        })
+          .then(async (res) => {
+            if (!res.ok) return { items: [] as string[] };
+            return (await res.json()) as { items: string[] };
+          })
+          .then((res) => {
+            if (followupSeq.current !== seq) return;
+            const items = Array.isArray(res.items) ? res.items.filter((s) => typeof s === 'string' && s.trim()).slice(0, 3) : [];
+            if (!items.length) return;
+            setFollowUps(items);
+            writeLocal(FOLLOWUP_PREFIX + String(convId ?? activeRef.current ?? 'new'), JSON.stringify(items));
+          })
+          .catch(() => {
+            // 生成失败保持现有灰色预设，不影响输入
+          });
+      }
       return true;
     },
     [scheduleCache],
@@ -459,6 +511,7 @@ export function useAgentChat() {
     loading,
     busy,
     streamingIndex,
+    followUps,
     send,
     stop,
     regenerate,

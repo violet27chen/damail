@@ -8,6 +8,7 @@ import { EFFORTS, getAiSettings, getAssistantAiConfig } from '../services/ai.js'
 import { checkAiBudget } from '../services/ai-budget.js';
 import { runAssistant, type AssistantEvent } from '../services/assistant.js';
 import { assistantCacheKey, getCachedReply, setCachedReply } from '../services/assistant-cache.js';
+import { generateFollowUps } from '../services/assistant-followup.js';
 import { getThreadSubject } from '../services/mail.js';
 import { errorMessage } from '../lib/db-errors.js';
 import {
@@ -115,6 +116,28 @@ export const assistantRoutes = new Hono<AppEnv>()
     const messages = conv.messages.map((m, i) => (i === index ? { ...m, content, edited: true } : m));
     await saveMessages(userId, id, messages);
     return c.json({ message: messages[index], messages });
+  })
+  // 回答结束后生成与内容相关的追问，用于输入框灰色补全；失败返回空数组由前端回退预设
+  .post('/assistant/followups', async (c) => {
+    const body = z
+      .object({
+        question: z.string().max(4000),
+        answer: z.string().trim().min(1).max(20_000),
+        channelId: z.string().max(64).optional(),
+        model: z.string().trim().max(200).optional(),
+        effort: z.enum(EFFORTS).optional(),
+      })
+      .parse(await c.req.json());
+    const items = await generateFollowUps(
+      {
+        ...(body.channelId ? { channelId: body.channelId } : {}),
+        ...(body.model ? { model: body.model } : {}),
+        ...(body.effort ? { effort: body.effort } : {}),
+      },
+      body.question,
+      body.answer,
+    );
+    return c.json({ items });
   })
   .post('/assistant/chat', async (c) => {
     const input = chatInput.parse(await c.req.json());
