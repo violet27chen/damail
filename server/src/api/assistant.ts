@@ -128,7 +128,7 @@ export const assistantRoutes = new Hono<AppEnv>()
         effort: z.enum(EFFORTS).optional(),
       })
       .parse(await c.req.json());
-    const items = await generateFollowUps(
+    const result = await generateFollowUps(
       {
         ...(body.channelId ? { channelId: body.channelId } : {}),
         ...(body.model ? { model: body.model } : {}),
@@ -137,7 +137,7 @@ export const assistantRoutes = new Hono<AppEnv>()
       body.question,
       body.answer,
     );
-    return c.json({ items });
+    return c.json(result);
   })
   .post('/assistant/chat', async (c) => {
     const input = chatInput.parse(await c.req.json());
