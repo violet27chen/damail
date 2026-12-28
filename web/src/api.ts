@@ -145,6 +145,8 @@ export type ChatGptUsage = {
   fetchedAt: string | null;
   error: string | null;
   authError: boolean;
+  /** 是否保存了 refresh_token（可自动续期） */
+  hasRefreshToken?: boolean;
 };
 
 /** 查询 VIP 账号绑定的 ChatGPT 真实额度（服务端调用 chatgpt.com 用量接口） */

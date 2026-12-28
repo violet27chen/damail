@@ -750,6 +750,7 @@ export function MinimalInboxPage() {
         fetchedAt: null,
         error: '未绑定 ChatGPT 凭证',
         authError: false,
+        hasRefreshToken: false,
       });
       message.success(zh ? '已清除 ChatGPT 凭证' : 'ChatGPT credential cleared');
       setGptAuthOpen(false);
@@ -1172,6 +1173,9 @@ export function MinimalInboxPage() {
             </div>
             <div className="minimal-gpt-foot">
               {usage.email ? `${zh ? 'ChatGPT 账号' : 'ChatGPT account'}：${usage.email}` : null}
+              {usage.hasRefreshToken !== undefined
+                ? ` · ${zh ? '凭证' : 'credential'} ${usage.hasRefreshToken ? 'AT + RT' : zh ? '仅 AT' : 'AT only'}`
+                : ''}
               {usage.fetchedAt ? ` · ${zh ? '更新于' : 'updated'} ${new Date(usage.fetchedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}
             </div>
           </>

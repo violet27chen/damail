@@ -42,6 +42,8 @@ export type ChatGptUsage = {
   error: string | null;
   /** 凭证本身无效/过期（需要重新绑定） */
   authError: boolean;
+  /** 是否保存了 refresh_token（可自动续期） */
+  hasRefreshToken: boolean;
 };
 
 type JwtPayload = Record<string, unknown>;
@@ -266,11 +268,11 @@ export async function getChatGptUsage(accountId: number, opts: { force?: boolean
       columns: { id: true, proxyId: true, proxyGroupId: true },
     });
     if (!account) {
-      return { bound: false, ok: false, email: null, planType: null, primary: null, secondary: null, fetchedAt: null, error: '账号不存在', authError: false };
+      return { bound: false, ok: false, email: null, planType: null, primary: null, secondary: null, fetchedAt: null, error: '账号不存在', authError: false, hasRefreshToken: false };
     }
     let auth = await getChatGptAuth(accountId);
     if (!auth) {
-      return { bound: false, ok: false, email: null, planType: null, primary: null, secondary: null, fetchedAt: null, error: '未绑定 ChatGPT 凭证', authError: false };
+      return { bound: false, ok: false, email: null, planType: null, primary: null, secondary: null, fetchedAt: null, error: '未绑定 ChatGPT 凭证', authError: false, hasRefreshToken: false };
     }
 
     let proxy: string | undefined;
@@ -287,6 +289,7 @@ export async function getChatGptUsage(accountId: number, opts: { force?: boolean
         fetchedAt: null,
         error: `代理不可用：${describeProxyError(err)}`,
         authError: false,
+        hasRefreshToken: Boolean(auth.refreshToken),
       };
     }
 
@@ -300,6 +303,7 @@ export async function getChatGptUsage(accountId: number, opts: { force?: boolean
       fetchedAt: null,
       error: null,
       authError: false,
+      hasRefreshToken: Boolean(auth.refreshToken),
     };
 
     try {
@@ -333,6 +337,7 @@ export async function getChatGptUsage(accountId: number, opts: { force?: boolean
         fetchedAt: new Date().toISOString(),
         error: null,
         authError: false,
+        hasRefreshToken: Boolean(auth.refreshToken),
       };
       cache.set(accountId, { at: Date.now(), usage });
       return usage;
