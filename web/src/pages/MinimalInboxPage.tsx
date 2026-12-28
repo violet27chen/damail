@@ -254,7 +254,23 @@ export function MinimalInboxPage() {
     }
   }
 
-  const [accountsCollapsed, setAccountsCollapsed] = useState(false);
+  // 默认收起完整账号大卡片为紧凑胶囊条，避免邮箱较多时把下方邮件列表顶出首屏；记忆用户偏好
+  const [accountsCollapsed, setAccountsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('minimal_accounts_collapsed') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggleAccountsCollapsed = () => {
+    setAccountsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('minimal_accounts_collapsed', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  };
   const [mailboxFilter, setMailboxFilter] = useState('');
   const [descEditId, setDescEditId] = useState<number | null>(null);
   const [descDraft, setDescDraft] = useState('');
@@ -1347,7 +1363,7 @@ export function MinimalInboxPage() {
                 size="small"
                 className="minimal-accounts-collapse-btn"
                 aria-expanded={!accountsCollapsed}
-                onClick={() => setAccountsCollapsed((v) => !v)}
+                onClick={toggleAccountsCollapsed}
               >
                 {accountsCollapsed
                   ? zh
@@ -1380,14 +1396,63 @@ export function MinimalInboxPage() {
           </div>
         )}
 
-        <div
-          className={`minimal-account-grid${scopeAccounts.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}${accountsCollapsed ? ' is-collapsed' : ''}`}
-        >
-          {filteredAccountList.map(renderAccountCard)}
-          {filterQuery && filteredAccountList.length === 0 && (
-            <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
-          )}
-        </div>
+        {accountsCollapsed ? (
+          <div className="minimal-account-strip-wrap">
+            <div className="minimal-account-strip" role="list" aria-label={zh ? '快捷切换邮箱' : 'Quick switch mailbox'}>
+              {filteredAccountList.map((a) => {
+                const active = activeAccount?.id === a.id;
+                const unread = unreadOf(a);
+                const regionCode = findRegionPreset(displayRegionOf(a) ?? '')?.code ?? null;
+                const localPart = a.email.split('@')[0] ?? a.email;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    role="listitem"
+                    className={`minimal-account-chip${active ? ' is-active' : ''}`}
+                    onClick={() => setAccount(a.id)}
+                    title={a.email}
+                  >
+                    {regionCode && <RegionFlag code={regionCode} />}
+                    <span className="minimal-chip-name">{localPart}</span>
+                    {unread > 0 && <span className="minimal-chip-unread">{unread > 99 ? '99+' : unread}</span>}
+                  </button>
+                );
+              })}
+              {filterQuery && filteredAccountList.length === 0 && (
+                <span className="minimal-chip-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</span>
+              )}
+            </div>
+            <div className="minimal-account-strip-hint">
+              {zh
+                ? '点上方邮箱只看该账号；密码、验证码和备注请点右上角「展开全部」'
+                : 'Click a mailbox above to filter; expand for passwords, codes and notes'}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div
+              className={`minimal-account-grid${scopeAccounts.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}`}
+            >
+              {filteredAccountList.map(renderAccountCard)}
+              {filterQuery && filteredAccountList.length === 0 && (
+                <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="minimal-jump-inbox-btn"
+              onClick={() => {
+                const el = inboxStickyBarRef.current;
+                if (!el) return;
+                const top = el.getBoundingClientRect().top + window.scrollY - 58;
+                window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: 'smooth' });
+              }}
+            >
+              {zh ? '↓ 直达下方邮件列表' : '↓ Jump to messages'}
+            </button>
+          </>
+        )}
       </aside>
 
       {/* 右侧收件箱列表或邮件详情 */}
