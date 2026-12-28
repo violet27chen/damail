@@ -27,6 +27,7 @@ import { useIsCoarsePointer } from '../hooks/viewport';
 import { greeting } from '../lib/format';
 import { intlLocale, t } from '../i18n';
 import type { Step, Usage } from './assistant/types';
+import { useSmoothText } from './assistant/useSmoothText';
 import { Tooltip } from './Tooltip';
 
 // / 快捷指令；前四个也是欢迎页的卡片
@@ -73,6 +74,7 @@ export function ThinkingBlock({ text, ms, active }: { text: string; ms?: number;
     return () => clearInterval(timer);
   }, [active]);
   const elapsed = active ? (ms ?? 0) + Math.max(0, now - segmentStart) : ms;
+  const shown = useSmoothText(text, active);
   return (
     <Think
       className="assistant-think"
@@ -83,7 +85,7 @@ export function ThinkingBlock({ text, ms, active }: { text: string; ms?: number;
       expanded={expanded}
       onExpand={setExpanded}
     >
-      <XMarkdown className="md assistant-md assistant-think-md" content={text} escapeRawHtml />
+      <XMarkdown className="md assistant-md assistant-think-md" content={text.slice(0, shown)} escapeRawHtml />
     </Think>
   );
 }

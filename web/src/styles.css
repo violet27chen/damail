@@ -4551,7 +4551,7 @@ a.app-logo:focus-visible {
 }
 
 /* 关掉动画（外观设置）：所有过渡和动画立即完成；加载中的转圈图标除外，不然看不出在加载 */
-:root[data-motion='off'] *:not(.anticon-spin, .anticon-spin *, .ant-spin-dot, .ant-spin-dot *),
+:root[data-motion='off'] *:not(.anticon-spin, .anticon-spin *, .ant-spin-dot, .ant-spin-dot *, .assistant-dots i, .ant-think-motion-blink, .assistant-chain-title.blink, .xmd-tail),
 :root[data-motion='off'] *::before,
 :root[data-motion='off'] *::after {
   animation-duration: 0.01ms !important;

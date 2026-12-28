@@ -23,6 +23,7 @@ import { AnswerError, MessageSources, STOPPED, ThinkingBlock, ToolChain, UsageMe
 import { MARKDOWN_COMPONENTS, withCitations } from '../components/assistant/markdown';
 import type { Msg } from '../components/assistant/types';
 import { readDraft, readLocal, useAgentChat, writeDraft, writeLocal, type SendOptions } from '../components/assistant/useAgentChat';
+import { useSmoothText } from '../components/assistant/useSmoothText';
 import { t, useLocale } from '../i18n';
 import { matchPresets, type MatchablePreset } from '../lib/assistantPresets';
 import { copyText } from '../lib/clipboard';
@@ -54,6 +55,25 @@ function formatConvTime(iso: string, zh: boolean) {
     return d.toLocaleTimeString(zh ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
   }
   return d.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { month: '2-digit', day: '2-digit' });
+}
+
+/** 回答正文：按帧平滑打字，结束前带打字光标，Markdown 随内容逐段解析 */
+function AgentMarkdown({ content, active }: { content: string; active: boolean }) {
+  const shown = useSmoothText(content, active);
+  const live = active || shown < content.length;
+  const streaming = useMemo(
+    () => (live ? { hasNextChunk: true, incompleteMarkdown: 'complete' as const, tail: true, incremental: true } : false),
+    [live],
+  );
+  return (
+    <XMarkdown
+      className="md assistant-md agent-md"
+      content={withCitations(content.slice(0, shown), live)}
+      streaming={streaming}
+      components={MARKDOWN_COMPONENTS}
+      escapeRawHtml
+    />
+  );
 }
 
 /** 站内 AI 助手：完整的网页 Agent 聊天页（流式输出、工具调用、输出缓存、编辑重发/编辑回复、输入框灰色预设补全） */
@@ -382,9 +402,6 @@ export function AssistantPage() {
     const key = `reply-${i}`;
     return (
       <div key={i} className="agent-msg is-ai">
-        <div className="agent-ai-avatar" aria-hidden="true">
-          <RobotOutlined />
-        </div>
         <div className="agent-ai-main">
           {m.thinking && <ThinkingBlock text={m.thinking} ms={m.thinkingMs} active={thinkingActive} />}
           {steps.length > 0 && <ToolChain steps={steps} active={streaming} onOpenDrafts={() => navigate('/')} />}
@@ -417,13 +434,7 @@ export function AssistantPage() {
               </div>
             </div>
           ) : m.content ? (
-            <XMarkdown
-              className="md assistant-md agent-md"
-              content={withCitations(m.content, streaming)}
-              streaming={streaming ? { hasNextChunk: true, incompleteMarkdown: 'complete', tail: true } : false}
-              components={MARKDOWN_COMPONENTS}
-              escapeRawHtml
-            />
+            <AgentMarkdown content={m.content} active={streaming} />
           ) : null}
           {cited.length > 0 && <MessageSources ids={cited} onOpen={(id) => void openMessage(id)} />}
           {m.error && m.error !== STOPPED && <AnswerError error={m.error} onRetry={!busy ? () => void regenerate(modelOpts()) : undefined} />}
