@@ -794,6 +794,10 @@ export type AssistantMessage = {
   thinking?: string;
   thinkingMs?: number;
   usage?: AssistantUsage;
+  // 回答来自服务端输出缓存（没有重新调用模型）
+  cached?: boolean;
+  // 用户手动编辑过这条回答
+  edited?: boolean;
 };
 
 /** 站内 AI 助手的会话记录；消息不多，整段存成 jsonb */

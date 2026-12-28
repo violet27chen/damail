@@ -37,6 +37,8 @@ export type AssistantEvent =
   | ({ type: 'usage' } & AssistantUsage)
   | { type: 'tool'; id: string; name: string; label: string }
   | { type: 'tool_done'; id: string; ok: boolean; summary: string; draftId?: number }
+  // 命中输出缓存：回答直接回放上次的结果，没有重新调用模型
+  | { type: 'cache'; hit: boolean; savedAt?: number }
   | { type: 'done' }
   | { type: 'error'; message: string };
 

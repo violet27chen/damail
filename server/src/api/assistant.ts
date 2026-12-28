@@ -2,11 +2,12 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import { requireSession, type AppEnv } from '../auth/index.js';
-import type { AssistantMessage, AssistantStep } from '../db/schema.js';
+import type { AssistantConversation, AssistantMessage, AssistantStep } from '../db/schema.js';
 import { L } from '../i18n/index.js';
 import { EFFORTS, getAiSettings, getAssistantAiConfig } from '../services/ai.js';
 import { checkAiBudget } from '../services/ai-budget.js';
 import { runAssistant, type AssistantEvent } from '../services/assistant.js';
+import { assistantCacheKey, getCachedReply, setCachedReply } from '../services/assistant-cache.js';
 import { getThreadSubject } from '../services/mail.js';
 import { errorMessage } from '../lib/db-errors.js';
 import {
@@ -19,20 +20,26 @@ import {
   saveMessages,
 } from '../services/assistant-history.js';
 
-const chatInput = z.object({
-  conversationId: z.number().int().positive().optional(),
-  content: z
-    .string()
-    .trim()
-    .min(1, { error: () => L('消息不能为空', 'Message cannot be empty') })
-    .max(20_000),
-  // 对话框里临时选的模型和思考强度，不传用模型配置里的设置
-  channelId: z.string().max(64).optional(),
-  model: z.string().trim().max(200).optional(),
-  effort: z.enum(EFFORTS).optional(),
-  // 用户正在看的邮件会话，模型需要时用 get_thread 读取
-  context: z.object({ threadId: z.string().min(1).max(1000) }).optional(),
-});
+const chatInput = z
+  .object({
+    conversationId: z.number().int().positive().optional(),
+    content: z.string().trim().max(20_000).optional(),
+    // 对话框里临时选的模型和思考强度，不传用模型配置里的设置
+    channelId: z.string().max(64).optional(),
+    model: z.string().trim().max(200).optional(),
+    effort: z.enum(EFFORTS).optional(),
+    // 用户正在看的邮件会话，模型需要时用 get_thread 读取
+    context: z.object({ threadId: z.string().min(1).max(1000) }).optional(),
+    // 跳过输出缓存，强制重新调用模型（重新生成 / 编辑重发时总是跳过）
+    nocache: z.boolean().optional(),
+    // 编辑用户消息后重发：从这条用户消息开始替换，后面的消息全部丢弃
+    replaceFrom: z.number().int().min(0).optional(),
+    // 重新生成最后一条回答：不重复追加用户消息
+    regenerate: z.boolean().optional(),
+  })
+  .refine((v) => v.regenerate || Boolean(v.content?.trim()), {
+    error: () => L('消息不能为空', 'Message cannot be empty'),
+  });
 
 // 主题来自邮件，是不可信内容：去掉换行和方括号，免得伪造出提示的结构
 const clean = (v: string) => v.replace(/[\r\n[\]「」]+/g, ' ').slice(0, 200);
@@ -80,20 +87,96 @@ export const assistantRoutes = new Hono<AppEnv>()
     await deleteConversation(c.var.auth.userId, idParam(c.req.param('id')));
     return c.json({ ok: true });
   })
+  // 编辑一条助手回复（只改内容，标成已编辑）
+  .patch('/assistant/conversations/:id/messages/:index', async (c) => {
+    const userId = c.var.auth.userId;
+    const id = idParam(c.req.param('id'));
+    const index = z.coerce.number().int().min(0).parse(c.req.param('index'));
+    const { content } = z
+      .object({
+        content: z
+          .string()
+          .trim()
+          .min(1, { error: () => L('内容不能为空', 'Content cannot be empty') })
+          .max(20_000),
+      })
+      .parse(await c.req.json());
+    const conv = await getConversation(userId, id);
+    if (index >= conv.messages.length) return c.json({ error: L('消息不存在', 'Message not found') }, 404);
+    if (conv.messages[index]!.role !== 'assistant') {
+      return c.json({ error: L('只能编辑助手回复', 'Only assistant replies can be edited') }, 400);
+    }
+    const messages = conv.messages.map((m, i) => (i === index ? { ...m, content, edited: true } : m));
+    await saveMessages(userId, id, messages);
+    return c.json({ message: messages[index], messages });
+  })
   .post('/assistant/chat', async (c) => {
-    const { conversationId, content, channelId, model, effort, context } = chatInput.parse(await c.req.json());
+    const input = chatInput.parse(await c.req.json());
+    const { conversationId, channelId, model, effort, context, nocache, replaceFrom, regenerate } = input;
     const userId = c.var.auth.userId;
     const auth = c.var.auth;
     // 在创建会话、保存提问、生成标题和开启 SSE 之前拦截，确认重发不会产生重复消息。
     await checkAiBudget(c.req.header('X-DaMail-AI-Budget') === 'confirm');
     const isNew = !conversationId;
-    // 只接受当前登录用户能看到的会话，主题以数据库为准
-    const subject = context ? await getThreadSubject(auth.scope, context.threadId) : null;
-    const attached = context && subject ? { threadId: context.threadId, subject } : undefined;
-    const conv = conversationId ? await getConversation(userId, conversationId) : await createConversation(userId, content);
+
+    let conv: AssistantConversation;
+    let base: AssistantMessage[];
+    let userMessage: AssistantMessage;
+    if (regenerate) {
+      if (!conversationId) return c.json({ error: L('没有可重新生成的回答', 'Nothing to regenerate') }, 400);
+      conv = await getConversation(userId, conversationId);
+      let idx = -1;
+      for (let i = conv.messages.length - 1; i >= 0; i--) {
+        if (conv.messages[i]!.role === 'user') {
+          idx = i;
+          break;
+        }
+      }
+      if (idx < 0) return c.json({ error: L('没有可重新生成的回答', 'Nothing to regenerate') }, 400);
+      const prev = conv.messages[idx]!;
+      base = conv.messages.slice(0, idx);
+      userMessage = { role: 'user', content: prev.content, ...(prev.context ? { context: prev.context } : {}) };
+    } else {
+      const text = (input.content ?? '').trim();
+      if (!text) return c.json({ error: L('消息不能为空', 'Message cannot be empty') }, 400);
+      // 只接受当前登录用户能看到的会话，主题以数据库为准
+      const subject = context ? await getThreadSubject(auth.scope, context.threadId) : null;
+      const attached = context && subject ? { threadId: context.threadId, subject } : undefined;
+      userMessage = { role: 'user', content: text, ...(attached ? { context: attached } : {}) };
+      if (conversationId) {
+        conv = await getConversation(userId, conversationId);
+        if (replaceFrom !== undefined) {
+          if (replaceFrom > conv.messages.length) {
+            return c.json({ error: L('要编辑的消息不存在', 'Message to edit was not found') }, 400);
+          }
+          const target = conv.messages[replaceFrom];
+          if (target && target.role !== 'user') {
+            return c.json({ error: L('只能编辑自己发送的消息', 'Only your own messages can be edited') }, 400);
+          }
+          base = conv.messages.slice(0, replaceFrom);
+        } else {
+          base = conv.messages;
+        }
+      } else {
+        conv = await createConversation(userId, text);
+        base = [];
+      }
+    }
+
     // 用户的问题先存下来，回答中途断开也不丢
-    const messages: AssistantMessage[] = [...conv.messages, { role: 'user', content, ...(attached ? { context: attached } : {}) }];
+    const messages: AssistantMessage[] = [...base, userMessage];
     await saveMessages(userId, conv.id, messages);
+    const history = messages.filter((m) => m.content.trim() && !m.error).map((m) => ({ role: m.role, content: withContext(m) }));
+    // 编辑 / 重新生成总是重新调用模型；普通提问允许命中输出缓存
+    const forceNoCache = nocache === true || regenerate === true || replaceFrom !== undefined;
+
+    let cacheKey: string | null = null;
+    try {
+      const cfg = await getAssistantAiConfig({ channelId, model, effort });
+      cacheKey = assistantCacheKey({ userId, target: `${cfg.channelId}:${cfg.model}:${cfg.effort ?? ''}`, turns: history });
+    } catch {
+      // 模型配置有问题时交给 runAssistant 报错，这里只是不缓存
+    }
 
     return streamSSE(c, async (stream) => {
       const ac = new AbortController();
@@ -105,7 +188,7 @@ export const assistantRoutes = new Hono<AppEnv>()
 
       // 新会话边回答边起标题，失败就保留第一句话做标题
       const titling = isNew
-        ? generateTitle(content)
+        ? generateTitle(userMessage.content)
             .then(async (title) => {
               if (!title) return;
               await renameConversation(userId, conv.id, title);
@@ -113,6 +196,46 @@ export const assistantRoutes = new Hono<AppEnv>()
             })
             .catch((err) => console.warn('[assistant] 生成标题失败', errorMessage(err)))
         : Promise.resolve();
+
+      // 命中输出缓存：按块回放上次的回答，界面和真实流式一致
+      const hit = cacheKey && !forceNoCache ? getCachedReply(cacheKey) : null;
+      if (hit) {
+        const reply: AssistantMessage = {
+          role: 'assistant',
+          content: hit.content,
+          ...(hit.thinking ? { thinking: hit.thinking } : {}),
+          ...(hit.thinkingMs !== undefined ? { thinkingMs: hit.thinkingMs } : {}),
+          ...(hit.model ? { model: hit.model } : {}),
+          ...(hit.channelName !== undefined ? { channelName: hit.channelName } : {}),
+          ...(hit.steps?.length ? { steps: hit.steps } : {}),
+          ...(hit.usage ? { usage: hit.usage } : {}),
+          cached: true,
+        };
+        if (hit.model) write({ type: 'model', model: hit.model, channelName: hit.channelName ?? null });
+        if (hit.thinking) write({ type: 'thinking', delta: hit.thinking });
+        for (const step of hit.steps ?? []) {
+          write({ type: 'tool', id: step.id, name: step.id, label: step.label });
+          write({
+            type: 'tool_done',
+            id: step.id,
+            ok: step.status === 'ok',
+            summary: step.summary ?? '',
+            ...(step.draftId ? { draftId: step.draftId } : {}),
+          });
+        }
+        const text = hit.content;
+        for (let i = 0; i < text.length; i += 48) {
+          if (ac.signal.aborted) break;
+          write({ type: 'text', delta: text.slice(i, i + 48) });
+          await stream.sleep(6);
+        }
+        if (hit.usage) write({ type: 'usage', ...hit.usage });
+        write({ type: 'cache', hit: true, savedAt: hit.cachedAt });
+        await saveMessages(userId, conv.id, [...messages, reply]);
+        await titling;
+        write({ type: 'done' });
+        return;
+      }
 
       // 服务端自己拼出完整回答，结束时存库
       const reply: AssistantMessage = { role: 'assistant', content: '' };
@@ -141,7 +264,6 @@ export const assistantRoutes = new Hono<AppEnv>()
         write(e);
       };
 
-      const history = messages.filter((m) => m.content.trim() && !m.error).map((m) => ({ role: m.role, content: withContext(m) }));
       try {
         await runAssistant(auth, history, emit, ac.signal, { channelId, model, effort }, { conversationId: conv.id });
       } catch (err) {
@@ -155,6 +277,19 @@ export const assistantRoutes = new Hono<AppEnv>()
       reply.thinking = reply.thinking?.trim() || undefined;
       reply.content = reply.content.trim();
       if (steps.length) reply.steps = steps.map((s) => (s.status === 'running' ? { ...s, status: 'error', summary: '已停止' } : (s as AssistantStep)));
+      // 成功的完整回答写进输出缓存，下次同样的问题直接回放
+      if (cacheKey && !reply.error && reply.content) {
+        setCachedReply(cacheKey, {
+          content: reply.content,
+          thinking: reply.thinking,
+          thinkingMs: reply.thinkingMs,
+          model: reply.model,
+          channelName: reply.channelName,
+          steps: reply.steps,
+          usage: reply.usage,
+        });
+      }
+      if (!reply.error && reply.content) write({ type: 'cache', hit: false });
       await saveMessages(userId, conv.id, [...messages, reply]);
       await titling;
       write({ type: 'done' });

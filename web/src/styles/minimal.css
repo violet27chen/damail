@@ -118,6 +118,24 @@
   color: #ffffff;
 }
 
+.minimal-assistant-btn {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.minimal-assistant-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
+.minimal-assistant-btn.is-active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
 @media (max-width: 640px) {
   .minimal-ai-btn {
     padding: 0 10px;

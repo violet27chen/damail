@@ -316,6 +316,7 @@ export type AssistantOverride = { channelId?: string; model?: string; effort?: E
 /**
  * 助手用的配置：渠道、模型和思考强度可以单独设置；换了渠道又没选模型时用那个渠道的第一个模型。
  * override 是对话框里临时选的模型和思考强度，优先于设置。
+ * 注意：免费 AI 中转（api.pirten.com）只允许 Codex 等工具调用，普通聊天会被拒绝，所以这里不使用它。
  */
 export async function getAssistantAiConfig(override: AssistantOverride = {}) {
   const s = await getAiSettings();

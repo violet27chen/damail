@@ -1,4 +1,4 @@
-import { GiftOutlined, InboxOutlined, MailOutlined, SettingOutlined } from '@ant-design/icons';
+import { GiftOutlined, InboxOutlined, MailOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
 import { Flex, Spin } from 'antd';
 import { Suspense } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
@@ -15,6 +15,7 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
   const locale = useLocale();
   const inSettings = pathname.startsWith('/settings');
   const inFreeAi = pathname === '/free-ai';
+  const inAssistant = pathname === '/assistant';
   const isWide = inSettings || inFreeAi;
   const settingsLabel = locale === 'zh-CN' ? '账号管理' : 'Accounts';
   const backInboxLabel = locale === 'zh-CN' ? '返回收件箱' : 'Back to inbox';
@@ -31,6 +32,14 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
             <span className="minimal-brand-name">星云邮箱平台</span>
           </Link>
           <div className="minimal-header-actions">
+            <Link
+              to="/assistant"
+              className={`minimal-ai-btn minimal-assistant-btn${inAssistant ? ' is-active' : ''}`}
+              title="站内 AI 助手"
+            >
+              <RobotOutlined />
+              <span>{locale === 'zh-CN' ? 'AI 助手' : 'AI'}</span>
+            </Link>
             <Link to="/free-ai" className={`minimal-ai-btn${inFreeAi ? ' is-active' : ''}`} title="免费 AI 客户端配置（Codex / Claude Code / OpenCode）">
               <GiftOutlined />
               <span>{freeAiLabel}</span>
@@ -47,7 +56,7 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
           </div>
         </div>
       </header>
-      <main className={`minimal-main${isWide ? ' is-wide' : ''}`}>
+      <main className={`minimal-main${isWide ? ' is-wide' : ''}${inAssistant ? ' is-assistant' : ''}`}>
         <LoadBoundary>
           <Suspense
             fallback={

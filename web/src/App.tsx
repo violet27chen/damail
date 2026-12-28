@@ -16,6 +16,7 @@ import { MinimalInboxPage } from './pages/MinimalInboxPage';
 // 设置与 OAuth 回调页按需加载，首屏只下极简收件箱用到的代码
 const MinimalSettingsPage = lazy(() => import('./pages/MinimalSettingsPage').then((m) => ({ default: m.MinimalSettingsPage })));
 const FreeAiPage = lazy(() => import('./pages/FreeAiPage').then((m) => ({ default: m.FreeAiPage })));
+const AssistantPage = lazy(() => import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })));
 const OAuthResultPage = lazy(() => import('./pages/OAuthResultPage').then((m) => ({ default: m.OAuthResultPage })));
 
 type AuthStatus = { needsSetup: boolean; user: CurrentUser | null; noAuth?: boolean };
@@ -93,6 +94,7 @@ export function App() {
         <Route path="/" element={<MinimalInboxPage />} />
         <Route path="/settings/*" element={<MinimalSettingsPage noAuth={noAuth} />} />
         <Route path="/free-ai" element={<FreeAiPage />} />
+        <Route path="/assistant" element={<AssistantPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
