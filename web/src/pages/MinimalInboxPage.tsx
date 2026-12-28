@@ -476,7 +476,7 @@ export function MinimalInboxPage() {
           (proxy ? (
             <span className="minimal-account-region minimal-account-proxy-region" title={proxyRegionTitleOf(a)}>
               <span className="minimal-account-region-tag">{zh ? '代理' : 'Proxy'}</span>
-              <RegionFlag code={findRegionPreset(proxy)?.code ?? null} />
+              {!manual && <RegionFlag code={findRegionPreset(proxy)?.code ?? null} />}
               <span>{formatRegionLabel(proxy, locale)}</span>
             </span>
           ) : (
@@ -960,10 +960,11 @@ export function MinimalInboxPage() {
           .toLowerCase(),
         label: (
           <span className="minimal-mailbox-option">
-            <span className="minimal-mailbox-option-flags">
-              {manual && <RegionFlag code={findRegionPreset(manual)?.code ?? null} />}
-              {proxy && proxy !== manual && <RegionFlag code={findRegionPreset(proxy)?.code ?? null} />}
-            </span>
+            {(manual || proxy) && (
+              <span className="minimal-mailbox-option-flags">
+                <RegionFlag code={findRegionPreset(manual ?? proxy ?? '')?.code ?? null} />
+              </span>
+            )}
             <span className="minimal-mailbox-option-name" title={a.email}>
               {a.email}
             </span>
