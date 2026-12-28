@@ -207,10 +207,267 @@ export function splitQqText(text: string, maxLen = 1800): string[] {
   return chunks.filter(Boolean).slice(0, 4);
 }
 
+/** QQ 原生 Markdown 官方支持：标题(#/##)、粗体/斜体/删除线、链接、公网图片、列表、引用、分割线 */
+function encodeMdUrl(url: string): string {
+  try {
+    return encodeURI(url).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  } catch {
+    return url;
+  }
+}
+
+function isTableSeparator(line: string): boolean {
+  const t = line.trim();
+  if (!t.includes('-')) return false;
+  return /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/.test(t);
+}
+
+function splitTableRow(line: string): string[] {
+  const t = line.trim().replace(/^\|/, '').replace(/\|\s*$/, '');
+  return t
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replace(/\\\|/g, '|').replace(/<br\s*\/?>/gi, '、').trim());
+}
+
+function stripInlineMd(s: string): string {
+  return s.replace(/\*\*/g, '').replace(/^\s+|\s+$/g, '');
+}
+
+function convertTableBlock(lines: string[], start: number): { out: string[]; next: number } {
+  const headers = splitTableRow(lines[start]!);
+  const rows: string[][] = [];
+  let i = start + 2; // 跳过表头与分隔行
+  while (i < lines.length && lines[i]!.includes('|') && lines[i]!.trim()) {
+    rows.push(splitTableRow(lines[i]!));
+    i++;
+  }
+  const out: string[] = [''];
+  for (const row of rows) {
+    const cells = headers.map((_, idx) => row[idx] ?? '');
+    const first = stripInlineMd(cells[0] || '—');
+    const rest = headers
+      .slice(1)
+      .map((h, idx) => {
+        const label = stripInlineMd(h);
+        const val = cells[idx + 1] ?? '';
+        return label ? `${label}：${val}` : val;
+      })
+      .filter(Boolean);
+    out.push(`- **${first}**${rest.length ? ` ｜ ${rest.join(' ｜ ')}` : ''}`);
+  }
+  out.push('');
+  return { out, next: i };
+}
+
+function convertInlineQq(line: string): string {
+  let s = line;
+  // 图片：QQ 只接受公网可访问 URL（相对地址/base64 会拉取失败），非 http(s) 图片退化为描述文字
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_m, alt: string, url: string) => {
+    if (/^https?:\/\//i.test(url)) return `![${alt}](${encodeMdUrl(url)})`;
+    return alt ? `（${alt}）` : '';
+  });
+  // 链接保留原生 [文字](url)（QQ Markdown 支持可点击链接）
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, text: string, url: string) => {
+    if (/^https?:\/\//i.test(url)) return `[${text}](${encodeMdUrl(url)})`;
+    return text;
+  });
+  // 行内代码反引号在 QQ 中不渲染，去掉反引号保留文字
+  s = s.replace(/`([^`\n]+)`/g, '$1');
+  // QQ 的 __text__ 是下划线语法而非粗体，统一粗体为 **
+  s = s.replace(/__([^_\n]+)__/g, '**$1**');
+  // 去掉裸 HTML 标签（保留 QQ 的 <url> 自动链接、<@openid> 提及与 <qqbot-...> 指令标签）
+  s = s.replace(/<(?!https?:\/\/|@|qqbot-)([a-zA-Z][a-zA-Z0-9-]*)(\s[^>]*)?\/?>([\s\S]*?)?<\/\1>/g, '$3');
+  s = s.replace(/<(?!https?:\/\/|@|qqbot-)\/?[a-zA-Z][a-zA-Z0-9-]*(\s[^>]*)?\/?>/g, '');
+  // 去掉独立的 LaTeX $$ 定界符（QQ 不渲染 LaTeX，保留正文符号）
+  s = s.replace(/^\s*\$\$\s*|\s*\$\$\s*$/g, '');
+  return s;
+}
+
+/**
+ * 把模型输出的标准 Markdown 适配成 QQ 原生 Markdown（msg_type=2）能稳定渲染的语法：
+ * - 三级及以下标题转粗体（QQ 仅保证 # / ## 标题样式）
+ * - * / + 列表统一为 -，任务列表转 ☑/☐
+ * - --- 分割线转 ***（避免与列表混淆）
+ * - 代码块去反引号围栏、改用引用块（>）包裹，避免 ``` 原样露出
+ * - GFM 表格转「加粗首列 ｜ 表头：值」列表项（QQ 不支持表格）
+ */
+export function toQqMarkdown(markdown: string): string {
+  const text = String(markdown || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/<br\s*\/?>/gi, '\n');
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let inFence = false;
+  let fenceBuf: string[] = [];
+
+  const flushFence = () => {
+    while (fenceBuf.length && !fenceBuf[0]!.trim()) fenceBuf.shift();
+    while (fenceBuf.length && !fenceBuf[fenceBuf.length - 1]!.trim()) fenceBuf.pop();
+    if (fenceBuf.length) {
+      const nonEmpty = fenceBuf.filter((l) => l.trim());
+      const minIndent = Math.min(...nonEmpty.map((l) => l.match(/^\s*/)?.[0].length ?? 0));
+      if (out.length && out[out.length - 1] !== '') out.push('');
+      for (const raw of fenceBuf) {
+        const line = raw.slice(minIndent).trimEnd();
+        out.push(line ? `> ${line}` : '>');
+      }
+      out.push('');
+    }
+    fenceBuf = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^\s*```/.test(line) || /^\s*~~~/.test(line)) {
+      if (!inFence) {
+        inFence = true;
+        fenceBuf = [];
+      } else {
+        flushFence();
+        inFence = false;
+      }
+      continue;
+    }
+    if (inFence) {
+      fenceBuf.push(line);
+      continue;
+    }
+
+    // 表格（含 GFM 分隔行才识别为表格）
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]!)) {
+      if (out.length && out[out.length - 1] !== '') out.push('');
+      const t = convertTableBlock(lines, i);
+      out.push(...t.out);
+      i = t.next - 1;
+      continue;
+    }
+
+    // 水平分割线优先于列表转换
+    if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+      out.push('***');
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,6})\s+(.+?)(?:\s+#+\s*)?$/);
+    if (heading) {
+      const level = heading[1]!.length;
+      const title = stripInlineMd(convertInlineQq(heading[2]!));
+      if (level <= 2) {
+        if (out.length && out[out.length - 1] !== '' && !out[out.length - 1]!.startsWith('#')) out.push('');
+        out.push(`${level === 1 ? '#' : '##'} ${title}`);
+      } else {
+        out.push(`**${title.replace(/\*\*/g, '')}**`);
+      }
+      continue;
+    }
+
+    let converted = convertInlineQq(line);
+    // 任务列表与无序列表符号统一
+    converted = converted.replace(/^(\s*)[-*+]\s+\[([ xX])\]\s+/, (_m, sp: string, mark: string) =>
+      `${sp}- ${mark.toLowerCase() === 'x' ? '☑' : '☐'} `,
+    );
+    converted = converted.replace(/^(\s*)[*+]\s+/, '$1- ');
+    out.push(converted.trimEnd());
+  }
+  if (inFence) flushFence();
+
+  return out
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** 按 UTF-8 字节预算把 Markdown 切块（优先按空行段落、其次按行，绝不切出半个表情代理对） */
+function sliceUtf8ByBytes(text: string, maxBytes: number): string[] {
+  const res: string[] = [];
+  let cur = '';
+  let curBytes = 0;
+  for (const ch of text) {
+    const b = Buffer.byteLength(ch, 'utf8');
+    if (curBytes + b > maxBytes && cur) {
+      res.push(cur);
+      cur = '';
+      curBytes = 0;
+    }
+    cur += ch;
+    curBytes += b;
+  }
+  if (cur) res.push(cur);
+  return res;
+}
+
+export function splitQqMarkdown(text: string, maxBytes = 3400, maxParts = 4): string[] {
+  const normalized = toQqMarkdown(text);
+  if (!normalized) return [];
+  const blocks = normalized.split('\n\n');
+  const parts: string[] = [];
+  let cur = '';
+
+  const pushCur = () => {
+    if (!cur.trim()) return;
+    const pieces = sliceUtf8ByBytes(cur.trim(), maxBytes);
+    parts.push(...pieces);
+    cur = '';
+  };
+
+  for (const block of blocks) {
+    if (!cur) {
+      cur = block;
+      continue;
+    }
+    const merged = `${cur}\n\n${block}`;
+    if (Buffer.byteLength(merged, 'utf8') <= maxBytes) {
+      cur = merged;
+    } else {
+      pushCur();
+      cur = block;
+    }
+  }
+  pushCur();
+
+  if (parts.length <= maxParts) return parts.filter(Boolean);
+  const kept = parts.slice(0, maxParts - 1);
+  const tail = parts.slice(maxParts - 1).join('\n\n');
+  const last = sliceUtf8ByBytes(tail, maxBytes - 4)[0] ?? '';
+  kept.push(`${last}…`);
+  return kept;
+}
+
+/** 降级为纯文本：去掉所有 Markdown 标记符号，确保即便在纯文本里也不会露出 ** 或 # */
+export function markdownToPlainText(markdown: string): string {
+  return toQqMarkdown(markdown)
+    .replace(/^#{1,2}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, '$1（$2）')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1（$2）')
+    .replace(/\*\*/g, '')
+    .replace(/~~/g, '')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 async function replyText(rt: ContainerRuntime, msg: QQBotInboundMessage, text: string) {
-  for (const chunk of splitQqText(text)) {
+  // 单聊先显示「正在输入…」，弱感知网络等待；失败不影响主流程
+  if (msg.replyTarget.scope === 'c2c') {
+    rt.bot.sendTyping(msg.replyTarget, 60).catch(() => {});
+  }
+  const chunks = splitQqMarkdown(text);
+  for (const chunk of chunks) {
     if (rt.stopped) return;
-    await rt.bot.sendText(msg.replyTarget, chunk);
+    try {
+      // QQ 单聊/群聊已全量开放自定义 Markdown（msg_type=2，markdown.content），无需模板
+      await rt.bot.sendMarkdown(msg.replyTarget, chunk);
+    } catch (err) {
+      const code = (err as { code?: unknown })?.code;
+      console.warn(
+        `[qqbot] 容器 #${rt.id} Markdown 发送失败${code !== undefined ? ` (${String(code)})` : ''}，自动降级纯文本：${errorMessage(err).slice(0, 160)}`,
+      );
+      for (const pc of splitQqText(markdownToPlainText(chunk))) {
+        if (rt.stopped) return;
+        await rt.bot.sendText(msg.replyTarget, pc);
+      }
+    }
   }
 }
 
