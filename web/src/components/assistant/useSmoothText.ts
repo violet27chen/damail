@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from 'react';
  * active=false 且已追平时直接显示全文（历史消息 / 编辑过的回复）。
  */
 export function useSmoothText(text: string, active: boolean): number {
-  const [shown, setShown] = useState(() => text.length);
+  const [shown, setShown] = useState(() => (active ? 0 : text.length));
   const shownRef = useRef(shown);
-  const cursorRef = useRef(text.length);
+  const cursorRef = useRef(active ? 0 : text.length);
   const textRef = useRef(text);
   const activeRef = useRef(active);
   textRef.current = text;
