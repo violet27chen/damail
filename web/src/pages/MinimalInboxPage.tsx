@@ -1910,7 +1910,7 @@ export function MinimalInboxPage() {
       >
         <p className="minimal-gpt-modal-tip">
           {zh
-            ? '方式一：在已登录该 ChatGPT 账号的 Codex 里，复制 C:////Users////<用户名>////.codex////auth.json（macOS / Linux 为 ~/.codex/auth.json）的全部内容粘贴到下面；方式二：在已登录该账号的浏览器打开 https://chatgpt.com/api/auth/session ，复制返回里的 accessToken 粘贴到下面。保存后立即查询该账号真实的 5 小时额度和每周额度，凭证过期时平台会自动用 refresh_token 续期。'
+            ? '方式一：在已登录该 ChatGPT 账号的 Codex 里，复制 C:/Users/<用户名>/.codex/auth.json（macOS / Linux 为 ~/.codex/auth.json）的全部内容粘贴到下面；方式二：在已登录该账号的浏览器打开 https://chatgpt.com/api/auth/session ，复制返回里的 accessToken 粘贴到下面。保存后立即查询该账号真实的 5 小时额度和每周额度，凭证过期时平台会自动用 refresh_token 续期。'
             : 'Option 1: copy the full contents of the Codex auth.json for this ChatGPT account (~/.codex/auth.json). Option 2: open https://chatgpt.com/api/auth/session while signed in and paste its accessToken. The platform will query the real 5-hour and weekly limits and auto-refresh with refresh_token when expired.'}
         </p>
         <Input.TextArea
