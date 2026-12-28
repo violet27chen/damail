@@ -6,8 +6,10 @@ import {
   CopyOutlined,
   CrownFilled,
   DesktopOutlined,
+  DownOutlined,
   DownloadOutlined,
   InboxOutlined,
+  KeyOutlined,
   EditOutlined,
   MobileOutlined,
   ExclamationCircleOutlined,
@@ -254,16 +256,16 @@ export function MinimalInboxPage() {
     }
   }
 
-  // 默认半高展示邮箱卡片（露出 1 行 + 第二行一部分，框内可滚轮翻看全部），与下方邮件列表同屏可见；记忆用户偏好
-  const [accountsCollapsed, setAccountsCollapsed] = useState<boolean>(() => {
+  // 默认左右分栏（对齐主流多邮箱客户端）：左侧紧凑邮箱列表、右侧邮件列表，同屏可见；可切回「全部卡片」视图；记忆用户偏好
+  const [sidebarMode, setSidebarMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('minimal_accounts_collapsed') !== '0';
     } catch {
       return true;
     }
   });
-  const toggleAccountsCollapsed = () => {
-    setAccountsCollapsed((prev) => {
+  const toggleSidebarMode = () => {
+    setSidebarMode((prev) => {
       const next = !prev;
       try {
         localStorage.setItem('minimal_accounts_collapsed', next ? '1' : '0');
@@ -271,6 +273,8 @@ export function MinimalInboxPage() {
       return next;
     });
   };
+  // 侧栏中展开完整账号卡片的账号 id（查看密码、备注、编辑等），同一时间只展开一个
+  const [expandedAccountId, setExpandedAccountId] = useState<number | null>(null);
   const [mailboxFilter, setMailboxFilter] = useState('');
   const [descEditId, setDescEditId] = useState<number | null>(null);
   const [descDraft, setDescDraft] = useState('');
@@ -1187,6 +1191,136 @@ export function MinimalInboxPage() {
             );
   };
 
+  // 侧栏紧凑邮箱行：一行一个邮箱，点行切换右侧邮件；TOTP/密码可直接点按复制；箭头展开完整卡片详情
+  const renderMailboxRow = (a: AccountSummary) => {
+    const active = activeAccount?.id === a.id;
+    const vaultEntry = vaultQuery.data?.accounts[String(a.id)];
+    const totp = vaultEntry?.totp ?? null;
+    const remainingSec = totp ? Math.max(0, Math.ceil((totp.expiresAt - serverNow) / 1000)) : 0;
+    const totpExpiring = totp !== null && remainingSec <= 5;
+    const totpCopied = copiedKey === `totp:${a.id}`;
+    const pwdCopied = copiedKey === `pwd:${a.id}`;
+    const emailCopied = copiedKey === `email:${a.email}`;
+    const showPwd = Boolean(vaultEntry?.hasPassword) && !a.vip;
+    const accountUnread = unreadOf(a);
+    const syncError = a.enabled && a.status === 'error';
+    const expanded = expandedAccountId === a.id;
+    const localPart = a.email.split('@')[0] ?? a.email;
+    const note = vaultEntry?.description?.trim() || '';
+    const manual = manualRegionOf(a);
+    const proxy = proxyRegionOf(a);
+    const hasSub = Boolean(totp || showPwd || note);
+
+    return (
+      <div key={a.id} className={`minimal-mailbox-item${active ? ' is-active' : ''}${expanded ? ' is-expanded' : ''}`}>
+        <div
+          role="button"
+          tabIndex={0}
+          className="minimal-mailbox-row"
+          aria-pressed={active}
+          onClick={() => setAccount(a.id)}
+          onKeyDown={(e) => {
+            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              setAccount(a.id);
+            }
+          }}
+        >
+          <div className="minimal-mailbox-row-top">
+            <span className="minimal-mailbox-flags">
+              {manual && <RegionFlag code={findRegionPreset(manual)?.code ?? null} />}
+              {proxy && proxy !== manual && <RegionFlag code={findRegionPreset(proxy)?.code ?? null} />}
+            </span>
+            <span className="minimal-mailbox-name" title={a.email}>
+              {localPart}
+            </span>
+            {a.vip && <CrownFilled className="minimal-mailbox-vip" title="VIP" />}
+            {accountUnread > 0 && <span className="minimal-mailbox-unread">{accountUnread > 99 ? '99+' : accountUnread}</span>}
+            {syncError && (
+              <span
+                className="minimal-mailbox-err"
+                title={
+                  a.lastError ||
+                  (zh ? '同步异常，点击展开详情查看' : 'Sync error, expand for details')
+                }
+              >
+                <ExclamationCircleOutlined />
+              </span>
+            )}
+            <button
+              type="button"
+              className="minimal-mailbox-icon-btn"
+              title={zh ? '复制邮箱地址' : 'Copy email'}
+              aria-label={zh ? `复制 ${a.email}` : `Copy ${a.email}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void onCopyEmail(a.email);
+              }}
+            >
+              {emailCopied ? <CheckOutlined /> : <CopyOutlined />}
+            </button>
+            <button
+              type="button"
+              className="minimal-mailbox-icon-btn minimal-mailbox-expand"
+              aria-expanded={expanded}
+              title={expanded ? (zh ? '收起详情' : 'Collapse') : zh ? '展开详情（密码、备注、复制）' : 'Expand details'}
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpandedAccountId(expanded ? null : a.id);
+              }}
+            >
+              <DownOutlined style={{ transform: expanded ? 'rotate(180deg)' : undefined, transition: 'transform 0.15s ease' }} />
+            </button>
+          </div>
+          {hasSub && (
+            <div className="minimal-mailbox-row-sub">
+              {totp && (
+                <button
+                  type="button"
+                  className={`minimal-mailbox-totp${totpExpiring ? ' is-expiring' : ''}`}
+                  title={zh ? '点击复制验证器验证码' : 'Click to copy TOTP code'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void onCopyTotp(a.id, totp.code);
+                  }}
+                >
+                  <SafetyCertificateOutlined />
+                  <span className="minimal-mailbox-totp-code">{formatTotpDisplay(totp.code)}</span>
+                  <span className="minimal-mailbox-totp-sec">{remainingSec}s</span>
+                  {totpCopied && <CheckOutlined />}
+                </button>
+              )}
+              {showPwd && (
+                <button
+                  type="button"
+                  className="minimal-mailbox-pwd"
+                  title={zh ? '点击复制密码' : 'Click to copy password'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void copyAccountPassword(a);
+                  }}
+                >
+                  {pwdCopied ? <CheckOutlined /> : <KeyOutlined />}
+                  <span>{zh ? '密码' : 'Pwd'}</span>
+                </button>
+              )}
+              {note && (
+                <span className="minimal-mailbox-note" title={note}>
+                  {note}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        {expanded && (
+          <div className="minimal-mailbox-detail" onClick={(e) => e.stopPropagation()}>
+            {renderAccountCard(a)}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderMessageResults = (query: MessageListQuery, showBadge: boolean) => {
     const rows = query.data?.pages.flatMap((pg) => pg.items) ?? [];
     if (query.isPending) {
@@ -1296,7 +1430,7 @@ export function MinimalInboxPage() {
   };
 
   return (
-    <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}`}>
+    <div className={`minimal-workspace${parsedMessageId !== null ? ' is-detail-open' : ''}${sidebarMode ? ' is-sidebar' : ''}`}>
       {parsedMessageId === null && !extPromoDismissed && (
         <section className="minimal-ext-promo" aria-label={zh ? '浏览器自动登录扩展推荐' : 'Browser auto-login extension'}>
           <div className="minimal-ext-promo-icon" aria-hidden="true">
@@ -1336,7 +1470,7 @@ export function MinimalInboxPage() {
           </div>
         </section>
       )}
-      {/* 顶部邮箱面板：多列平铺所有账号（不吸顶），滚邮件时让出空间；完整显示邮箱 + 复制 + 双地区 + 备注 + TOTP + 密码 */}
+      {/* 邮箱面板：默认左侧紧凑邮箱列表（一行一个，点选切换右侧邮件，箭头展开完整卡片）；可切回「全部卡片」平铺视图 */}
       <aside className="minimal-accounts-section" aria-label={zh ? '收件邮箱列表' : 'Mailboxes'}>
         <div className="minimal-accounts-head">
           <div className="minimal-accounts-title-wrap">
@@ -1346,35 +1480,27 @@ export function MinimalInboxPage() {
             </span>
           </div>
           <div className="minimal-accounts-head-actions">
-            {denseMailboxes && (
-              <Input
-                size="small"
-                allowClear
-                className="minimal-mailbox-filter"
-                prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
-                placeholder={zh ? '筛选邮箱、备注、地区…' : 'Filter email, note, region…'}
-                value={mailboxFilter}
-                onChange={(e) => setMailboxFilter(e.target.value)}
-              />
-            )}
             {scopeAccounts.length > 1 && (
               <Button
                 type="text"
                 size="small"
                 className="minimal-accounts-collapse-btn"
-                aria-expanded={!accountsCollapsed}
-                onClick={toggleAccountsCollapsed}
+                aria-expanded={!sidebarMode}
+                title={
+                  sidebarMode
+                    ? zh
+                      ? '切换为完整卡片网格视图'
+                      : 'Show full card grid'
+                    : zh
+                      ? '切换为左侧邮箱列表 + 右侧邮件'
+                      : 'Show sidebar mailbox list'
+                }
+                onClick={toggleSidebarMode}
               >
-                {accountsCollapsed
-                  ? zh
-                    ? `展开全部 (${scopeAccounts.length})`
-                    : `Expand (${scopeAccounts.length})`
-                  : zh
-                    ? '收起为半高'
-                    : 'Compact'}
+                {sidebarMode ? (zh ? '全部卡片' : 'All cards') : zh ? '侧栏视图' : 'Sidebar'}
               </Button>
             )}
-            {multipleAccounts && (
+            {!sidebarMode && multipleAccounts && (
               <Button
                 type={isAll ? 'primary' : 'default'}
                 size="small"
@@ -1389,6 +1515,18 @@ export function MinimalInboxPage() {
           </div>
         </div>
 
+        {(sidebarMode ? scopeAccounts.length > 3 : denseMailboxes) && (
+          <Input
+            size="small"
+            allowClear
+            className="minimal-mailbox-filter"
+            prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
+            placeholder={zh ? '筛选邮箱、备注、地区…' : 'Filter email, note, region…'}
+            value={mailboxFilter}
+            onChange={(e) => setMailboxFilter(e.target.value)}
+          />
+        )}
+
         {globalNoteText && (
           <div className="minimal-global-note" role="note">
             <InfoCircleOutlined className="minimal-global-note-icon" aria-hidden="true" />
@@ -1396,41 +1534,50 @@ export function MinimalInboxPage() {
           </div>
         )}
 
-        <div className={`minimal-account-grid-wrap${accountsCollapsed ? ' is-partial' : ''}`}>
-          <div
-            className={`minimal-account-grid${scopeAccounts.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}`}
-          >
-            {filteredAccountList.map(renderAccountCard)}
+        {sidebarMode ? (
+          <div className="minimal-sidebar-list" role="list">
+            {multipleAccounts && (
+              <button
+                type="button"
+                role="listitem"
+                className={`minimal-sidebar-all${isAll ? ' is-active' : ''}`}
+                onClick={() => setAccount('all')}
+              >
+                <InboxOutlined className="minimal-sidebar-all-icon" />
+                <span className="minimal-sidebar-all-text">{zh ? '全部收件箱' : 'All inboxes'}</span>
+                {totalUnread > 0 && (
+                  <span className="minimal-mailbox-unread">{totalUnread > 99 ? '99+' : totalUnread}</span>
+                )}
+              </button>
+            )}
+            {filteredAccountList.map(renderMailboxRow)}
             {filterQuery && filteredAccountList.length === 0 && (
               <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
             )}
           </div>
-        </div>
-
-        {accountsCollapsed ? (
-          <div className="minimal-partial-foot">
-            <span className="minimal-partial-hint">
-              {zh
-                ? `共 ${scopeAccounts.length} 个邮箱 · 框内滚轮翻看全部，下方就是邮件列表`
-                : `${scopeAccounts.length} mailboxes · scroll inside box; messages are below`}
-            </span>
-            <Button type="link" size="small" onClick={toggleAccountsCollapsed}>
-              {zh ? '展开全部' : 'Expand all'}
-            </Button>
-          </div>
         ) : (
-          <button
-            type="button"
-            className="minimal-jump-inbox-btn"
-            onClick={() => {
-              const el = inboxStickyBarRef.current;
-              if (!el) return;
-              const top = el.getBoundingClientRect().top + window.scrollY - 58;
-              window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: 'smooth' });
-            }}
-          >
-            {zh ? '↓ 直达下方邮件列表' : '↓ Jump to messages'}
-          </button>
+          <>
+            <div
+              className={`minimal-account-grid${scopeAccounts.length > 1 ? '' : ' is-single'}${denseMailboxes ? ' is-dense' : ''}`}
+            >
+              {filteredAccountList.map(renderAccountCard)}
+              {filterQuery && filteredAccountList.length === 0 && (
+                <div className="minimal-mailbox-filter-empty">{zh ? '没有匹配的邮箱' : 'No matching mailboxes'}</div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="minimal-jump-inbox-btn"
+              onClick={() => {
+                const el = inboxStickyBarRef.current;
+                if (!el) return;
+                const top = el.getBoundingClientRect().top + window.scrollY - 58;
+                window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: 'smooth' });
+              }}
+            >
+              {zh ? '↓ 直达下方邮件列表' : '↓ Jump to messages'}
+            </button>
+          </>
         )}
       </aside>
 
