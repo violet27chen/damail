@@ -21,6 +21,7 @@ import { MAX_QUERY_CONDITIONS, MAX_QUERY_LENGTH, queryTooLong } from '../lib/sea
 import { getMessage, getStats, getThread, listAccountsWithStats, searchMessages, type MessageDetail } from './mail.js';
 import { TZ, latestReport } from './reports.js';
 import { getChatGptUsage } from './chatgpt-usage.js';
+import { getMuseUsage } from './muse-usage.js';
 import { fetchWebPage, searchWeb } from './web-search.js';
 
 /**
@@ -93,6 +94,11 @@ const tools = {
       '查询已标记为 GPT 订阅账号的 ChatGPT（GPT）真实额度：5 小时窗口和每周窗口的已用/剩余百分比、重置时间、套餐类型。不传 account_id 查全部 GPT 订阅账号；未绑定凭证的账号 bound=false。',
     schema: z.object({ account_id: z.number().int().optional().describe('GPT 订阅账号 ID，不传查全部 GPT 订阅账号') }),
   },
+  get_muse_usage: {
+    description:
+      '查询已标记为 Muse 订阅账号的 Muse 真实额度：套餐名称、周限额已用百分比、重置时间、充值/赠送额度的已用百分比和剩余词元标签。不传 account_id 查全部 Muse 订阅账号；未绑定本机令牌的账号 bound=false。',
+    schema: z.object({ account_id: z.number().int().optional().describe('Muse 订阅账号 ID，不传查全部 Muse 订阅账号') }),
+  },
   list_drafts: {
     description: '列出草稿、待审批、发送队列和最近发出 / 失败的记录。',
     schema: z.object({ status: z.array(z.enum(['draft', 'pending', 'queued', 'sending', 'sent', 'failed', 'rejected'])).optional() }),
@@ -146,6 +152,8 @@ function toolLabel(name: string, input: Record<string, unknown>) {
       return input.kind === 'weekly' ? L('查看周报', 'View weekly report') : L('查看日报', 'View daily report');
     case 'get_gpt_usage':
       return L('查看 GPT 额度', 'View GPT usage');
+    case 'get_muse_usage':
+      return L('查看 Muse 额度', 'View Muse usage');
     case 'web_search':
       return `${L('联网搜索', 'Web search')}${input.query ? `${L('：', ': ')}${String(input.query).slice(0, 60)}` : ''}`;
     case 'fetch_web_page': {
@@ -299,7 +307,46 @@ async function runTool(auth: AuthContext, name: ToolName, input: unknown): Promi
             )
           : items.length === 1 && !first.bound
             ? L('未绑定 ChatGPT 凭证', 'No ChatGPT credential bound')
-            : L(`已查询 ${items.length} 个 VIP 账号`, `Checked ${items.length} VIP mailboxes`);
+            : L(`已查询 ${items.length} 个 GPT 订阅账号`, `Checked ${items.length} GPT subscription accounts`);
+      return { summary, data: items };
+    }
+    case 'get_muse_usage': {
+      const a = tools.get_muse_usage.schema.parse(input);
+      const list = await listAccountsWithStats(scope);
+      const museAccounts = list.filter((x) => x.museSubscription);
+      if (a.account_id !== undefined) {
+        const target = museAccounts.find((x) => x.id === a.account_id);
+        if (!target) throw new ActionError(L('没有这个 Muse 订阅账号', 'No such Muse subscription account'));
+      }
+      const targets = a.account_id !== undefined ? museAccounts.filter((x) => x.id === a.account_id) : museAccounts;
+      if (!targets.length) throw new ActionError(L('还没有勾选 Muse 订阅账号', 'No Muse subscription accounts yet'));
+      const items = [];
+      for (const acc of targets) {
+        const u = await getMuseUsage(acc.id);
+        items.push({
+          accountId: acc.id,
+          email: acc.email,
+          bound: u.bound,
+          ok: u.ok,
+          tierName: u.tierName,
+          percentUsed: u.percentUsed,
+          statusSubtitle: u.statusSubtitle,
+          topupPercentUsed: u.topupPercentUsed,
+          topupLabel: u.topupLabel,
+          fetchedAt: u.fetchedAt,
+          error: u.error,
+        });
+      }
+      const first = items[0]!;
+      const summary =
+        items.length === 1 && first.ok
+          ? L(
+              `周限额已用 ${first.percentUsed ?? 0}%${first.topupPercentUsed !== null ? `，赠送额度已用 ${Math.round(first.topupPercentUsed)}%` : ''}`,
+              `${first.percentUsed ?? 0}% of weekly limit used${first.topupPercentUsed !== null ? `, ${Math.round(first.topupPercentUsed)}% of bonus quota used` : ''}`,
+            )
+          : items.length === 1 && !first.bound
+            ? L('未绑定 Muse 令牌', 'No Muse token bound')
+            : L(`已查询 ${items.length} 个 Muse 订阅账号`, `Checked ${items.length} Muse subscription accounts`);
       return { summary, data: items };
     }
     case 'web_search': {
@@ -358,11 +405,18 @@ async function runTool(auth: AuthContext, name: ToolName, input: unknown): Promi
 
 async function systemPrompt() {
   const now = new Date();
-  const accounts = await db.query.accounts.findMany({ columns: { id: true, name: true, email: true, aliases: true } });
+  const accounts = await db.query.accounts.findMany({
+    columns: { id: true, name: true, email: true, aliases: true, gptSubscription: true, museSubscription: true },
+  });
   return prompt('assistant', {
     accounts:
       accounts
-        .map((a) => `- id=${a.id} ${a.name} <${a.email}>${a.aliases.length ? ` (${a.aliases.map((x) => x.email).join(', ')})` : ''}`)
+        .map(
+          (a) =>
+            `- id=${a.id} ${a.name} <${a.email}>` +
+            `${a.gptSubscription ? ' [GPT订阅]' : ''}${a.museSubscription ? ' [Muse订阅]' : ''}` +
+            `${a.aliases.length ? ` (${a.aliases.map((x) => x.email).join(', ')})` : ''}`,
+        )
         .join('\n') || L('（还没有接入邮箱）', '(no mailboxes connected yet)'),
     today: new Intl.DateTimeFormat('sv-SE', { timeZone: TZ }).format(now),
     time: new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(now),

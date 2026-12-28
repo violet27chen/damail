@@ -1091,9 +1091,6 @@ export function MinimalInboxPage() {
                 onClick={() => void refreshGptUsage()}
               />
             )}
-            <Button type="text" size="small" className="minimal-gpt-bind" onClick={() => navigate(`/settings/accounts?edit=${a.id}`)}>
-              {usage?.bound ? (zh ? '凭证设置' : 'Credential settings') : zh ? '去绑定凭证' : 'Bind in settings'}
-            </Button>
           </span>
         </div>
         {gptUsageQuery.isPending ? (
@@ -1112,9 +1109,7 @@ export function MinimalInboxPage() {
           <div className="minimal-gpt-error">
             <span>{usage.error}</span>
             {usage.authError && (
-              <Button type="link" size="small" onClick={() => navigate(`/settings/accounts?edit=${a.id}`)}>
-                {zh ? '到账号设置重新绑定' : 'Re-bind in account settings'}
-              </Button>
+              <span>{zh ? '请在账号设置里重新绑定凭证' : 'Re-bind the credential in account settings'}</span>
             )}
           </div>
         ) : usage.ok ? (
@@ -1174,9 +1169,6 @@ export function MinimalInboxPage() {
                 onClick={() => void refreshMuseUsage()}
               />
             )}
-            <Button type="text" size="small" className="minimal-gpt-bind" onClick={() => navigate(`/settings/accounts?edit=${a.id}`)}>
-              {usage?.bound ? (zh ? '凭证设置' : 'Credential settings') : zh ? '去绑定令牌' : 'Bind in settings'}
-            </Button>
           </span>
         </div>
         {museUsageQuery.isPending ? (
