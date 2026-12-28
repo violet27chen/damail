@@ -219,7 +219,10 @@ export const assistantRoutes = new Hono<AppEnv>()
 
       // 新会话边回答边起标题，失败就保留第一句话做标题
       const titling = isNew
-        ? generateTitle(userMessage.content)
+        ? generateTitle(userMessage.content, {
+            ...(channelId ? { channelId } : {}),
+            ...(model ? { model } : {}),
+          })
             .then(async (title) => {
               if (!title) return;
               await renameConversation(userId, conv.id, title);

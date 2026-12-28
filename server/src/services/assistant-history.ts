@@ -5,7 +5,7 @@ import { assistantConversations, type AssistantMessage } from '../db/schema.js';
 import { L } from '../i18n/index.js';
 import { prompt } from './catalog.js';
 import { ActionError } from './actions.js';
-import { generateJson } from './ai.js';
+import { generateJson, getAssistantAiConfig, type AssistantOverride } from './ai.js';
 
 /** 站内 AI 助手的会话记录：存在数据库里，换设备也能看到 */
 
@@ -79,12 +79,16 @@ export async function deleteConversations(userId: number, ids: number[]) {
 const TitleSchema = z.object({ title: z.string().catch('') });
 
 /** 根据用户的第一个问题生成简短标题；失败时保留占位标题 */
-export async function generateTitle(question: string) {
+export async function generateTitle(question: string, override: AssistantOverride = {}) {
+  // 标题生成不带工具调用，必须跟随助手渠道；否则全局默认若是编程专用中转（只允许带工具请求）会必报 400 并拉低其会话通过率
+  const c = await getAssistantAiConfig({ ...override, effort: 'low' });
+  const config = { ...c, effort: c.effort ?? 'low' };
   const r = await generateJson(prompt('title'), question.slice(0, 1000), TitleSchema, {
     purpose: 'title',
     shape: L('{"title": "本周账单汇总"}', '{"title": "Bills this week"}'),
     effort: 'low',
     maxTokens: 256,
+    config,
   });
   return r.title
     .replace(/["“”「」。.]/g, '')
