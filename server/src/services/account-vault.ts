@@ -15,6 +15,54 @@ type VaultValue = {
   museAuthEnc?: string;
 };
 
+/** 凭证已被其他 Gmail 账号占用 */
+export class CredentialBoundError extends Error {
+  constructor(
+    public readonly kind: 'chatgpt' | 'muse',
+    public readonly ownerAccountId: number,
+  ) {
+    super(`该凭证已绑定到账号 #${ownerAccountId}，请使用对应 Gmail 的凭证或先解绑原账号`);
+    this.name = 'CredentialBoundError';
+  }
+}
+
+/** 从 JWT 载荷里取 email（若令牌含该声明） */
+function jwtEmail(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as Record<string, unknown>;
+    return typeof payload.email === 'string' && payload.email.includes('@') ? payload.email.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 同一凭证只允许绑定到一个 Gmail 账号，避免把本机凭证错绑到其他账号 */
+export async function findCredentialOwner(
+  currentAccountId: number,
+  kind: 'chatgpt' | 'muse',
+  token: string,
+): Promise<number | null> {
+  const rows = await db.select({ key: settings.key, value: settings.value }).from(settings);
+  for (const row of rows) {
+    if (!row.key.startsWith('account-vault:')) continue;
+    const ownerId = Number(row.key.slice('account-vault:'.length));
+    if (!Number.isInteger(ownerId) || ownerId === currentAccountId) continue;
+    const val = (row.value ?? {}) as VaultValue;
+    const enc = kind === 'muse' ? val.museAuthEnc : val.chatgptAuthEnc;
+    if (!enc) continue;
+    try {
+      const parsed = JSON.parse(decryptSecret(enc)) as { abraToken?: string; accessToken?: string };
+      const candidate = kind === 'muse' ? parsed.abraToken : parsed.accessToken;
+      if (candidate === token) return ownerId;
+    } catch {
+      // 忽略无法解密的其他账号条目
+    }
+  }
+  return null;
+}
+
 /** 账号绑定的 ChatGPT 凭证（来自 Codex auth.json 或 access_token） */
 export type ChatGptAuth = {
   accessToken: string;
@@ -22,6 +70,8 @@ export type ChatGptAuth = {
   accountId: string | null;
   email: string | null;
   clientId: string | null;
+  /** 凭证绑定到的平台 Gmail 账号 */
+  boundEmail?: string | null;
   updatedAt: string;
 };
 
@@ -30,6 +80,10 @@ export type MuseAuth = {
   abraToken: string;
   abraUserID: string | null;
   abraMetaAccountID: string | null;
+  /** 令牌自身声明的邮箱（若可解析），用于核对绑定的 Gmail */
+  email?: string | null;
+  /** 凭证绑定到的平台 Gmail 账号 */
+  boundEmail?: string | null;
   updatedAt: string;
 };
 
@@ -183,6 +237,7 @@ export async function getChatGptAuth(accountId: number): Promise<ChatGptAuth | n
       accountId: typeof parsed.accountId === 'string' && parsed.accountId ? parsed.accountId : null,
       email: typeof parsed.email === 'string' && parsed.email ? parsed.email : null,
       clientId: typeof parsed.clientId === 'string' && parsed.clientId ? parsed.clientId : null,
+      boundEmail: typeof parsed.boundEmail === 'string' && parsed.boundEmail ? parsed.boundEmail : null,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch (err) {
@@ -193,6 +248,10 @@ export async function getChatGptAuth(accountId: number): Promise<ChatGptAuth | n
 
 /** 保存（或传 null 清除）账号绑定的 ChatGPT 凭证 */
 export async function saveChatGptAuth(accountId: number, auth: ChatGptAuth | null): Promise<void> {
+  if (auth) {
+    const owner = await findCredentialOwner(accountId, 'chatgpt', auth.accessToken);
+    if (owner !== null) throw new CredentialBoundError('chatgpt', owner);
+  }
   const key = vaultKey(accountId);
   const existing = await db.query.settings.findFirst({ where: eq(settings.key, key) });
   const next: VaultValue = { ...((existing?.value ?? {}) as VaultValue) };
@@ -232,7 +291,14 @@ export function parseMuseAuthInput(raw: string): MuseAuth {
     abraToken = text.replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim();
   }
   if (!abraToken) throw new Error('没有找到 abraToken');
-  return { abraToken, abraUserID, abraMetaAccountID, updatedAt: new Date().toISOString() };
+  return {
+    abraToken,
+    abraUserID,
+    abraMetaAccountID,
+    email: jwtEmail(abraToken),
+    boundEmail: null,
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 /** 读取并解密账号绑定的 Muse 本机令牌 */
@@ -247,6 +313,8 @@ export async function getMuseAuth(accountId: number): Promise<MuseAuth | null> {
       abraToken: parsed.abraToken,
       abraUserID: typeof parsed.abraUserID === 'string' ? parsed.abraUserID : null,
       abraMetaAccountID: typeof parsed.abraMetaAccountID === 'string' ? parsed.abraMetaAccountID : null,
+      email: typeof parsed.email === 'string' && parsed.email ? parsed.email : null,
+      boundEmail: typeof parsed.boundEmail === 'string' && parsed.boundEmail ? parsed.boundEmail : null,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch (err) {
@@ -257,6 +325,10 @@ export async function getMuseAuth(accountId: number): Promise<MuseAuth | null> {
 
 /** 保存（或传 null 清除）账号绑定的 Muse 本机令牌 */
 export async function saveMuseAuth(accountId: number, auth: MuseAuth | null): Promise<void> {
+  if (auth) {
+    const owner = await findCredentialOwner(accountId, 'muse', auth.abraToken);
+    if (owner !== null) throw new CredentialBoundError('muse', owner);
+  }
   const key = vaultKey(accountId);
   const existing = await db.query.settings.findFirst({ where: eq(settings.key, key) });
   const next: VaultValue = { ...((existing?.value ?? {}) as VaultValue) };

@@ -44,6 +44,7 @@ import {
   saveChatGptAuth,
   saveMuseAuth,
   parseMuseAuthInput,
+  CredentialBoundError,
   type AccountVaultFlags,
 } from '../services/account-vault.js';
 import { clearChatGptUsageCache, getChatGptUsage, parseChatGptAuthInput } from '../services/chatgpt-usage.js';
@@ -204,6 +205,19 @@ function badRequest(err: z.ZodError) {
   return { error: err.issues[0]?.message ?? L('参数错误', 'Invalid parameters') };
 }
 
+/** 凭证绑定失败的友好提示：明确指出该凭证属于哪个 Gmail */
+async function credentialBindErrorMessage(err: unknown): Promise<string> {
+  if (err instanceof CredentialBoundError) {
+    const owner = await db.query.accounts.findFirst({
+      where: eq(accounts.id, err.ownerAccountId),
+      columns: { email: true },
+    });
+    if (owner) return `该凭证已绑定到 Gmail ${owner.email}，不能重复绑定到其他账号；请先到对应账号设置里清除凭证`;
+    return err.message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 export const adminRoutes = new Hono<AppEnv>()
   .use(requireSession())
   .get('/providers', (c) => c.json(providers))
@@ -291,7 +305,7 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!parsed.success) {
       return c.json({ error: L('请粘贴 Codex 的 auth.json 内容或 access_token', 'Paste the Codex auth.json content or an access_token') }, 400);
     }
-    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, gptSubscription: true } });
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, email: true, gptSubscription: true } });
     if (!existing) return c.json({ error: 'not found' }, 404);
     if (!existing.gptSubscription) {
       return c.json({ error: L('该账号未标记为 GPT 订阅账号，请先在设置里勾选', 'This account is not marked as a GPT subscription; enable it in account settings first') }, 400);
@@ -302,7 +316,14 @@ export const adminRoutes = new Hono<AppEnv>()
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
-    await saveChatGptAuth(id, auth);
+    if (auth.email && auth.email.trim().toLowerCase() !== existing.email.trim().toLowerCase()) {
+      return c.json({ error: `凭证属于 ${auth.email}，与当前绑定的 Gmail ${existing.email} 不一致，请粘贴该 Gmail 对应的 Codex 凭证` }, 400);
+    }
+    try {
+      await saveChatGptAuth(id, { ...auth, boundEmail: existing.email });
+    } catch (err) {
+      return c.json({ error: await credentialBindErrorMessage(err) }, 400);
+    }
     clearChatGptUsageCache(id);
     c.header('Cache-Control', 'no-store');
     return c.json(await getChatGptUsage(id, { force: true }));
@@ -335,7 +356,7 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
     const parsed = z.object({ content: z.string().min(1).max(100_000) }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: L('请粘贴 abraToken 或本机凭据快照', 'Paste the abraToken or local credential snapshot') }, 400);
-    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, museSubscription: true } });
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, email: true, museSubscription: true } });
     if (!existing) return c.json({ error: 'not found' }, 404);
     if (!existing.museSubscription) {
       return c.json({ error: L('该账号未标记为 Muse 订阅账号，请先在设置里勾选', 'This account is not marked as a Muse subscription; enable it in account settings first') }, 400);
@@ -346,7 +367,14 @@ export const adminRoutes = new Hono<AppEnv>()
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
-    await saveMuseAuth(id, auth);
+    if (auth.email && auth.email.trim().toLowerCase() !== existing.email.trim().toLowerCase()) {
+      return c.json({ error: `令牌属于 ${auth.email}，与当前绑定的 Gmail ${existing.email} 不一致，请粘贴该 Gmail 对应的 Muse 令牌` }, 400);
+    }
+    try {
+      await saveMuseAuth(id, { ...auth, boundEmail: existing.email });
+    } catch (err) {
+      return c.json({ error: await credentialBindErrorMessage(err) }, 400);
+    }
     clearMuseUsageCache(id);
     c.header('Cache-Control', 'no-store');
     return c.json(await getMuseUsage(id, { force: true }));

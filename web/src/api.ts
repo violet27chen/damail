@@ -175,6 +175,7 @@ export type MuseUsage = {
   statusSubtitle: string | null;
   topupBalance: number | null;
   topupTotal: number | null;
+  topupPercentUsed: number | null;
   topupLabel: string | null;
   fetchedAt: string | null;
   error: string | null;

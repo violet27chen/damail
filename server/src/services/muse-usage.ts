@@ -30,6 +30,8 @@ export type MuseUsage = {
   statusSubtitle: string | null;
   topupBalance: number | null;
   topupTotal: number | null;
+  /** 充值/赠送额度的已用百分比 0~100（对应 topupLabel 那一行的进度条） */
+  topupPercentUsed: number | null;
   topupLabel: string | null;
   fetchedAt: string | null;
   error: string | null;
@@ -58,6 +60,7 @@ function emptyUsage(error: string | null, bound = false, authError = false): Mus
     statusSubtitle: null,
     topupBalance: null,
     topupTotal: null,
+    topupPercentUsed: null,
     topupLabel: null,
     fetchedAt: null,
     error,
@@ -137,6 +140,16 @@ export async function getMuseUsage(accountId: number, opts: { force?: boolean } 
         cache.set(accountId, { at: Date.now() - CACHE_TTL_MS + 10_000, usage: u });
         return u;
       }
+      const topupBalance = numOrNull(raw.topup_balance);
+      const topupTotal = numOrNull(raw.topup_total);
+      let topupPercentUsed: number | null = null;
+      if (topupTotal !== null && topupTotal > 0 && topupBalance !== null) {
+        // topup_balance 是剩余额度，topup_total 是总额度
+        topupPercentUsed = Math.min(100, Math.max(0, ((topupTotal - topupBalance) / topupTotal) * 100));
+      } else {
+        const labelPct = strOrNull(raw.topup_row_value_label)?.match(/(\d+(?:\.\d+)?)\s*%/);
+        if (labelPct) topupPercentUsed = Math.min(100, Math.max(0, Number(labelPct[1])));
+      }
       const result: MuseUsage = {
         bound: true,
         ok: true,
@@ -148,8 +161,9 @@ export async function getMuseUsage(accountId: number, opts: { force?: boolean } 
         usageLabel: strOrNull(raw.usage_row_value_label) ?? `已使用 ${pct}%`,
         usageFooter: strOrNull(raw.usage_row_footer),
         statusSubtitle: strOrNull(raw.status_subtitle),
-        topupBalance: numOrNull(raw.topup_balance),
-        topupTotal: numOrNull(raw.topup_total),
+        topupBalance,
+        topupTotal,
+        topupPercentUsed,
         topupLabel: strOrNull(raw.topup_row_value_label),
         fetchedAt: new Date().toISOString(),
         error: null,

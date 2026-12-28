@@ -32,17 +32,11 @@ import {
   ApiError,
   attachmentUrl,
   batchAction,
-  clearChatGptAuth,
-  clearMuseAuth,
   getChatGptUsage,
   getMuseUsage,
-  saveChatGptAuth,
-  saveMuseAuth,
   type AccountSummary,
   type AccountVaultResponse,
-  type ChatGptUsage,
   type ChatGptUsageWindow,
-  type MuseUsage,
   type Folder,
   type MessageDetail,
   type MinimalMessageItem,
@@ -266,17 +260,8 @@ export function MinimalInboxPage() {
   const [descEditId, setDescEditId] = useState<number | null>(null);
   const [descDraft, setDescDraft] = useState('');
   const [savingDesc, setSavingDesc] = useState(false);
-  // VIP 账号的 ChatGPT 凭证绑定弹窗与额度刷新状态
-  const [gptAuthOpen, setGptAuthOpen] = useState(false);
-  const [gptAuthText, setGptAuthText] = useState('');
-  const [gptAuthSaving, setGptAuthSaving] = useState(false);
-  const [gptAuthClearing, setGptAuthClearing] = useState(false);
+  // GPT / Muse 订阅额度刷新状态；凭证绑定统一放在账号设置里
   const [gptRefreshing, setGptRefreshing] = useState(false);
-  // Muse 订阅账号的真实额度（同步本机客户端令牌后实时展示）
-  const [museAuthOpen, setMuseAuthOpen] = useState(false);
-  const [museAuthText, setMuseAuthText] = useState('');
-  const [museAuthSaving, setMuseAuthSaving] = useState(false);
-  const [museAuthClearing, setMuseAuthClearing] = useState(false);
   const [museRefreshing, setMuseRefreshing] = useState(false);
   const inboxStickyBarRef = useRef<HTMLDivElement | null>(null);
 
@@ -717,10 +702,6 @@ export function MinimalInboxPage() {
     }
   };
 
-  const openGptAuthModal = () => {
-    setGptAuthText('');
-    setGptAuthOpen(true);
-  };
   const refreshGptUsage = async () => {
     if (!activeGptId) return;
     setGptRefreshing(true);
@@ -731,55 +712,6 @@ export function MinimalInboxPage() {
       message.error(err instanceof Error ? err.message : String(err));
     } finally {
       setGptRefreshing(false);
-    }
-  };
-  const submitGptAuth = async () => {
-    if (!activeGptId) return;
-    const content = gptAuthText.trim();
-    if (!content) {
-      message.warning(zh ? '请先粘贴 ChatGPT 凭证' : 'Paste the ChatGPT credential first');
-      return;
-    }
-    setGptAuthSaving(true);
-    try {
-      const usage = await saveChatGptAuth(activeGptId, content);
-      qc.setQueryData(['chatgpt-usage', activeGptId], usage);
-      if (usage.ok) {
-        message.success(zh ? '已绑定，正在显示真实 GPT 额度' : 'Bound; showing real GPT usage');
-        setGptAuthOpen(false);
-        setGptAuthText('');
-      } else {
-        message.error(usage.error || (zh ? '凭证校验失败' : 'Credential check failed'));
-      }
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setGptAuthSaving(false);
-    }
-  };
-  const clearGptAuth = async () => {
-    if (!activeGptId) return;
-    setGptAuthClearing(true);
-    try {
-      await clearChatGptAuth(activeGptId);
-      qc.setQueryData<ChatGptUsage>(['chatgpt-usage', activeGptId], {
-        bound: false,
-        ok: false,
-        email: null,
-        planType: null,
-        primary: null,
-        secondary: null,
-        fetchedAt: null,
-        error: '未绑定 ChatGPT 凭证',
-        authError: false,
-        hasRefreshToken: false,
-      });
-      message.success(zh ? '已清除 ChatGPT 凭证' : 'ChatGPT credential cleared');
-      setGptAuthOpen(false);
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setGptAuthClearing(false);
     }
   };
 
@@ -1159,8 +1091,8 @@ export function MinimalInboxPage() {
                 onClick={() => void refreshGptUsage()}
               />
             )}
-            <Button type="text" size="small" className="minimal-gpt-bind" onClick={openGptAuthModal}>
-              {usage?.bound ? (zh ? '更新凭证' : 'Update credential') : zh ? '绑定凭证' : 'Bind credential'}
+            <Button type="text" size="small" className="minimal-gpt-bind" onClick={() => navigate(`/settings/accounts?edit=${a.id}`)}>
+              {usage?.bound ? (zh ? '凭证设置' : 'Credential settings') : zh ? '去绑定凭证' : 'Bind in settings'}
             </Button>
           </span>
         </div>
@@ -1180,8 +1112,8 @@ export function MinimalInboxPage() {
           <div className="minimal-gpt-error">
             <span>{usage.error}</span>
             {usage.authError && (
-              <Button type="link" size="small" onClick={openGptAuthModal}>
-                {zh ? '重新绑定' : 'Re-bind'}
+              <Button type="link" size="small" onClick={() => navigate(`/settings/accounts?edit=${a.id}`)}>
+                {zh ? '到账号设置重新绑定' : 'Re-bind in account settings'}
               </Button>
             )}
           </div>
@@ -1203,10 +1135,6 @@ export function MinimalInboxPage() {
     );
   };
 
-  const openMuseAuthModal = () => {
-    setMuseAuthText('');
-    setMuseAuthOpen(true);
-  };
   const refreshMuseUsage = async () => {
     if (!activeMuseId) return;
     setMuseRefreshing(true);
@@ -1219,67 +1147,13 @@ export function MinimalInboxPage() {
       setMuseRefreshing(false);
     }
   };
-  const submitMuseAuth = async () => {
-    if (!activeMuseId) return;
-    const content = museAuthText.trim();
-    if (!content) {
-      message.warning(zh ? '请先粘贴 abraToken 或本机凭据快照' : 'Paste the abraToken or local credential snapshot first');
-      return;
-    }
-    setMuseAuthSaving(true);
-    try {
-      const usage = await saveMuseAuth(activeMuseId, content);
-      qc.setQueryData(['muse-usage', activeMuseId], usage);
-      if (usage.ok) {
-        message.success(zh ? '已同步，正在显示真实 Muse 额度' : 'Synced; showing real Muse usage');
-        setMuseAuthOpen(false);
-        setMuseAuthText('');
-      } else {
-        message.error(usage.error || (zh ? 'Muse 额度校验失败' : 'Muse quota check failed'));
-      }
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setMuseAuthSaving(false);
-    }
-  };
-  const clearMuseToken = async () => {
-    if (!activeMuseId) return;
-    setMuseAuthClearing(true);
-    try {
-      await clearMuseAuth(activeMuseId);
-      qc.setQueryData<MuseUsage>(['muse-usage', activeMuseId], {
-        bound: false,
-        ok: false,
-        tierId: null,
-        tierName: null,
-        percentUsed: null,
-        resetsAt: null,
-        quotaStatus: null,
-        usageLabel: null,
-        usageFooter: null,
-        statusSubtitle: null,
-        topupBalance: null,
-        topupTotal: null,
-        topupLabel: null,
-        fetchedAt: null,
-        error: null,
-        authError: false,
-      });
-      message.success(zh ? '已清除 Muse 令牌' : 'Muse token cleared');
-      setMuseAuthOpen(false);
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setMuseAuthClearing(false);
-    }
-  };
 
   const renderMuseQuota = (a: AccountSummary) => {
     if (!a.museSubscription || a.id !== activeMuseId) return null;
     const usage = museUsageQuery.data;
     const pct = usage?.ok && usage.percentUsed !== null ? usage.percentUsed : null;
-    const barColor = pct !== null && pct >= 90 ? '#dc2626' : pct !== null && pct >= 70 ? '#d97706' : '#2563eb';
+    const topupPct = usage?.ok && usage.topupPercentUsed !== null ? usage.topupPercentUsed : null;
+    const barColor = (value: number | null) => (value !== null && value >= 90 ? '#dc2626' : value !== null && value >= 70 ? '#d97706' : '#2563eb');
     return (
       <div className="minimal-gpt-usage" onClick={(e) => e.stopPropagation()}>
         <div className="minimal-gpt-head">
@@ -1300,8 +1174,8 @@ export function MinimalInboxPage() {
                 onClick={() => void refreshMuseUsage()}
               />
             )}
-            <Button type="text" size="small" className="minimal-gpt-bind" onClick={openMuseAuthModal}>
-              {usage?.bound ? (zh ? '更新令牌' : 'Update token') : zh ? '同步本机令牌' : 'Sync local token'}
+            <Button type="text" size="small" className="minimal-gpt-bind" onClick={() => navigate(`/settings/accounts?edit=${a.id}`)}>
+              {usage?.bound ? (zh ? '凭证设置' : 'Credential settings') : zh ? '去绑定令牌' : 'Bind in settings'}
             </Button>
           </span>
         </div>
@@ -1323,7 +1197,7 @@ export function MinimalInboxPage() {
                 </div>
                 {pct !== null && (
                   <div className="minimal-gpt-bar">
-                    <div className="minimal-gpt-bar-fill" style={{ width: `${pct}%`, background: barColor }} />
+                    <div className="minimal-gpt-bar-fill" style={{ width: `${pct}%`, background: barColor(pct) }} />
                   </div>
                 )}
                 {usage.statusSubtitle && <div className="minimal-gpt-hint">{usage.statusSubtitle}</div>}
@@ -1332,7 +1206,19 @@ export function MinimalInboxPage() {
                 <div className="minimal-gpt-window">
                   <div className="minimal-gpt-window-top">
                     <span className="minimal-gpt-window-label">{usage.topupLabel}</span>
+                    {topupPct !== null && (
+                      <span
+                        className={`minimal-gpt-window-pct${topupPct >= 90 ? ' is-danger' : topupPct >= 70 ? ' is-warn' : ' is-ok'}`}
+                      >
+                        {Math.round(topupPct)}%
+                      </span>
+                    )}
                   </div>
+                  {topupPct !== null && (
+                    <div className="minimal-gpt-bar">
+                      <div className="minimal-gpt-bar-fill" style={{ width: `${topupPct}%`, background: barColor(topupPct) }} />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2076,71 +1962,6 @@ export function MinimalInboxPage() {
         </p>
       </Modal>
 
-      <Modal
-        open={gptAuthOpen}
-        onCancel={() => setGptAuthOpen(false)}
-        footer={null}
-        title={zh ? '绑定 ChatGPT 凭证' : 'Bind ChatGPT credential'}
-        width={560}
-      >
-        <p className="minimal-gpt-modal-tip">
-          {zh ? '粘贴 auth.json 全文，或 accessToken' : 'Paste auth.json contents or accessToken'}
-        </p>
-        <Input.TextArea
-          value={gptAuthText}
-          onChange={(e) => setGptAuthText(e.target.value)}
-          rows={8}
-          spellCheck={false}
-          className="minimal-gpt-auth-input"
-          placeholder='{"auth_mode":"chatgpt","tokens":{"access_token":"eyJ...","refresh_token":"rt...","account_id":"..."}}'
-        />
-        <div className="minimal-gpt-modal-actions">
-          {gptUsageQuery.data?.bound && (
-            <Button danger loading={gptAuthClearing} onClick={() => void clearGptAuth()}>
-              {zh ? '清除凭证' : 'Clear credential'}
-            </Button>
-          )}
-          <span style={{ flex: 1 }} />
-          <Button onClick={() => setGptAuthOpen(false)}>{zh ? '取消' : 'Cancel'}</Button>
-          <Button type="primary" loading={gptAuthSaving} onClick={() => void submitGptAuth()}>
-            {zh ? '保存并查询' : 'Save & check'}
-          </Button>
-        </div>
-      </Modal>
-
-      <Modal
-        open={museAuthOpen}
-        onCancel={() => setMuseAuthOpen(false)}
-        footer={null}
-        title={zh ? '同步 Muse 本机令牌' : 'Sync Muse local token'}
-        width={560}
-      >
-        <p className="minimal-gpt-modal-tip">
-          {zh
-            ? '粘贴本机 Muse 客户端解出的 abraToken，或 native_credentials_v1 凭据快照 JSON。令牌会加密保存在服务端账号保险库，仅用于查询真实额度。'
-            : 'Paste the abraToken decrypted from the local Muse client, or the native_credentials_v1 snapshot JSON. The token is encrypted in the server vault and only used to query real usage.'}
-        </p>
-        <Input.TextArea
-          value={museAuthText}
-          onChange={(e) => setMuseAuthText(e.target.value)}
-          rows={8}
-          spellCheck={false}
-          className="minimal-gpt-auth-input"
-          placeholder={zh ? '粘贴 abraToken 或本机凭据快照 JSON…' : 'Paste abraToken or local credential snapshot JSON…'}
-        />
-        <div className="minimal-gpt-modal-actions">
-          {museUsageQuery.data?.bound && (
-            <Button danger loading={museAuthClearing} onClick={() => void clearMuseToken()}>
-              {zh ? '清除令牌' : 'Clear token'}
-            </Button>
-          )}
-          <span style={{ flex: 1 }} />
-          <Button onClick={() => setMuseAuthOpen(false)}>{zh ? '取消' : 'Cancel'}</Button>
-          <Button type="primary" loading={museAuthSaving} onClick={() => void submitMuseAuth()}>
-            {zh ? '保存并查询' : 'Save & check'}
-          </Button>
-        </div>
-      </Modal>
     </div>
   );
 }

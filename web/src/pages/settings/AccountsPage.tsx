@@ -229,6 +229,17 @@ export function AccountsPage({ minimal = false }: { minimal?: boolean } = {}) {
       setFormOpen(true);
       setParams({}, { replace: true });
     }
+    // 从收件箱额度面板过来：直接打开该 Gmail 的账号设置（凭证绑定入口）
+    const edit = params.get('edit');
+    if (edit && accounts.data) {
+      const account = accounts.data.find((a) => String(a.id) === edit);
+      if (account) {
+        setEditing(account);
+        setShowHistory(false);
+        setFormOpen(true);
+      }
+      setParams({}, { replace: true });
+    }
     // 从空文件夹的提示过来：打开该邮箱的编辑窗口，定位到历史同步范围
     const history = params.get('history');
     if (history && accounts.data) {

@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router';
 import { ProxyField } from '../../components/ProxyField';
 import { RegionSelect } from '../../components/RegionBadge';
 import { SenderAvatar } from '../../components/SenderAvatar';
+import { SubscriptionCredentials } from './SubscriptionCredentials';
 import { providerIconDomain } from '../../lib/format';
 import { tip } from '../../lib/form';
 import { decodeQrFromImage } from '../../lib/qrDecode';
@@ -205,6 +206,7 @@ export function AccountForm({
   const locale = useLocale();
   const navigate = useNavigate();
   const [form] = Form.useForm<Values>();
+  const gptSubscriptionOn = Form.useWatch('gptSubscription', form);
   const museSubscriptionOn = Form.useWatch('museSubscription', form);
   const [mode, setMode] = useState<Mode>('direct');
   const [advanced, setAdvanced] = useState(false);
@@ -813,6 +815,14 @@ export function AccountForm({
               )}
             </div>
           </div>
+
+          {account && (
+            <SubscriptionCredentials
+              account={account}
+              gptEnabled={Boolean(gptSubscriptionOn)}
+              museEnabled={Boolean(museSubscriptionOn)}
+            />
+          )}
 
           <button type="button" className="form-advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
             <RightOutlined className="form-advanced-caret" />
