@@ -1,5 +1,5 @@
 const zh = {
-  effort: { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
+  effort: { off: '关闭', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
   groups: { today: '今天', yesterday: '昨天', week: '最近 7 天', older: '更早' },
   noSubject: '（无主题）',
   deleteTitle: '删除这个会话？',
@@ -70,7 +70,7 @@ const zh = {
 };
 
 const en: typeof zh = {
-  effort: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
+  effort: { off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
   groups: { today: 'Today', yesterday: 'Yesterday', week: 'Previous 7 days', older: 'Older' },
   noSubject: '(no subject)',
   deleteTitle: 'Delete this conversation?',

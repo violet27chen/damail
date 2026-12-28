@@ -41,9 +41,9 @@ type ModelOptions = {
 
 // OpenAI 兼容 / Responses 接口的推理强度一般只认 low / medium / high
 const EFFORTS: Record<AiProvider, AiEffort[]> = {
-  anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
-  openai: ['low', 'medium', 'high'],
-  'openai-responses': ['low', 'medium', 'high'],
+  anthropic: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+  openai: ['off', 'low', 'medium', 'high'],
+  'openai-responses': ['off', 'low', 'medium', 'high'],
 };
 
 type Preset = MatchablePreset & { icon: ReactNode };

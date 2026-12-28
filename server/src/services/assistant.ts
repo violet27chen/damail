@@ -8,7 +8,7 @@ import type { AssistantUsage } from '../db/schema.js';
 import { intlLocale, L } from '../i18n/index.js';
 import { prompt } from './catalog.js';
 import { ActionError } from './actions.js';
-import { AiError, anthropicClient, CATEGORIES, getAssistantAiConfig, openaiClient, openaiErrorMessage, type AssistantOverride } from './ai.js';
+import { AiError, anthropicClient, CATEGORIES, getAssistantAiConfig, isOllamaChannel, openaiClient, openaiErrorMessage, thinkingEffort, type AssistantOverride } from './ai.js';
 import { acquireAiSlot, noteAiSuccess, noteRateLimited, parseRetryAfter } from './ai-limit.js';
 import { costOf, recordAiRequest, setAnthropicUsage, setOpenAIResponsesUsage, setOpenAIUsage, type AiUsage } from './ai-usage.js';
 
@@ -525,7 +525,7 @@ async function loopAnthropic(c: AssistantConfig, auth: AuthContext, system: stri
         // 直连 Claude API 时用自适应思考，并要回思考摘要给界面显示；代理 / 兼容网关不一定认这个参数
         ...(c.baseUrl ? {} : { thinking: { type: 'adaptive' as const, display: 'summarized' as const } }),
         // 没设置思考强度时用服务商默认值
-        ...(c.effort ? { output_config: { effort: c.effort } } : {}),
+        ...(thinkingEffort(c.effort) ? { output_config: { effort: thinkingEffort(c.effort) } } : {}),
       },
       { signal },
     );
@@ -645,7 +645,10 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
           stream: true,
           // 让流的最后一块带上用量
           stream_options: { include_usage: true },
-          ...(c.effort ? { reasoning_effort: c.effort } : {}),
+          ...(thinkingEffort(c.effort) ? { reasoning_effort: thinkingEffort(c.effort) } : {}),
+          ...(c.effort === 'off' && isOllamaChannel(c)
+            ? { extra_body: { chat_template_kwargs: { enable_thinking: false }, think: false } }
+            : {}),
         },
         { signal },
       );
@@ -760,7 +763,7 @@ async function loopOpenAIResponses(c: AssistantConfig, auth: AuthContext, system
           store: false,
           // 设置了思考强度时才要推理参数：非推理模型会拒绝 reasoning / 加密推理内容。
           // store: false 时要回加密推理内容，多轮工具调用时传回以保持推理上下文
-          ...(c.effort ? { reasoning: { effort: c.effort, summary: 'auto' as const }, include: ['reasoning.encrypted_content' as const] } : {}),
+          ...(thinkingEffort(c.effort) ? { reasoning: { effort: thinkingEffort(c.effort), summary: 'auto' as const }, include: ['reasoning.encrypted_content' as const] } : {}),
         },
         { signal },
       );

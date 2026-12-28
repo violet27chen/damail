@@ -661,7 +661,7 @@ export type NotifyDelivery = ChannelDelivery & {
   channelName: string | null;
 };
 
-export type AiEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type AiEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type AiProvider = 'anthropic' | 'openai' | 'openai-responses';
 

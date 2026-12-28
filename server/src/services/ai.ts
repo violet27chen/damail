@@ -21,8 +21,17 @@ export { CATEGORIES } from './catalog.js';
 /** 分类的名字（按当前语言，来自 categories 表）；没有分析过的显示「未分析」 */
 export const categoryLabel = (c: string | null | undefined) => (c ? categoryName(c) : t().ai.unanalyzed);
 
-export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
+
+/** 'off' 表示关闭思考，不向模型传 reasoning_effort / output_config.effort */
+export const thinkingEffort = (effort: Effort | null | undefined): Exclude<Effort, 'off'> | undefined =>
+  effort && effort !== 'off' ? effort : undefined;
+
+/** Ollama 的 OpenAI 兼容接口支持 chat_template_kwargs.enable_thinking 关闭推理 */
+export function isOllamaChannel(c: Pick<AiConfig, 'baseUrl'>): boolean {
+  return /:11434(?:\/|$)|ollama/i.test(c.baseUrl ?? '');
+}
 
 export const AI_PROVIDERS = ['anthropic', 'openai', 'openai-responses'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
@@ -633,7 +642,7 @@ async function classifyWithAnthropic(c: AiConfig, content: string, purpose: AiPu
           ...(phishing ? [{ type: 'text' as const, text: prompt('security.classify'), cache_control: { type: 'ephemeral' as const } }] : []),
         ],
         messages: [{ role: 'user', content }],
-        output_config: { effort: c.effort, format: betaZodOutputFormat(schema) },
+        output_config: { ...(thinkingEffort(c.effort) ? { effort: thinkingEffort(c.effort) } : {}), format: betaZodOutputFormat(schema) },
       });
     } catch (err) {
       mapAnthropicError(err);
@@ -790,7 +799,7 @@ export async function generateText(system: string, user: string, opts: { purpose
         ...fallbackParams(c),
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: user }],
-        output_config: { effort: c.effort },
+        output_config: { ...(thinkingEffort(c.effort) ? { effort: thinkingEffort(c.effort) } : {}) },
       });
     } catch (err) {
       mapAnthropicError(err);
@@ -878,7 +887,7 @@ export async function generateJson<T>(
         ...fallbackParams(c),
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: user }],
-        output_config: { effort: opts.effort ?? c.effort, format: betaZodOutputFormat(schema as z.ZodType<T> & z.ZodObject) },
+        output_config: { ...(thinkingEffort(opts.effort ?? c.effort) ? { effort: thinkingEffort(opts.effort ?? c.effort) } : {}), format: betaZodOutputFormat(schema as z.ZodType<T> & z.ZodObject) },
       });
     } catch (err) {
       mapAnthropicError(err);
