@@ -104,6 +104,7 @@ export function useAgentChat() {
     return id ? readFollowUps(id) : [];
   });
   const followupSeq = useRef(0);
+  const [ghostReady, setGhostReady] = useState(true);
 
   const activeRef = useRef(activeId);
   activeRef.current = activeId;
@@ -187,6 +188,7 @@ export function useAgentChat() {
   const switchTo = useCallback((id: number | null) => {
     followupSeq.current += 1;
     setFollowUps(id !== null ? readFollowUps(id) : []);
+    setGhostReady(true);
     if (id !== null && id === activeRef.current) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = null;
@@ -256,6 +258,7 @@ export function useAgentChat() {
         ? (cur.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '')
         : content;
       const seq = ++followupSeq.current;
+      setGhostReady(false);
 
       const initial = [...base, optimistic];
       messagesRef.current = initial;
@@ -427,14 +430,17 @@ export function useAgentChat() {
           })
           .then((res) => {
             if (followupSeq.current !== seq) return;
+            setGhostReady(true);
             const items = Array.isArray(res.items) ? res.items.filter((s) => typeof s === 'string' && s.trim()).slice(0, 3) : [];
             if (!items.length) return;
             setFollowUps(items);
             writeLocal(FOLLOWUP_PREFIX + String(convId ?? activeRef.current ?? 'new'), JSON.stringify(items));
           })
           .catch(() => {
-            // 生成失败保持现有灰色预设，不影响输入
+            if (followupSeq.current === seq) setGhostReady(true);
           });
+      } else {
+        setGhostReady(true);
       }
       return true;
     },
@@ -512,6 +518,7 @@ export function useAgentChat() {
     busy,
     streamingIndex,
     followUps,
+    ghostReady,
     send,
     stop,
     regenerate,

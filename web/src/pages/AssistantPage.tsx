@@ -92,6 +92,7 @@ export function AssistantPage() {
     busy,
     streamingIndex,
     followUps,
+    ghostReady,
     send,
     stop,
     regenerate,
@@ -184,14 +185,16 @@ export function AssistantPage() {
     return matchPresets(ghostPool, trimmedInput);
   }, [ghostPool, trimmedInput]);
   const ghostPreset = matches.length ? matches[cycle % matches.length] : undefined;
+  // 输出过程中不显示灰色补全；等本轮回答输出结束且新的追问建议准备好后再显示
+  const canGhost = !busy && !loading && ghostReady;
   const ghost = useMemo(() => {
-    if (!ghostPreset) return '';
+    if (!canGhost || !ghostPreset) return '';
     if (!trimmedInput) return ghostPreset.prompt;
     const q = trimmedInput.startsWith('/') ? trimmedInput.slice(1).trim() : trimmedInput;
     if (!q) return ghostPreset.prompt;
     if (ghostPreset.prompt.toLowerCase().startsWith(q.toLowerCase())) return ghostPreset.prompt.slice(q.length);
     return ` · ${ghostPreset.prompt}`;
-  }, [ghostPreset, trimmedInput]);
+  }, [canGhost, ghostPreset, trimmedInput]);
   useEffect(() => {
     setCycle(0);
   }, [input]);
