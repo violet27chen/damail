@@ -13,6 +13,7 @@ import { errorMessage } from '../lib/db-errors.js';
 import {
   createConversation,
   deleteConversation,
+  deleteConversations,
   generateTitle,
   getConversation,
   listConversations,
@@ -86,6 +87,11 @@ export const assistantRoutes = new Hono<AppEnv>()
   .delete('/assistant/conversations/:id', async (c) => {
     await deleteConversation(c.var.auth.userId, idParam(c.req.param('id')));
     return c.json({ ok: true });
+  })
+  .post('/assistant/conversations/batch-delete', async (c) => {
+    const { ids } = z.object({ ids: z.array(z.coerce.number().int().positive()).min(1).max(200) }).parse(await c.req.json());
+    const deleted = await deleteConversations(c.var.auth.userId, ids);
+    return c.json({ ok: true, deleted });
   })
   // 编辑一条助手回复（只改内容，标成已编辑）
   .patch('/assistant/conversations/:id/messages/:index', async (c) => {

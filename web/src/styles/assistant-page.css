@@ -156,6 +156,42 @@
   color: #0f172a;
 }
 
+.agent-side-tools {
+  flex: none;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.agent-side-tools:empty {
+  display: none;
+}
+.agent-side-tools.is-selecting {
+  justify-content: space-between;
+}
+
+.agent-side-foot {
+  flex: none;
+  padding: 10px;
+  border-top: 1px solid #eef2f7;
+}
+
+.agent-conv.is-selecting {
+  cursor: pointer;
+  gap: 6px;
+  padding-left: 10px;
+}
+.agent-conv.is-checked,
+.agent-conv.is-selecting:hover {
+  background: #eff6ff;
+}
+.agent-conv-check {
+  flex: none;
+}
+
 .agent-side-mask {
   display: none;
 }

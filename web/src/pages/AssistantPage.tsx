@@ -1,5 +1,6 @@
 import {
   BulbOutlined,
+  CheckSquareOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -14,7 +15,7 @@ import {
 } from '@ant-design/icons';
 import XMarkdown from '@ant-design/x-markdown';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Dropdown, Input, Select, Spin, Tooltip } from 'antd';
+import { App, Button, Checkbox, Dropdown, Input, Select, Spin, Tooltip } from 'antd';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, type AiEffort, type AiProvider } from '../api';
@@ -98,6 +99,7 @@ export function AssistantPage() {
     newChat,
     renameConversation,
     deleteConversation,
+    deleteConversations,
   } = useAgentChat();
 
   const me = qc.getQueryData<{ user?: { username?: string } | null }>(['auth'])?.user;
@@ -110,6 +112,16 @@ export function AssistantPage() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [cycle, setCycle] = useState(0);
   const [copied, setCopied] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const allSelected = conversations.length > 0 && selected.length >= conversations.length;
+  const toggleSelect = (id: number) => {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+  const toggleSelectAll = () => {
+    setSelected(allSelected ? [] : conversations.map((c) => c.id));
+  };
 
   // 对话框里临时选的模型和思考强度，记在本地，下次打开沿用
   const [pick, setPick] = useState(() => readLocal(MODEL_KEY) ?? '');
@@ -328,6 +340,28 @@ export function AssistantPage() {
     });
   };
 
+  const confirmBatchDelete = () => {
+    if (!selected.length) return;
+    const ids = [...selected];
+    modal.confirm({
+      title: zh ? `删除这 ${ids.length} 个对话？` : `Delete ${ids.length} conversations?`,
+      content: zh ? '删除后无法恢复' : 'This cannot be undone',
+      okText: zh ? '删除' : 'Delete',
+      okButtonProps: { danger: true },
+      cancelText: zh ? '取消' : 'Cancel',
+      onOk: async () => {
+        try {
+          await deleteConversations(ids);
+          setSelected([]);
+          setSelecting(false);
+        } catch (err) {
+          message.error(err instanceof Error ? err.message : String(err));
+          throw err;
+        }
+      },
+    });
+  };
+
   const activeTitle = conversations.find((c) => c.id === activeId)?.title;
 
   const renderMessage = (m: Msg, i: number) => {
@@ -534,6 +568,26 @@ export function AssistantPage() {
             {t.assistant.newChat}
           </Button>
         </div>
+        <div className={`agent-side-tools${selecting ? ' is-selecting' : ''}`}>
+          {selecting ? (
+            <>
+              <Checkbox
+                checked={allSelected}
+                indeterminate={selected.length > 0 && !allSelected}
+                onChange={toggleSelectAll}
+              >
+                {zh ? '全选' : 'Select all'}
+              </Checkbox>
+              <Button type="text" size="small" onClick={() => { setSelecting(false); setSelected([]); }}>
+                {zh ? '取消' : 'Cancel'}
+              </Button>
+            </>
+          ) : conversations.length > 0 ? (
+            <Button type="text" size="small" icon={<CheckSquareOutlined />} onClick={() => setSelecting(true)}>
+              {zh ? '多选' : 'Select'}
+            </Button>
+          ) : null}
+        </div>
         <div className="agent-side-list">
           {listLoading ? (
             <div className="agent-side-empty">
@@ -543,11 +597,25 @@ export function AssistantPage() {
             <div className="agent-side-empty">{t.assistant.noConversations}</div>
           ) : (
             conversations.map((c) => (
-              <div key={c.id} className={`agent-conv${c.id === activeId ? ' is-active' : ''}`}>
+              <div
+                key={c.id}
+                className={`agent-conv${c.id === activeId ? ' is-active' : ''}${selecting ? ' is-selecting' : ''}${selectedSet.has(c.id) ? ' is-checked' : ''}`}
+                onClick={selecting ? () => toggleSelect(c.id) : undefined}
+              >
+                {selecting && (
+                  <Checkbox
+                    className="agent-conv-check"
+                    checked={selectedSet.has(c.id)}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggleSelect(c.id)}
+                    aria-label={c.title}
+                  />
+                )}
                 <button
                   type="button"
                   className="agent-conv-main"
                   onClick={() => {
+                    if (selecting) return;
                     switchTo(c.id);
                     setSideOpen(false);
                   }}
@@ -556,27 +624,44 @@ export function AssistantPage() {
                   <span className="agent-conv-title">{c.title}</span>
                   <span className="agent-conv-time">{formatConvTime(c.updatedAt, zh)}</span>
                 </button>
-                <Dropdown
-                  trigger={['click']}
-                  menu={{
-                    items: [
-                      { key: 'rename', label: t.assistant.rename, icon: <EditOutlined /> },
-                      { key: 'delete', label: zh ? '删除' : 'Delete', icon: <DeleteOutlined />, danger: true },
-                    ],
-                    onClick: ({ key }) => {
-                      if (key === 'rename') startRename(c);
-                      else confirmDelete(c);
-                    },
-                  }}
-                >
-                  <button type="button" className="agent-conv-more" aria-label={zh ? '会话操作' : 'Conversation actions'}>
-                    <MoreOutlined />
-                  </button>
-                </Dropdown>
+                {!selecting && (
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        { key: 'rename', label: t.assistant.rename, icon: <EditOutlined /> },
+                        { key: 'delete', label: zh ? '删除' : 'Delete', icon: <DeleteOutlined />, danger: true },
+                      ],
+                      onClick: ({ key }) => {
+                        if (key === 'rename') startRename(c);
+                        else confirmDelete(c);
+                      },
+                    }}
+                  >
+                    <button type="button" className="agent-conv-more" aria-label={zh ? '会话操作' : 'Conversation actions'}>
+                      <MoreOutlined />
+                    </button>
+                  </Dropdown>
+                )}
               </div>
             ))
           )}
         </div>
+        {selecting && (
+          <div className="agent-side-foot">
+            <Button
+              type="primary"
+              danger
+              size="small"
+              block
+              icon={<DeleteOutlined />}
+              disabled={selected.length === 0}
+              onClick={confirmBatchDelete}
+            >
+              {selected.length ? (zh ? `删除 ${selected.length} 项` : `Delete ${selected.length}`) : zh ? '删除' : 'Delete'}
+            </Button>
+          </div>
+        )}
       </aside>
       {sideOpen && <div className="agent-side-mask" onClick={() => setSideOpen(false)} />}
 

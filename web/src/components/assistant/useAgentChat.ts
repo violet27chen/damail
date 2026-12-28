@@ -440,6 +440,17 @@ export function useAgentChat() {
     [switchTo],
   );
 
+  const deleteConversations = useCallback(
+    async (ids: number[]) => {
+      if (!ids.length) return;
+      await api('/api/admin/assistant/conversations/batch-delete', { method: 'POST', body: { ids } });
+      ids.forEach((id) => removeCache(id));
+      setConversations((prev) => prev.filter((c) => !ids.includes(c.id)));
+      if (activeRef.current !== null && ids.includes(activeRef.current)) switchTo(null);
+    },
+    [switchTo],
+  );
+
   return {
     conversations,
     listLoading,
@@ -456,6 +467,7 @@ export function useAgentChat() {
     newChat,
     renameConversation,
     deleteConversation,
+    deleteConversations,
     refreshList,
   };
 }

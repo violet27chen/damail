@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import { assistantConversations, type AssistantMessage } from '../db/schema.js';
@@ -64,6 +64,16 @@ export async function deleteConversation(userId: number, id: number) {
     .where(and(eq(assistantConversations.id, id), eq(assistantConversations.userId, userId)))
     .returning({ id: assistantConversations.id });
   if (!rows.length) throw new ActionError(L('会话不存在', 'Conversation not found'), 404);
+}
+
+export async function deleteConversations(userId: number, ids: number[]) {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return 0;
+  const rows = await db
+    .delete(assistantConversations)
+    .where(and(eq(assistantConversations.userId, userId), inArray(assistantConversations.id, unique)))
+    .returning({ id: assistantConversations.id });
+  return rows.length;
 }
 
 const TitleSchema = z.object({ title: z.string().catch('') });
