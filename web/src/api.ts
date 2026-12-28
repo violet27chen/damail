@@ -124,6 +124,43 @@ export type AccountVaultResponse = {
   accounts: Record<string, AccountVaultEntry>;
 };
 
+/** ChatGPT（GPT）额度窗口：5 小时窗口与每周窗口 */
+export type ChatGptUsageWindow = {
+  /** 已用百分比 0~100 */
+  usedPercent: number;
+  /** 窗口长度（秒）：5 小时 = 18000，每周 = 604800 */
+  windowSeconds: number;
+  /** 重置时间（Unix 秒） */
+  resetAt: number | null;
+  resetAfterSeconds: number | null;
+};
+
+export type ChatGptUsage = {
+  bound: boolean;
+  ok: boolean;
+  email: string | null;
+  planType: string | null;
+  primary: ChatGptUsageWindow | null;
+  secondary: ChatGptUsageWindow | null;
+  fetchedAt: string | null;
+  error: string | null;
+  authError: boolean;
+};
+
+/** 查询 VIP 账号绑定的 ChatGPT 真实额度（服务端调用 chatgpt.com 用量接口） */
+export function getChatGptUsage(accountId: number, force = false) {
+  return api<ChatGptUsage>(`/api/admin/accounts/${accountId}/chatgpt-usage${force ? '?force=1' : ''}`);
+}
+
+/** 绑定 / 更新账号的 ChatGPT 凭证：粘贴 Codex auth.json 全文或 access_token */
+export function saveChatGptAuth(accountId: number, content: string) {
+  return api<ChatGptUsage>(`/api/admin/accounts/${accountId}/chatgpt-auth`, { method: 'PUT', body: { content } });
+}
+
+export function clearChatGptAuth(accountId: number) {
+  return api<{ ok: true }>(`/api/admin/accounts/${accountId}/chatgpt-auth`, { method: 'DELETE' });
+}
+
 export type Folder = {
   id: number;
   accountId: number;

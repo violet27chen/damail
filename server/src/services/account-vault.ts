@@ -9,6 +9,18 @@ type VaultValue = {
   totpEnc?: string;
   region?: string;
   description?: string;
+  /** 加密保存的 ChatGPT 凭证（用于查询 VIP 账号的 GPT 额度） */
+  chatgptAuthEnc?: string;
+};
+
+/** 账号绑定的 ChatGPT 凭证（来自 Codex auth.json 或 access_token） */
+export type ChatGptAuth = {
+  accessToken: string;
+  refreshToken: string | null;
+  accountId: string | null;
+  email: string | null;
+  clientId: string | null;
+  updatedAt: string;
 };
 
 export type AccountVaultFlags = {
@@ -129,7 +141,7 @@ export async function saveAccountVault(
     else delete next.description;
   }
 
-  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description) {
+  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description && !next.chatgptAuthEnc) {
     await db.delete(settings).where(eq(settings.key, key));
     return { hasAccountPassword: false, hasTotp: false, region: null, description: null };
   }
@@ -145,6 +157,46 @@ export async function saveAccountVault(
     region: normalizeText(next.region),
     description: normalizeText(next.description),
   };
+}
+
+/** 读取并解密账号绑定的 ChatGPT 凭证 */
+export async function getChatGptAuth(accountId: number): Promise<ChatGptAuth | null> {
+  const row = await db.query.settings.findFirst({ where: eq(settings.key, vaultKey(accountId)) });
+  const val = (row?.value ?? {}) as VaultValue;
+  if (typeof val.chatgptAuthEnc !== 'string' || !val.chatgptAuthEnc) return null;
+  try {
+    const parsed = JSON.parse(decryptSecret(val.chatgptAuthEnc)) as Partial<ChatGptAuth>;
+    if (!parsed || typeof parsed.accessToken !== 'string' || !parsed.accessToken) return null;
+    return {
+      accessToken: parsed.accessToken,
+      refreshToken: typeof parsed.refreshToken === 'string' && parsed.refreshToken ? parsed.refreshToken : null,
+      accountId: typeof parsed.accountId === 'string' && parsed.accountId ? parsed.accountId : null,
+      email: typeof parsed.email === 'string' && parsed.email ? parsed.email : null,
+      clientId: typeof parsed.clientId === 'string' && parsed.clientId ? parsed.clientId : null,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn(`[vault] 解密账号 ${accountId} 的 ChatGPT 凭证失败:`, err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/** 保存（或传 null 清除）账号绑定的 ChatGPT 凭证 */
+export async function saveChatGptAuth(accountId: number, auth: ChatGptAuth | null): Promise<void> {
+  const key = vaultKey(accountId);
+  const existing = await db.query.settings.findFirst({ where: eq(settings.key, key) });
+  const next: VaultValue = { ...((existing?.value ?? {}) as VaultValue) };
+  if (auth) next.chatgptAuthEnc = encryptSecret(JSON.stringify(auth));
+  else delete next.chatgptAuthEnc;
+
+  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description && !next.chatgptAuthEnc) {
+    await db.delete(settings).where(eq(settings.key, key));
+    return;
+  }
+  await db
+    .insert(settings)
+    .values({ key, value: next, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: settings.key, set: { value: next, updatedAt: new Date() } });
 }
 
 /** 删除账号时同步清理其保险箱记录 */

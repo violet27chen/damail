@@ -32,8 +32,13 @@ import {
   ApiError,
   attachmentUrl,
   batchAction,
+  clearChatGptAuth,
+  getChatGptUsage,
+  saveChatGptAuth,
   type AccountSummary,
   type AccountVaultResponse,
+  type ChatGptUsage,
+  type ChatGptUsageWindow,
   type Folder,
   type MessageDetail,
   type MinimalMessageItem,
@@ -257,6 +262,12 @@ export function MinimalInboxPage() {
   const [descEditId, setDescEditId] = useState<number | null>(null);
   const [descDraft, setDescDraft] = useState('');
   const [savingDesc, setSavingDesc] = useState(false);
+  // VIP 账号的 ChatGPT 凭证绑定弹窗与额度刷新状态
+  const [gptAuthOpen, setGptAuthOpen] = useState(false);
+  const [gptAuthText, setGptAuthText] = useState('');
+  const [gptAuthSaving, setGptAuthSaving] = useState(false);
+  const [gptAuthClearing, setGptAuthClearing] = useState(false);
+  const [gptRefreshing, setGptRefreshing] = useState(false);
   const inboxStickyBarRef = useRef<HTMLDivElement | null>(null);
 
   const [searchInput, setSearchInput] = useState(qParam);
@@ -328,6 +339,18 @@ export function MinimalInboxPage() {
     queryFn: () => api<AccountVaultResponse>('/api/admin/accounts/vault'),
     staleTime: 0,
     refetchOnWindowFocus: true,
+  });
+
+  // 当前选中的 VIP 账号：查询真实 ChatGPT 额度（5 小时窗口 + 每周窗口），每 60 秒自动刷新
+  const activeVipId = activeAccount?.vip ? activeAccount.id : null;
+  const gptUsageQuery = useQuery({
+    queryKey: ['chatgpt-usage', activeVipId],
+    enabled: Boolean(activeVipId),
+    queryFn: () => getChatGptUsage(activeVipId as number),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: false,
   });
 
   // 绑定了代理/代理组的账号：进入页面和之后每 20 秒检查一次，出口地区没测出来前会持续重试直到测出
@@ -672,6 +695,71 @@ export function MinimalInboxPage() {
     }
   };
 
+  const openGptAuthModal = () => {
+    setGptAuthText('');
+    setGptAuthOpen(true);
+  };
+  const refreshGptUsage = async () => {
+    if (!activeVipId) return;
+    setGptRefreshing(true);
+    try {
+      const usage = await getChatGptUsage(activeVipId, true);
+      qc.setQueryData(['chatgpt-usage', activeVipId], usage);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGptRefreshing(false);
+    }
+  };
+  const submitGptAuth = async () => {
+    if (!activeVipId) return;
+    const content = gptAuthText.trim();
+    if (!content) {
+      message.warning(zh ? '请先粘贴 ChatGPT 凭证' : 'Paste the ChatGPT credential first');
+      return;
+    }
+    setGptAuthSaving(true);
+    try {
+      const usage = await saveChatGptAuth(activeVipId, content);
+      qc.setQueryData(['chatgpt-usage', activeVipId], usage);
+      if (usage.ok) {
+        message.success(zh ? '已绑定，正在显示真实 GPT 额度' : 'Bound; showing real GPT usage');
+        setGptAuthOpen(false);
+        setGptAuthText('');
+      } else {
+        message.error(usage.error || (zh ? '凭证校验失败' : 'Credential check failed'));
+      }
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGptAuthSaving(false);
+    }
+  };
+  const clearGptAuth = async () => {
+    if (!activeVipId) return;
+    setGptAuthClearing(true);
+    try {
+      await clearChatGptAuth(activeVipId);
+      qc.setQueryData<ChatGptUsage>(['chatgpt-usage', activeVipId], {
+        bound: false,
+        ok: false,
+        email: null,
+        planType: null,
+        primary: null,
+        secondary: null,
+        fetchedAt: null,
+        error: '未绑定 ChatGPT 凭证',
+        authError: false,
+      });
+      message.success(zh ? '已清除 ChatGPT 凭证' : 'ChatGPT credential cleared');
+      setGptAuthOpen(false);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGptAuthClearing(false);
+    }
+  };
+
   const onCopyEmail = async (email: string) => {
     const ok = await copyText(email);
     if (ok) {
@@ -979,6 +1067,119 @@ export function MinimalInboxPage() {
     }),
   ];
 
+  const formatQuotaReset = (w: ChatGptUsageWindow) => {
+    const ms = w.resetAt ? w.resetAt * 1000 - serverNow : (w.resetAfterSeconds ?? 0) * 1000;
+    const sec = Math.max(0, Math.round(ms / 1000));
+    if (sec <= 0) return zh ? '即将重置' : 'Resetting soon';
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (d > 0) return zh ? `${d} 天 ${h} 小时后重置` : `resets in ${d}d ${h}h`;
+    if (h > 0) return zh ? `${h} 小时 ${m} 分后重置` : `resets in ${h}h ${m}m`;
+    return zh ? `${Math.max(1, m)} 分钟后重置` : `resets in ${Math.max(1, m)}m`;
+  };
+
+  const formatGptPlan = (plan: string) => {
+    const map: Record<string, string> = { plus: 'Plus', pro: 'Pro', team: 'Team', enterprise: 'Enterprise', business: 'Business', free: 'Free', go: 'Go', edu: 'Edu' };
+    return map[plan.toLowerCase()] ?? plan;
+  };
+
+  const renderQuotaWindow = (label: string, w: ChatGptUsageWindow | null) => {
+    if (!w) return null;
+    const used = Math.round(w.usedPercent);
+    const remaining = Math.max(0, 100 - used);
+    const tone = remaining <= 10 ? 'is-danger' : remaining <= 35 ? 'is-warn' : 'is-ok';
+    return (
+      <div className="minimal-gpt-window">
+        <div className="minimal-gpt-window-top">
+          <span className="minimal-gpt-window-label">{label}</span>
+          <span className={`minimal-gpt-window-pct ${tone}`}>{zh ? `剩余 ${remaining}%` : `${remaining}% left`}</span>
+        </div>
+        <div
+          className="minimal-gpt-bar"
+          role="progressbar"
+          aria-label={label}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={remaining}
+        >
+          <span className={`minimal-gpt-bar-fill ${tone}`} style={{ width: `${remaining}%` }} />
+        </div>
+        <div className="minimal-gpt-window-sub">
+          {zh ? `已用 ${used}%` : `${used}% used`} · {formatQuotaReset(w)}
+        </div>
+      </div>
+    );
+  };
+
+  const renderGptQuota = (a: AccountSummary) => {
+    if (!a.vip || a.id !== activeVipId) return null;
+    const usage = gptUsageQuery.data;
+    return (
+      <div className="minimal-gpt-usage" onClick={(e) => e.stopPropagation()}>
+        <div className="minimal-gpt-head">
+          <span className="minimal-gpt-title">
+            <RobotOutlined aria-hidden="true" />
+            <span>{zh ? 'GPT 额度' : 'GPT usage'}</span>
+            {usage?.ok && usage.planType && <span className="minimal-gpt-plan">{formatGptPlan(usage.planType)}</span>}
+          </span>
+          <span className="minimal-gpt-actions">
+            {usage?.bound && (
+              <Button
+                type="text"
+                size="small"
+                className="minimal-gpt-refresh"
+                icon={<ReloadOutlined spin={gptRefreshing || gptUsageQuery.isFetching} />}
+                loading={false}
+                aria-label={zh ? '刷新 GPT 额度' : 'Refresh GPT usage'}
+                title={zh ? '刷新 GPT 额度' : 'Refresh GPT usage'}
+                onClick={() => void refreshGptUsage()}
+              />
+            )}
+            <Button type="text" size="small" className="minimal-gpt-bind" onClick={openGptAuthModal}>
+              {usage?.bound ? (zh ? '更新凭证' : 'Update credential') : zh ? '绑定凭证' : 'Bind credential'}
+            </Button>
+          </span>
+        </div>
+        {gptUsageQuery.isPending ? (
+          <div className="minimal-gpt-hint">
+            <Spin size="small" /> <span>{zh ? '正在查询真实额度…' : 'Fetching real usage…'}</span>
+          </div>
+        ) : gptUsageQuery.isError ? (
+          <div className="minimal-gpt-error">
+            {gptUsageQuery.error instanceof Error ? gptUsageQuery.error.message : String(gptUsageQuery.error)}
+          </div>
+        ) : !usage || !usage.bound ? (
+          <div className="minimal-gpt-hint">
+            {zh
+              ? '未绑定 ChatGPT 凭证：绑定后显示该账号真实的 GPT 5 小时额度与每周额度。'
+              : 'No ChatGPT credential bound yet. Bind one to show real 5-hour and weekly GPT limits.'}
+          </div>
+        ) : usage.error ? (
+          <div className="minimal-gpt-error">
+            <span>{usage.error}</span>
+            {usage.authError && (
+              <Button type="link" size="small" onClick={openGptAuthModal}>
+                {zh ? '重新绑定' : 'Re-bind'}
+              </Button>
+            )}
+          </div>
+        ) : usage.ok ? (
+          <>
+            <div className="minimal-gpt-windows">
+              {renderQuotaWindow(zh ? '5 小时额度' : '5-hour limit', usage.primary)}
+              {renderQuotaWindow(zh ? '每周额度' : 'Weekly limit', usage.secondary)}
+            </div>
+            <div className="minimal-gpt-foot">
+              {usage.email ? `${zh ? 'ChatGPT 账号' : 'ChatGPT account'}：${usage.email}` : null}
+              {usage.fetchedAt ? ` · ${zh ? '更新于' : 'updated'} ${new Date(usage.fetchedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}
+            </div>
+          </>
+        ) : null}
+      </div>
+    );
+  };
+
   const renderAccountCard = (a: AccountSummary) => {
             const active = activeAccount?.id === a.id;
             const copied = copiedKey === `email:${a.email}`;
@@ -1219,6 +1420,8 @@ export function MinimalInboxPage() {
                     )}
                   </div>
                 )}
+
+                {renderGptQuota(a)}
               </div>
             );
   };
@@ -1696,6 +1899,45 @@ export function MinimalInboxPage() {
         <p className="minimal-download-tip">
           {zh ? '安卓安装时若提示「未知来源应用」，允许一次即可；客户端内容仍从服务器实时加载，服务器升级无需重装。' : 'On Android, allow unknown sources once when prompted. Apps load from your server, so server updates need no reinstall.'}
         </p>
+      </Modal>
+
+      <Modal
+        open={gptAuthOpen}
+        onCancel={() => setGptAuthOpen(false)}
+        footer={null}
+        title={zh ? '绑定 ChatGPT 凭证（查询真实 GPT 额度）' : 'Bind ChatGPT credential (real GPT usage)'}
+        width={560}
+      >
+        <p className="minimal-gpt-modal-tip">
+          {zh
+            ? '方式一：在已登录该 ChatGPT 账号的 Codex 里，复制 C:////Users////<用户名>////.codex////auth.json（macOS / Linux 为 ~/.codex/auth.json）的全部内容粘贴到下面；方式二：在已登录该账号的浏览器打开 https://chatgpt.com/api/auth/session ，复制返回里的 accessToken 粘贴到下面。保存后立即查询该账号真实的 5 小时额度和每周额度，凭证过期时平台会自动用 refresh_token 续期。'
+            : 'Option 1: copy the full contents of the Codex auth.json for this ChatGPT account (~/.codex/auth.json). Option 2: open https://chatgpt.com/api/auth/session while signed in and paste its accessToken. The platform will query the real 5-hour and weekly limits and auto-refresh with refresh_token when expired.'}
+        </p>
+        <Input.TextArea
+          value={gptAuthText}
+          onChange={(e) => setGptAuthText(e.target.value)}
+          rows={8}
+          spellCheck={false}
+          className="minimal-gpt-auth-input"
+          placeholder='{"auth_mode":"chatgpt","tokens":{"access_token":"eyJ...","refresh_token":"rt...","account_id":"..."}}'
+        />
+        <p className="minimal-gpt-modal-tip">
+          {zh
+            ? '提示：同一登录态若同时在本机 Codex 使用，平台续期后本机 Codex 可能需要重新登录。'
+            : 'Note: if the same login is also used by local Codex, platform refreshes may require you to sign in again locally.'}
+        </p>
+        <div className="minimal-gpt-modal-actions">
+          {gptUsageQuery.data?.bound && (
+            <Button danger loading={gptAuthClearing} onClick={() => void clearGptAuth()}>
+              {zh ? '清除凭证' : 'Clear credential'}
+            </Button>
+          )}
+          <span style={{ flex: 1 }} />
+          <Button onClick={() => setGptAuthOpen(false)}>{zh ? '取消' : 'Cancel'}</Button>
+          <Button type="primary" loading={gptAuthSaving} onClick={() => void submitGptAuth()}>
+            {zh ? '保存并查询' : 'Save & check'}
+          </Button>
+        </div>
       </Modal>
     </div>
   );
