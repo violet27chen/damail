@@ -599,6 +599,7 @@ export function AssistantPage() {
             conversations.map((c) => (
               <div
                 key={c.id}
+                data-conv-id={c.id}
                 className={`agent-conv${c.id === activeId ? ' is-active' : ''}${selecting ? ' is-selecting' : ''}${selectedSet.has(c.id) ? ' is-checked' : ''}`}
                 onClick={selecting ? () => toggleSelect(c.id) : undefined}
               >
