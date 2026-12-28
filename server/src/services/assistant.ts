@@ -20,6 +20,7 @@ import { errorMessage } from '../lib/db-errors.js';
 import { MAX_QUERY_CONDITIONS, MAX_QUERY_LENGTH, queryTooLong } from '../lib/search-query.js';
 import { getMessage, getStats, getThread, listAccountsWithStats, searchMessages, type MessageDetail } from './mail.js';
 import { TZ, latestReport } from './reports.js';
+import { getChatGptUsage } from './chatgpt-usage.js';
 
 /**
  * 站内 AI 助手：在网页里和模型对话，模型通过工具查邮件、看统计、起草回复。
@@ -84,6 +85,11 @@ const tools = {
     description: '最新一份日报或周报：统计、重要邮件、待回复、账单和 AI 简报。',
     schema: z.object({ kind: z.enum(['daily', 'weekly']) }),
   },
+  get_gpt_usage: {
+    description:
+      '查询 VIP 邮箱账号的 ChatGPT（GPT）真实额度：5 小时窗口和每周窗口的已用/剩余百分比、重置时间、套餐类型。不传 account_id 查全部 VIP 账号；未绑定凭证的账号 bound=false。',
+    schema: z.object({ account_id: z.number().int().optional().describe('VIP 账号 ID，不传查全部 VIP 账号') }),
+  },
   list_drafts: {
     description: '列出草稿、待审批、发送队列和最近发出 / 失败的记录。',
     schema: z.object({ status: z.array(z.enum(['draft', 'pending', 'queued', 'sending', 'sent', 'failed', 'rejected'])).optional() }),
@@ -123,6 +129,8 @@ function toolLabel(name: string, input: Record<string, unknown>) {
       return L(`统计最近 ${String(input.days)} 天`, `Stats for the last ${String(input.days)} days`);
     case 'get_report':
       return input.kind === 'weekly' ? L('查看周报', 'View weekly report') : L('查看日报', 'View daily report');
+    case 'get_gpt_usage':
+      return L('查看 GPT 额度', 'View GPT usage');
     case 'list_drafts':
       return L('查看草稿', 'View drafts');
     case 'draft_email':
@@ -235,6 +243,43 @@ async function runTool(auth: AuthContext, name: ToolName, input: unknown): Promi
       const r = await latestReport(a.kind);
       if (!r) throw new ActionError(L('还没有生成过这类报告', 'No report of this kind has been generated yet'));
       return { summary: r.title, data: { title: r.title, summary: r.summary, ...r.data } };
+    }
+    case 'get_gpt_usage': {
+      const a = tools.get_gpt_usage.schema.parse(input);
+      const list = await listAccountsWithStats(scope);
+      const vips = list.filter((x) => x.vip);
+      if (a.account_id !== undefined) {
+        const target = vips.find((x) => x.id === a.account_id);
+        if (!target) throw new ActionError(L('没有这个 VIP 账号', 'No such VIP mailbox'));
+      }
+      const targets = a.account_id !== undefined ? vips.filter((x) => x.id === a.account_id) : vips;
+      if (!targets.length) throw new ActionError(L('还没有 VIP 账号', 'No VIP mailboxes yet'));
+      const items = [];
+      for (const acc of targets) {
+        const u = await getChatGptUsage(acc.id);
+        items.push({
+          accountId: acc.id,
+          email: acc.email,
+          bound: u.bound,
+          ok: u.ok,
+          planType: u.planType,
+          primary: u.primary,
+          secondary: u.secondary,
+          fetchedAt: u.fetchedAt,
+          error: u.error,
+        });
+      }
+      const first = items[0]!;
+      const summary =
+        items.length === 1 && first.ok && first.primary && first.secondary
+          ? L(
+              `5 小时剩余 ${Math.max(0, 100 - Math.round(first.primary.usedPercent))}%，每周剩余 ${Math.max(0, 100 - Math.round(first.secondary.usedPercent))}%`,
+              `${Math.max(0, 100 - Math.round(first.primary.usedPercent))}% left in 5h, ${Math.max(0, 100 - Math.round(first.secondary.usedPercent))}% left this week`,
+            )
+          : items.length === 1 && !first.bound
+            ? L('未绑定 ChatGPT 凭证', 'No ChatGPT credential bound')
+            : L(`已查询 ${items.length} 个 VIP 账号`, `Checked ${items.length} VIP mailboxes`);
+      return { summary, data: items };
     }
     case 'list_drafts': {
       const a = tools.list_drafts.schema.parse(input);

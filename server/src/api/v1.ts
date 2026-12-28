@@ -50,6 +50,7 @@ import { L, pickLocale } from '../i18n/index.js';
 import { addIgnored, isIgnoredSender, listContacts, listIgnored, removeIgnored } from '../services/contacts.js';
 import { AiBudgetExceeded, checkAiBudget } from '../services/ai-budget.js';
 import { getAiConfig } from '../services/ai.js';
+import { getChatGptUsage } from '../services/chatgpt-usage.js';
 import { enqueue } from '../services/jobs.js';
 
 const batchAction = z.object({
@@ -155,6 +156,29 @@ export const v1Routes = new Hono<AppEnv>()
     return c.json(await listAccountsWithStats(scope, kind === 'session' ? userId : undefined));
   })
   .get('/folders', async (c) => c.json(await listFolders(c.var.auth.scope, num(c.req.query('account')))))
+  // VIP 账号的 ChatGPT 真实额度（5 小时窗口 + 每周窗口）；可选 account 指定单个账号
+  .get('/gpt-usage', async (c) => {
+    const accountId = num(c.req.query('account'));
+    const list = await listAccountsWithStats(c.var.auth.scope, c.var.auth.kind === 'session' ? c.var.auth.userId : undefined);
+    const targets = list.filter((a) => a.vip && (!accountId || a.id === accountId));
+    const out = [];
+    for (const a of targets) {
+      const u = await getChatGptUsage(a.id);
+      out.push({
+        accountId: a.id,
+        email: a.email,
+        bound: u.bound,
+        ok: u.ok,
+        planType: u.planType,
+        primary: u.primary,
+        secondary: u.secondary,
+        fetchedAt: u.fetchedAt,
+        error: u.error,
+        hasRefreshToken: u.hasRefreshToken,
+      });
+    }
+    return c.json(out);
+  })
   .get('/stats', async (c) => c.json(await getStats(c.var.auth.scope)))
   .get('/threads', async (c) => {
     const view = c.req.query('view') as View | undefined;
