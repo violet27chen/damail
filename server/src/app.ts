@@ -15,6 +15,7 @@ import { labelAdminRoutes } from './api/labels.js';
 import { analyticsRoutes, reportsAdminRoutes, reportsRoutes } from './api/reports.js';
 import { securityAdminRoutes } from './api/security-admin.js';
 import { assistantRoutes } from './api/assistant.js';
+import { qqbotRoutes } from './api/qqbot.js';
 import { oauthAdminRoutes, oauthRoutes } from './api/oauth.js';
 import { v1Routes } from './api/v1.js';
 import { config } from './config.js';
@@ -97,6 +98,7 @@ export function createApp() {
   app.route('/api/admin', reportsAdminRoutes);
   app.route('/api/admin', securityAdminRoutes);
   app.route('/api/admin', assistantRoutes);
+  app.route('/api/admin', qqbotRoutes);
   app.route('/api/admin', oauthAdminRoutes);
   app.route('/api/oauth', oauthRoutes);
   app.route('/api/v1/reports', reportsRoutes);

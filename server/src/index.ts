@@ -11,6 +11,7 @@ import { startAccountGeoRefresh, stopAccountGeoRefresh } from './services/accoun
 import { startSubscriptionAutoRefresh, stopSubscriptionAutoRefresh } from './services/proxy-subscriptions.js';
 import { startJobs, stopJobs } from './services/jobs.js';
 import { stopNodeTunnels } from './services/node-tunnel.js';
+import { restoreQqbotContainers, stopAllQqbots } from './services/qqbot.js';
 import { backfillListInfo } from './services/subscriptions.js';
 import { backfillSecurity } from './services/security.js';
 import { collectRawGarbage } from './services/raw-gc.js';
@@ -52,6 +53,9 @@ void backfillSecurity();
 // 过期的授权码 / 令牌本来就不会被接受，这里只回收空间
 // OAuth 可在网页上随时开启，过期记录的清理一直跑（没有记录时只是一条空 DELETE）
 const oauthPurge = setInterval(() => void purgeExpiredOAuthPayloads().catch(() => {}), 3600_000);
+// QQ 机器人在 HTTP 监听完成后异步恢复容器，不影响服务启动速度
+const qqbotRestoreTimer = setTimeout(() => void restoreQqbotContainers().catch((err) => console.warn('[qqbot] 容器恢复失败:', err)), 50);
+qqbotRestoreTimer.unref?.();
 // 审计日志按网页上设置的保留天数清理（默认 180 天），启动时先跑一次
 const runAuditPurge = () =>
   void purgeAuditLogs()
@@ -83,6 +87,8 @@ async function shutdown(signal: string) {
   await syncEngine.stopAll();
   await closeImapWriters();
   stopNodeTunnels();
+  clearTimeout(qqbotRestoreTimer);
+  stopAllQqbots();
   await pool.end();
   process.exit(0);
 }

@@ -1,8 +1,9 @@
-import { GiftOutlined, InboxOutlined, MailOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
+import { GiftOutlined, InboxOutlined, MailOutlined, QqOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
 import { Flex, Spin } from 'antd';
 import { Suspense } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
-import type { CurrentUser } from '../api';
+import { api, type CurrentUser } from '../api';
 import { useLiveEvents } from '../hooks/data';
 import { useLocale } from '../i18n';
 import { LoadBoundary } from './LoadBoundary';
@@ -16,7 +17,15 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
   const inSettings = pathname.startsWith('/settings');
   const inFreeAi = pathname === '/free-ai';
   const inAssistant = pathname === '/assistant';
-  const isWide = inSettings || inFreeAi;
+  const inQqBot = pathname === '/qqbot';
+  const isWide = inSettings || inFreeAi || inQqBot;
+  const qqSummary = useQuery({
+    queryKey: ['qqbot-summary'],
+    queryFn: () => api<{ userCount: number }>('/api/admin/qqbot/summary'),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+  });
+  const qqUsers = qqSummary.data?.userCount ?? 0;
   const settingsLabel = locale === 'zh-CN' ? '账号管理' : 'Accounts';
   const backInboxLabel = locale === 'zh-CN' ? '返回收件箱' : 'Back to inbox';
   const freeAiLabel = locale === 'zh-CN' ? '免费 AI' : 'Free AI';
@@ -39,6 +48,15 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
             >
               <RobotOutlined />
               <span>{locale === 'zh-CN' ? 'AI 助手' : 'AI'}</span>
+            </Link>
+            <Link
+              to="/qqbot"
+              className={`minimal-ai-btn minimal-qq-btn${inQqBot ? ' is-active' : ''}`}
+              title={locale === 'zh-CN' ? '扫码接入 QQ 机器人（已有 ' + qqUsers + ' 个用户接入 QQ）' : 'QQ Bot integration'}
+            >
+              <QqOutlined />
+              <span>QQ</span>
+              {qqUsers > 0 && <span className="minimal-qq-badge">{qqUsers}</span>}
             </Link>
             <Link to="/free-ai" className={`minimal-ai-btn${inFreeAi ? ' is-active' : ''}`} title="免费 AI 客户端配置（Codex / Claude Code / OpenCode）">
               <GiftOutlined />

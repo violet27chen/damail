@@ -136,6 +136,42 @@
   color: #ffffff;
 }
 
+.minimal-qq-btn {
+  color: #0284c7;
+  background: #f0f9ff;
+  border-color: #bae6fd;
+}
+
+.minimal-qq-btn:hover {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0369a1;
+}
+
+.minimal-qq-btn.is-active {
+  background: #0ea5e9;
+  border-color: #0ea5e9;
+  color: #ffffff;
+}
+
+.minimal-qq-badge {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #0ea5e9;
+  color: #fff;
+  font-size: 11px;
+  line-height: 19px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.minimal-qq-btn.is-active .minimal-qq-badge {
+  background: rgba(255, 255, 255, 0.26);
+  color: #fff;
+}
+
 @media (max-width: 640px) {
   .minimal-ai-btn {
     padding: 0 10px;

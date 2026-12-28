@@ -1,0 +1,383 @@
+.qqbot-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 32px;
+}
+
+.qqbot-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 24px 28px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #eff6ff 100%);
+  border: 1px solid #bae6fd;
+}
+
+.qqbot-hero-main {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.qqbot-hero-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+  color: #fff;
+  font-size: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.2);
+}
+
+.qqbot-hero-count {
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.qqbot-hero-num {
+  font-size: 34px;
+  color: #2563eb;
+  padding: 0 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qqbot-hero-sub {
+  margin-top: 5px;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.qqbot-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.qqbot-stat {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 18px;
+}
+
+.qqbot-stat-label {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.qqbot-stat-value {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.qqbot-stat-total {
+  font-size: 15px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.qqbot-stat-unit {
+  font-size: 15px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.qqbot-ms-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 999px;
+  padding: 1px 8px;
+  margin-left: 4px;
+}
+
+.qqbot-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.qqbot-list-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.qqbot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.qqbot-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qqbot-card:hover {
+  border-color: #bfdbfe;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
+}
+
+.qqbot-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qqbot-card-id {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.qqbot-card-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  object-fit: cover;
+  flex: none;
+}
+
+.qqbot-card-avatar.is-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e0f2fe;
+  color: #0284c7;
+  font-size: 23px;
+}
+
+.qqbot-card-title-wrap {
+  min-width: 0;
+}
+
+.qqbot-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
+}
+
+.qqbot-card-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.qqbot-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.qqbot-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px dashed #f1f5f9;
+  border-bottom: 1px dashed #f1f5f9;
+}
+
+.qqbot-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.qqbot-meta-label {
+  color: #64748b;
+  flex: none;
+}
+
+.qqbot-startup-tag {
+  margin-inline-end: 0;
+  font-weight: 600;
+}
+
+.qqbot-ready-hint {
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-left: 8px;
+}
+
+.qqbot-active-hint {
+  color: #2563eb;
+  font-size: 12px;
+}
+
+.qqbot-error-line {
+  font-size: 12px;
+  color: #dc2626;
+  background: #fef2f2;
+  border-radius: 6px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qqbot-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qqbot-card-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.qqbot-empty,
+.qqbot-loading {
+  background: #fff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 14px;
+  padding: 42px 20px;
+  display: flex;
+  justify-content: center;
+}
+
+.qqbot-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0 4px;
+  min-height: 290px;
+  justify-content: center;
+}
+
+.qqbot-qr-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: #64748b;
+  padding: 50px 0;
+}
+
+.qqbot-qr-error {
+  color: #dc2626;
+  font-size: 13px;
+  text-align: center;
+  max-width: 300px;
+}
+
+.qqbot-qr-frame {
+  position: relative;
+  width: 232px;
+  height: 232px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.qqbot-qr-svg,
+.qqbot-qr-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.qqbot-qr-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.94);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.qqbot-qr-overlay.is-success {
+  color: #15803d;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.qqbot-qr-ms {
+  font-size: 12px;
+  color: #16a34a;
+  font-weight: 600;
+}
+
+.qqbot-qr-tip {
+  margin-top: 14px;
+  font-size: 14px;
+  color: #1e293b;
+  font-weight: 500;
+}
+
+.qqbot-qr-subtip {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+@media (max-width: 900px) {
+  .qqbot-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .qqbot-grid {
+    grid-template-columns: 1fr;
+  }
+  .qqbot-hero {
+    padding: 20px;
+  }
+  .qqbot-hero-count {
+    font-size: 20px;
+  }
+  .qqbot-hero-num {
+    font-size: 28px;
+  }
+}

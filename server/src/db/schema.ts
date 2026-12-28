@@ -652,6 +652,33 @@ export const channels = pgTable('channels', {
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
+/** 扫码接入的 QQ 机器人：每个 AppID 一行、对应一个独立的内存运行容器；AppSecret 加密保存 */
+export const qqbotConnections = pgTable(
+  'qqbot_connections',
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    // 发起扫码绑定的平台用户 id
+    userId: integer()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    appId: text().notNull().unique(),
+    appSecretEnc: text().notNull(),
+    // 扫码授权的手机 QQ 用户 openid（同一 QQ 用户重复扫多个机器人仍只算一个接入用户）
+    qqOpenid: text(),
+    // 备注名，便于在列表里区分不同机器人
+    name: text().notNull().default(''),
+    // 容器被停止时保留凭据但不在重启后自动拉起
+    enabled: boolean().notNull().default(true),
+    // 最近一次容器启动耗时（毫秒），重启服务恢复容器后也会刷新
+    lastStartupMs: doublePrecision(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('qqbot_connections_user').on(t.userId)],
+);
+
+export type QqbotConnection = typeof qqbotConnections.$inferSelect;
+
 /** 后台任务队列（新邮件处理、通知投递），持久化以便重启后继续，也作为投递记录 */
 export const jobs = pgTable(
   'jobs',
