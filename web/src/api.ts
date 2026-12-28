@@ -187,8 +187,11 @@ export function getMuseUsage(accountId: number, force = false) {
 }
 
 /** 同步本机 Muse 客户端令牌（裸 abraToken 或 native_credentials_v1 快照 JSON） */
-export function saveMuseAuth(accountId: number, content: string) {
-  return api<MuseUsage>(`/api/admin/accounts/${accountId}/muse-auth`, { method: 'PUT', body: { content } });
+export function saveMuseAuth(accountId: number, content: string, allowEmailMismatch = false) {
+  return api<MuseUsage>(`/api/admin/accounts/${accountId}/muse-auth`, {
+    method: 'PUT',
+    body: { content, allowEmailMismatch },
+  });
 }
 
 export function clearMuseAuth(accountId: number) {
@@ -201,8 +204,11 @@ export function getChatGptUsage(accountId: number, force = false) {
 }
 
 /** 绑定 / 更新账号的 ChatGPT 凭证：粘贴 Codex auth.json 全文或 access_token */
-export function saveChatGptAuth(accountId: number, content: string) {
-  return api<ChatGptUsage>(`/api/admin/accounts/${accountId}/chatgpt-auth`, { method: 'PUT', body: { content } });
+export function saveChatGptAuth(accountId: number, content: string, allowEmailMismatch = false) {
+  return api<ChatGptUsage>(`/api/admin/accounts/${accountId}/chatgpt-auth`, {
+    method: 'PUT',
+    body: { content, allowEmailMismatch },
+  });
 }
 
 export function clearChatGptAuth(accountId: number) {

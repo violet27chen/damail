@@ -1,6 +1,6 @@
 import { ReloadOutlined, RobotOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Input, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Input, Space, Spin, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import {
   clearChatGptAuth,
@@ -69,9 +69,13 @@ export function SubscriptionCredentials({
   const [gptSaving, setGptSaving] = useState(false);
   const [gptClearing, setGptClearing] = useState(false);
   const [gptRefreshing, setGptRefreshing] = useState(false);
+  const [gptMismatch, setGptMismatch] = useState<string | null>(null);
+  const [gptAllowMismatch, setGptAllowMismatch] = useState(false);
   const [museSaving, setMuseSaving] = useState(false);
   const [museClearing, setMuseClearing] = useState(false);
   const [museRefreshing, setMuseRefreshing] = useState(false);
+  const [museMismatch, setMuseMismatch] = useState<string | null>(null);
+  const [museAllowMismatch, setMuseAllowMismatch] = useState(false);
 
   const gptQuery = useQuery({
     queryKey: ['chatgpt-usage', account.id],
@@ -99,16 +103,20 @@ export function SubscriptionCredentials({
     }
     setGptSaving(true);
     try {
-      const usage = await saveChatGptAuth(account.id, content);
+      const usage = await saveChatGptAuth(account.id, content, gptAllowMismatch);
       qc.setQueryData(['chatgpt-usage', account.id], usage);
       if (usage.ok) {
         message.success(zh ? '已绑定，正在显示真实 GPT 额度' : 'Bound; showing real GPT usage');
         setGptText('');
+        setGptMismatch(null);
+        setGptAllowMismatch(false);
       } else {
         message.error(usage.error || (zh ? '凭证校验失败' : 'Credential check failed'));
       }
     } catch (err) {
-      message.error(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('不一致')) setGptMismatch(msg);
+      else message.error(msg);
     } finally {
       setGptSaving(false);
     }
@@ -119,6 +127,8 @@ export function SubscriptionCredentials({
     try {
       await clearChatGptAuth(account.id);
       qc.setQueryData(['chatgpt-usage', account.id], EMPTY_GPT);
+      setGptMismatch(null);
+      setGptAllowMismatch(false);
       message.success(zh ? '已清除 ChatGPT 凭证' : 'ChatGPT credential cleared');
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
@@ -147,16 +157,20 @@ export function SubscriptionCredentials({
     }
     setMuseSaving(true);
     try {
-      const usage = await saveMuseAuth(account.id, content);
+      const usage = await saveMuseAuth(account.id, content, museAllowMismatch);
       qc.setQueryData(['muse-usage', account.id], usage);
       if (usage.ok) {
         message.success(zh ? '已绑定，正在显示真实 Muse 额度' : 'Bound; showing real Muse usage');
         setMuseText('');
+        setMuseMismatch(null);
+        setMuseAllowMismatch(false);
       } else {
         message.error(usage.error || (zh ? 'Muse 额度校验失败' : 'Muse usage check failed'));
       }
     } catch (err) {
-      message.error(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('不一致')) setMuseMismatch(msg);
+      else message.error(msg);
     } finally {
       setMuseSaving(false);
     }
@@ -167,6 +181,8 @@ export function SubscriptionCredentials({
     try {
       await clearMuseAuth(account.id);
       qc.setQueryData(['muse-usage', account.id], EMPTY_MUSE);
+      setMuseMismatch(null);
+      setMuseAllowMismatch(false);
       message.success(zh ? '已清除 Muse 令牌' : 'Muse token cleared');
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
@@ -237,6 +253,19 @@ export function SubscriptionCredentials({
             spellCheck={false}
             placeholder={zh ? `粘贴 ${account.email} 对应的 Codex auth.json 全文或 access_token` : `Paste the Codex auth.json or access_token for ${account.email}`}
           />
+          {gptMismatch && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginTop: 8, fontSize: 12 }}
+              message={gptMismatch}
+              description={
+                <Checkbox checked={gptAllowMismatch} onChange={(e) => setGptAllowMismatch(e.target.checked)}>
+                  {zh ? '仍要绑定该凭证（再次点击保存）' : 'Bind anyway (click Save again)'}
+                </Checkbox>
+              }
+            />
+          )}
           <Space size={8} style={{ marginTop: 8 }}>
             <Button type="primary" size="small" loading={gptSaving} onClick={() => void submitGpt()}>
               {zh ? '保存并查询' : 'Save & check'}
@@ -297,6 +326,19 @@ export function SubscriptionCredentials({
             spellCheck={false}
             placeholder={zh ? `粘贴 ${account.email} 对应的 abraToken 或 native_credentials_v1 快照 JSON` : `Paste the abraToken or native_credentials_v1 snapshot for ${account.email}`}
           />
+          {museMismatch && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginTop: 8, fontSize: 12 }}
+              message={museMismatch}
+              description={
+                <Checkbox checked={museAllowMismatch} onChange={(e) => setMuseAllowMismatch(e.target.checked)}>
+                  {zh ? '仍要绑定该凭证（再次点击保存）' : 'Bind anyway (click Save again)'}
+                </Checkbox>
+              }
+            />
+          )}
           <Space size={8} style={{ marginTop: 8 }}>
             <Button type="primary" size="small" loading={museSaving} onClick={() => void submitMuse()}>
               {zh ? '保存并查询' : 'Save & check'}

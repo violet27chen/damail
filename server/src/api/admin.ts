@@ -301,7 +301,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .put('/accounts/:id/chatgpt-auth', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
-    const parsed = z.object({ content: z.string().min(1).max(20_000) }).safeParse(await c.req.json().catch(() => ({})));
+    const parsed = z.object({ content: z.string().min(1).max(20_000), allowEmailMismatch: z.boolean().optional() }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) {
       return c.json({ error: L('请粘贴 Codex 的 auth.json 内容或 access_token', 'Paste the Codex auth.json content or an access_token') }, 400);
     }
@@ -316,8 +316,11 @@ export const adminRoutes = new Hono<AppEnv>()
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
-    if (auth.email && auth.email.trim().toLowerCase() !== existing.email.trim().toLowerCase()) {
-      return c.json({ error: `凭证属于 ${auth.email}，与当前绑定的 Gmail ${existing.email} 不一致，请粘贴该 Gmail 对应的 Codex 凭证` }, 400);
+    if (auth.email && !parsed.data.allowEmailMismatch && auth.email.trim().toLowerCase() !== existing.email.trim().toLowerCase()) {
+      return c.json(
+        { error: `凭证属于 ${auth.email}，与当前绑定的 Gmail ${existing.email} 不一致，请粘贴该 Gmail 对应的 Codex 凭证；确认要继续绑定请勾选「仍要绑定」`, emailMismatch: true },
+        400,
+      );
     }
     try {
       await saveChatGptAuth(id, { ...auth, boundEmail: existing.email });
@@ -354,7 +357,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .put('/accounts/:id/muse-auth', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
-    const parsed = z.object({ content: z.string().min(1).max(100_000) }).safeParse(await c.req.json().catch(() => ({})));
+    const parsed = z.object({ content: z.string().min(1).max(100_000), allowEmailMismatch: z.boolean().optional() }).safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: L('请粘贴 abraToken 或本机凭据快照', 'Paste the abraToken or local credential snapshot') }, 400);
     const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, email: true, museSubscription: true } });
     if (!existing) return c.json({ error: 'not found' }, 404);
@@ -367,8 +370,11 @@ export const adminRoutes = new Hono<AppEnv>()
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
-    if (auth.email && auth.email.trim().toLowerCase() !== existing.email.trim().toLowerCase()) {
-      return c.json({ error: `令牌属于 ${auth.email}，与当前绑定的 Gmail ${existing.email} 不一致，请粘贴该 Gmail 对应的 Muse 令牌` }, 400);
+    if (auth.email && !parsed.data.allowEmailMismatch && auth.email.trim().toLowerCase() !== existing.email.trim().toLowerCase()) {
+      return c.json(
+        { error: `令牌属于 ${auth.email}，与当前绑定的 Gmail ${existing.email} 不一致，请粘贴该 Gmail 对应的 Muse 令牌；确认要继续绑定请勾选「仍要绑定」`, emailMismatch: true },
+        400,
+      );
     }
     try {
       await saveMuseAuth(id, { ...auth, boundEmail: existing.email });
