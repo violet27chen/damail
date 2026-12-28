@@ -18,9 +18,9 @@
 }
 
 .minimal-header-inner {
-  max-width: 1440px;
+  max-width: none;
   margin: 0 auto;
-  padding: 0 28px;
+  padding: 0 24px;
   height: 58px;
   display: flex;
   align-items: center;
@@ -128,9 +128,9 @@
 .minimal-main {
   flex: 1;
   width: 100%;
-  max-width: 1440px;
+  max-width: none;
   margin: 0 auto;
-  padding: 24px 28px 48px;
+  padding: 20px 24px 40px;
   box-sizing: border-box;
 }
 
@@ -301,7 +301,7 @@
 /* 侧栏分栏布局（对齐主流多邮箱客户端）：桌面端左列固定紧凑邮箱列表（吸顶、内部滚动），右列邮件列表，同屏可见 */
 @media (min-width: 1024px) {
   .minimal-workspace.is-sidebar {
-    grid-template-columns: 316px minmax(0, 1fr);
+    grid-template-columns: 336px minmax(0, 1fr);
     gap: 16px;
     align-items: start;
   }
@@ -318,26 +318,20 @@
     border: 1px solid rgba(15, 23, 42, 0.08);
     border-radius: 14px;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-    padding: 12px 10px 10px;
+    padding: 10px 8px 8px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
   }
 
   .minimal-workspace.is-sidebar .minimal-accounts-head {
-    padding: 0 4px;
-    margin-bottom: 8px;
+    padding: 0 5px;
+    margin-bottom: 6px;
   }
 
   .minimal-workspace.is-sidebar .minimal-mailbox-filter {
     width: 100%;
-    margin-bottom: 8px;
-  }
-
-  .minimal-workspace.is-sidebar .minimal-global-note {
-    margin-bottom: 8px;
-    font-size: 12px;
-    padding: 7px 9px;
+    margin-bottom: 6px;
   }
 
   .minimal-workspace.is-sidebar .minimal-sidebar-list {
@@ -384,17 +378,17 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 38px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 9px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: #f8fafc;
   color: #334155;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
@@ -432,7 +426,7 @@
 }
 
 .minimal-mailbox-row {
-  padding: 7px 8px 7px 10px;
+  padding: 4px 6px 4px 9px;
   border-radius: 10px;
   cursor: pointer;
   outline: none;
@@ -450,8 +444,9 @@
 .minimal-mailbox-row-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
+  height: 22px;
 }
 
 .minimal-mailbox-flags {
@@ -467,7 +462,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #0f172a;
 }
@@ -507,8 +502,8 @@
 .minimal-mailbox-icon-btn {
   appearance: none;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -516,7 +511,7 @@
   border-radius: 6px;
   background: transparent;
   color: #94a3b8;
-  font-size: 12px;
+  font-size: 11px;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -529,9 +524,10 @@
 .minimal-mailbox-row-sub {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 5px;
+  margin-top: 1px;
   min-width: 0;
+  height: 22px;
 }
 
 .minimal-mailbox-totp,
@@ -540,15 +536,15 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 6px;
+  gap: 3px;
+  height: 20px;
+  padding: 0 5px;
   border-radius: 6px;
   border: 1px solid #dbeafe;
   background: #f0f7ff;
   color: #1d4ed8;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
@@ -590,7 +586,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #64748b;
 }
 

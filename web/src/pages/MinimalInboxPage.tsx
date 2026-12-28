@@ -1527,7 +1527,7 @@ export function MinimalInboxPage() {
           />
         )}
 
-        {globalNoteText && (
+        {globalNoteText && !sidebarMode && (
           <div className="minimal-global-note" role="note">
             <InfoCircleOutlined className="minimal-global-note-icon" aria-hidden="true" />
             <span className="minimal-global-note-text">{globalNoteText}</span>
