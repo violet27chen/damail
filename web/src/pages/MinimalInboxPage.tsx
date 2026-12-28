@@ -1152,9 +1152,7 @@ export function MinimalInboxPage() {
           </div>
         ) : !usage || !usage.bound ? (
           <div className="minimal-gpt-hint">
-            {zh
-              ? '未绑定 ChatGPT 凭证：绑定后显示该账号真实的 GPT 5 小时额度与每周额度。'
-              : 'No ChatGPT credential bound yet. Bind one to show real 5-hour and weekly GPT limits.'}
+            {zh ? '未绑定 ChatGPT 凭证' : 'No ChatGPT credential bound'}
           </div>
         ) : usage.error ? (
           <div className="minimal-gpt-error">
@@ -1909,13 +1907,11 @@ export function MinimalInboxPage() {
         open={gptAuthOpen}
         onCancel={() => setGptAuthOpen(false)}
         footer={null}
-        title={zh ? '绑定 ChatGPT 凭证（查询真实 GPT 额度）' : 'Bind ChatGPT credential (real GPT usage)'}
+        title={zh ? '绑定 ChatGPT 凭证' : 'Bind ChatGPT credential'}
         width={560}
       >
         <p className="minimal-gpt-modal-tip">
-          {zh
-            ? '方式一：在已登录该 ChatGPT 账号的 Codex 里，复制 C:/Users/<用户名>/.codex/auth.json（macOS / Linux 为 ~/.codex/auth.json）的全部内容粘贴到下面；方式二：在已登录该账号的浏览器打开 https://chatgpt.com/api/auth/session ，复制返回里的 accessToken 粘贴到下面。保存后立即查询该账号真实的 5 小时额度和每周额度，凭证过期时平台会自动用 refresh_token 续期。'
-            : 'Option 1: copy the full contents of the Codex auth.json for this ChatGPT account (~/.codex/auth.json). Option 2: open https://chatgpt.com/api/auth/session while signed in and paste its accessToken. The platform will query the real 5-hour and weekly limits and auto-refresh with refresh_token when expired.'}
+          {zh ? '粘贴 auth.json 全文，或 accessToken' : 'Paste auth.json contents or accessToken'}
         </p>
         <Input.TextArea
           value={gptAuthText}
@@ -1925,11 +1921,6 @@ export function MinimalInboxPage() {
           className="minimal-gpt-auth-input"
           placeholder='{"auth_mode":"chatgpt","tokens":{"access_token":"eyJ...","refresh_token":"rt...","account_id":"..."}}'
         />
-        <p className="minimal-gpt-modal-tip">
-          {zh
-            ? '提示：同一登录态若同时在本机 Codex 使用，平台续期后本机 Codex 可能需要重新登录。'
-            : 'Note: if the same login is also used by local Codex, platform refreshes may require you to sign in again locally.'}
-        </p>
         <div className="minimal-gpt-modal-actions">
           {gptUsageQuery.data?.bound && (
             <Button danger loading={gptAuthClearing} onClick={() => void clearGptAuth()}>
