@@ -596,7 +596,7 @@ export function AssistantPage() {
               onChange={(v: string) => choose(MODEL_KEY, v, setPick)}
               labelRender={({ value }) => (value ? String(value).split(SEP)[1] : opts?.default.model || t.assistant.defaultModelPlain)}
               popupMatchSelectWidth={false}
-              style={{ width: 'auto', minWidth: 0, maxWidth: 220 }}
+              style={{ width: 'auto', minWidth: 0 }}
               aria-label={t.assistant.model}
               options={[
                 { value: '', label: t.assistant.defaultModelPlain },

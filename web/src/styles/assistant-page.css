@@ -218,6 +218,10 @@
   color: #475569;
 }
 
+.agent-head-actions .agent-chip.ant-select {
+  max-width: 220px;
+}
+
 .agent-chip.ant-select.is-on {
   color: #2563eb;
 }
@@ -743,7 +747,7 @@
   }
 
   .agent-head-actions .agent-chip.ant-select {
-    max-width: 130px;
+    max-width: 112px;
   }
 
   .agent-scroll {
