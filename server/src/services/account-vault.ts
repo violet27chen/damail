@@ -9,8 +9,10 @@ type VaultValue = {
   totpEnc?: string;
   region?: string;
   description?: string;
-  /** 加密保存的 ChatGPT 凭证（用于查询 VIP 账号的 GPT 额度） */
+  /** 加密保存的 ChatGPT 凭证（用于查询 GPT 订阅账号的额度） */
   chatgptAuthEnc?: string;
+  /** 加密保存的 Muse 本机 abraToken（用于查询 Muse 订阅账号的真实额度） */
+  museAuthEnc?: string;
 };
 
 /** 账号绑定的 ChatGPT 凭证（来自 Codex auth.json 或 access_token） */
@@ -20,6 +22,14 @@ export type ChatGptAuth = {
   accountId: string | null;
   email: string | null;
   clientId: string | null;
+  updatedAt: string;
+};
+
+/** 账号绑定的 Muse 本机令牌（从本地客户端 DPAPI 解出后由服务端加密保存） */
+export type MuseAuth = {
+  abraToken: string;
+  abraUserID: string | null;
+  abraMetaAccountID: string | null;
   updatedAt: string;
 };
 
@@ -141,7 +151,7 @@ export async function saveAccountVault(
     else delete next.description;
   }
 
-  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description && !next.chatgptAuthEnc) {
+  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description && !next.chatgptAuthEnc && !next.museAuthEnc) {
     await db.delete(settings).where(eq(settings.key, key));
     return { hasAccountPassword: false, hasTotp: false, region: null, description: null };
   }
@@ -189,7 +199,70 @@ export async function saveChatGptAuth(accountId: number, auth: ChatGptAuth | nul
   if (auth) next.chatgptAuthEnc = encryptSecret(JSON.stringify(auth));
   else delete next.chatgptAuthEnc;
 
-  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description && !next.chatgptAuthEnc) {
+  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description && !next.chatgptAuthEnc && !next.museAuthEnc) {
+    await db.delete(settings).where(eq(settings.key, key));
+    return;
+  }
+  await db
+    .insert(settings)
+    .values({ key, value: next, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: settings.key, set: { value: next, updatedAt: new Date() } });
+}
+
+/** 解析本机同步来的 Muse 凭证：裸 abraToken 或 native_credentials_v1 快照 JSON */
+export function parseMuseAuthInput(raw: string): MuseAuth {
+  const text = raw.trim();
+  if (!text) throw new Error('请粘贴 Muse 的 abraToken 或本机凭据快照');
+  let abraToken = '';
+  let abraUserID: string | null = null;
+  let abraMetaAccountID: string | null = null;
+  if (text.startsWith('{')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error('JSON 格式不对');
+    }
+    const obj = parsed as Record<string, unknown>;
+    const snap = (obj.snapshot && typeof obj.snapshot === 'object' ? obj.snapshot : obj) as Record<string, unknown>;
+    abraToken = typeof snap.abraToken === 'string' ? snap.abraToken.trim() : '';
+    abraUserID = typeof snap.abraUserID === 'string' && snap.abraUserID ? snap.abraUserID : null;
+    abraMetaAccountID = typeof snap.abraMetaAccountID === 'string' && snap.abraMetaAccountID ? snap.abraMetaAccountID : null;
+  } else {
+    abraToken = text.replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim();
+  }
+  if (!abraToken) throw new Error('没有找到 abraToken');
+  return { abraToken, abraUserID, abraMetaAccountID, updatedAt: new Date().toISOString() };
+}
+
+/** 读取并解密账号绑定的 Muse 本机令牌 */
+export async function getMuseAuth(accountId: number): Promise<MuseAuth | null> {
+  const row = await db.query.settings.findFirst({ where: eq(settings.key, vaultKey(accountId)) });
+  const val = (row?.value ?? {}) as VaultValue;
+  if (typeof val.museAuthEnc !== 'string' || !val.museAuthEnc) return null;
+  try {
+    const parsed = JSON.parse(decryptSecret(val.museAuthEnc)) as Partial<MuseAuth>;
+    if (!parsed || typeof parsed.abraToken !== 'string' || !parsed.abraToken) return null;
+    return {
+      abraToken: parsed.abraToken,
+      abraUserID: typeof parsed.abraUserID === 'string' ? parsed.abraUserID : null,
+      abraMetaAccountID: typeof parsed.abraMetaAccountID === 'string' ? parsed.abraMetaAccountID : null,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn(`[vault] 解密账号 ${accountId} 的 Muse 凭证失败:`, err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/** 保存（或传 null 清除）账号绑定的 Muse 本机令牌 */
+export async function saveMuseAuth(accountId: number, auth: MuseAuth | null): Promise<void> {
+  const key = vaultKey(accountId);
+  const existing = await db.query.settings.findFirst({ where: eq(settings.key, key) });
+  const next: VaultValue = { ...((existing?.value ?? {}) as VaultValue) };
+  if (auth) next.museAuthEnc = encryptSecret(JSON.stringify(auth));
+  else delete next.museAuthEnc;
+  if (!next.passwordEnc && !next.totpEnc && !next.region && !next.description && !next.chatgptAuthEnc && !next.museAuthEnc) {
     await db.delete(settings).where(eq(settings.key, key));
     return;
   }

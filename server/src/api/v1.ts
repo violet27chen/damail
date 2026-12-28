@@ -51,6 +51,7 @@ import { addIgnored, isIgnoredSender, listContacts, listIgnored, removeIgnored }
 import { AiBudgetExceeded, checkAiBudget } from '../services/ai-budget.js';
 import { getAiConfig } from '../services/ai.js';
 import { getChatGptUsage } from '../services/chatgpt-usage.js';
+import { getMuseUsage } from '../services/muse-usage.js';
 import { enqueue } from '../services/jobs.js';
 
 const batchAction = z.object({
@@ -176,6 +177,18 @@ export const v1Routes = new Hono<AppEnv>()
         error: u.error,
         hasRefreshToken: u.hasRefreshToken,
       });
+    }
+    return c.json(out);
+  })
+  // Muse 订阅账号的真实额度（周限额 + 充值余额）
+  .get('/muse-usage', async (c) => {
+    const accountId = num(c.req.query('account'));
+    const list = await listAccountsWithStats(c.var.auth.scope, c.var.auth.kind === 'session' ? c.var.auth.userId : undefined);
+    const targets = list.filter((a) => a.museSubscription && (!accountId || a.id === accountId));
+    const out = [];
+    for (const a of targets) {
+      const u = await getMuseUsage(a.id);
+      out.push({ accountId: a.id, email: a.email, ...u });
     }
     return c.json(out);
   })

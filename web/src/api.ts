@@ -161,7 +161,40 @@ export type ChatGptUsage = {
   hasRefreshToken?: boolean;
 };
 
-/** 查询 VIP 账号绑定的 ChatGPT 真实额度（服务端调用 chatgpt.com 用量接口） */
+/** Muse 订阅账号的真实额度（服务端调用 hatch-api.meta.ai/hatch/subscription） */
+export type MuseUsage = {
+  bound: boolean;
+  ok: boolean;
+  tierId: string | null;
+  tierName: string | null;
+  percentUsed: number | null;
+  resetsAt: number | null;
+  quotaStatus: string | null;
+  usageLabel: string | null;
+  usageFooter: string | null;
+  statusSubtitle: string | null;
+  topupBalance: number | null;
+  topupTotal: number | null;
+  topupLabel: string | null;
+  fetchedAt: string | null;
+  error: string | null;
+  authError: boolean;
+};
+
+export function getMuseUsage(accountId: number, force = false) {
+  return api<MuseUsage>(`/api/admin/accounts/${accountId}/muse-usage${force ? '?force=1' : ''}`);
+}
+
+/** 同步本机 Muse 客户端令牌（裸 abraToken 或 native_credentials_v1 快照 JSON） */
+export function saveMuseAuth(accountId: number, content: string) {
+  return api<MuseUsage>(`/api/admin/accounts/${accountId}/muse-auth`, { method: 'PUT', body: { content } });
+}
+
+export function clearMuseAuth(accountId: number) {
+  return api<{ ok: true }>(`/api/admin/accounts/${accountId}/muse-auth`, { method: 'DELETE' });
+}
+
+/** 查询 GPT 订阅账号绑定的 ChatGPT 真实额度（服务端调用 chatgpt.com 用量接口） */
 export function getChatGptUsage(accountId: number, force = false) {
   return api<ChatGptUsage>(`/api/admin/accounts/${accountId}/chatgpt-usage${force ? '?force=1' : ''}`);
 }

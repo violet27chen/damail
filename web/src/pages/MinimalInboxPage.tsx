@@ -33,12 +33,16 @@ import {
   attachmentUrl,
   batchAction,
   clearChatGptAuth,
+  clearMuseAuth,
   getChatGptUsage,
+  getMuseUsage,
   saveChatGptAuth,
+  saveMuseAuth,
   type AccountSummary,
   type AccountVaultResponse,
   type ChatGptUsage,
   type ChatGptUsageWindow,
+  type MuseUsage,
   type Folder,
   type MessageDetail,
   type MinimalMessageItem,
@@ -268,10 +272,12 @@ export function MinimalInboxPage() {
   const [gptAuthSaving, setGptAuthSaving] = useState(false);
   const [gptAuthClearing, setGptAuthClearing] = useState(false);
   const [gptRefreshing, setGptRefreshing] = useState(false);
-  // Muse 订阅账号额度（手动维护，Muse 无公开余额接口）
-  const [museEditId, setMuseEditId] = useState<number | null>(null);
-  const [museEditYi, setMuseEditYi] = useState('');
-  const [museSaving, setMuseSaving] = useState(false);
+  // Muse 订阅账号的真实额度（同步本机客户端令牌后实时展示）
+  const [museAuthOpen, setMuseAuthOpen] = useState(false);
+  const [museAuthText, setMuseAuthText] = useState('');
+  const [museAuthSaving, setMuseAuthSaving] = useState(false);
+  const [museAuthClearing, setMuseAuthClearing] = useState(false);
+  const [museRefreshing, setMuseRefreshing] = useState(false);
   const inboxStickyBarRef = useRef<HTMLDivElement | null>(null);
 
   const [searchInput, setSearchInput] = useState(qParam);
@@ -351,6 +357,18 @@ export function MinimalInboxPage() {
     queryKey: ['chatgpt-usage', activeGptId],
     enabled: Boolean(activeGptId),
     queryFn: () => getChatGptUsage(activeGptId as number),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+
+  // 当前选中的 Muse 订阅账号：查询 Muse 官方真实周限额与充值余额，每 60 秒自动刷新
+  const activeMuseId = activeAccount?.museSubscription ? activeAccount.id : null;
+  const museUsageQuery = useQuery({
+    queryKey: ['muse-usage', activeMuseId],
+    enabled: Boolean(activeMuseId),
+    queryFn: () => getMuseUsage(activeMuseId as number),
     staleTime: 30_000,
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
@@ -1185,74 +1203,153 @@ export function MinimalInboxPage() {
     );
   };
 
-  const formatMuseQuota = (tokens: number) => {
-    const yi = tokens / 100_000_000;
-    if (zh) return `${Number.isInteger(yi) ? yi : yi.toFixed(2)} 亿 token`;
-    return `${(tokens / 1_000_000_000).toFixed(1)}B tokens`;
+  const openMuseAuthModal = () => {
+    setMuseAuthText('');
+    setMuseAuthOpen(true);
   };
-
-  const submitMuseQuota = async () => {
-    const id = museEditId;
-    if (id === null) return;
-    const yi = Number(museEditYi);
-    if (!Number.isFinite(yi) || yi < 0) {
-      message.warning(zh ? '请输入有效的额度数字' : 'Enter a valid quota number');
-      return;
-    }
-    setMuseSaving(true);
+  const refreshMuseUsage = async () => {
+    if (!activeMuseId) return;
+    setMuseRefreshing(true);
     try {
-      await api(`/api/admin/accounts/${id}`, {
-        method: 'PATCH',
-        body: { museQuotaTokens: Math.round(yi * 100_000_000) },
-      });
-      await qc.invalidateQueries({ queryKey: ['accounts'] });
-      void qc.invalidateQueries({ queryKey: ['admin-accounts'] });
-      message.success(zh ? 'Muse 额度已更新' : 'Muse quota updated');
-      setMuseEditId(null);
+      const usage = await getMuseUsage(activeMuseId, true);
+      qc.setQueryData(['muse-usage', activeMuseId], usage);
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     } finally {
-      setMuseSaving(false);
+      setMuseRefreshing(false);
+    }
+  };
+  const submitMuseAuth = async () => {
+    if (!activeMuseId) return;
+    const content = museAuthText.trim();
+    if (!content) {
+      message.warning(zh ? '请先粘贴 abraToken 或本机凭据快照' : 'Paste the abraToken or local credential snapshot first');
+      return;
+    }
+    setMuseAuthSaving(true);
+    try {
+      const usage = await saveMuseAuth(activeMuseId, content);
+      qc.setQueryData(['muse-usage', activeMuseId], usage);
+      if (usage.ok) {
+        message.success(zh ? '已同步，正在显示真实 Muse 额度' : 'Synced; showing real Muse usage');
+        setMuseAuthOpen(false);
+        setMuseAuthText('');
+      } else {
+        message.error(usage.error || (zh ? 'Muse 额度校验失败' : 'Muse quota check failed'));
+      }
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMuseAuthSaving(false);
+    }
+  };
+  const clearMuseToken = async () => {
+    if (!activeMuseId) return;
+    setMuseAuthClearing(true);
+    try {
+      await clearMuseAuth(activeMuseId);
+      qc.setQueryData<MuseUsage>(['muse-usage', activeMuseId], {
+        bound: false,
+        ok: false,
+        tierId: null,
+        tierName: null,
+        percentUsed: null,
+        resetsAt: null,
+        quotaStatus: null,
+        usageLabel: null,
+        usageFooter: null,
+        statusSubtitle: null,
+        topupBalance: null,
+        topupTotal: null,
+        topupLabel: null,
+        fetchedAt: null,
+        error: null,
+        authError: false,
+      });
+      message.success(zh ? '已清除 Muse 令牌' : 'Muse token cleared');
+      setMuseAuthOpen(false);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMuseAuthClearing(false);
     }
   };
 
   const renderMuseQuota = (a: AccountSummary) => {
-    if (!a.museSubscription || a.id !== activeAccount?.id) return null;
-    const tokens = a.museQuotaTokens;
+    if (!a.museSubscription || a.id !== activeMuseId) return null;
+    const usage = museUsageQuery.data;
+    const pct = usage?.ok && usage.percentUsed !== null ? usage.percentUsed : null;
+    const barColor = pct !== null && pct >= 90 ? '#dc2626' : pct !== null && pct >= 70 ? '#d97706' : '#2563eb';
     return (
       <div className="minimal-gpt-usage" onClick={(e) => e.stopPropagation()}>
         <div className="minimal-gpt-head">
           <span className="minimal-gpt-title">
             <RobotOutlined aria-hidden="true" />
             <span>{zh ? 'Muse 额度' : 'Muse quota'}</span>
+            {usage?.ok && usage.tierName && <span className="minimal-gpt-plan">{usage.tierName}</span>}
           </span>
           <span className="minimal-gpt-actions">
-            <Button
-              type="text"
-              size="small"
-              className="minimal-gpt-bind"
-              icon={<EditOutlined />}
-              onClick={() => {
-                setMuseEditId(a.id);
-                setMuseEditYi(tokens ? String(tokens / 100_000_000) : '');
-              }}
-            >
-              {zh ? '更新额度' : 'Update'}
+            {usage?.bound && (
+              <Button
+                type="text"
+                size="small"
+                className="minimal-gpt-refresh"
+                icon={<ReloadOutlined spin={museRefreshing || museUsageQuery.isFetching} />}
+                aria-label={zh ? '刷新 Muse 额度' : 'Refresh Muse quota'}
+                title={zh ? '刷新 Muse 额度' : 'Refresh Muse quota'}
+                onClick={() => void refreshMuseUsage()}
+              />
+            )}
+            <Button type="text" size="small" className="minimal-gpt-bind" onClick={openMuseAuthModal}>
+              {usage?.bound ? (zh ? '更新令牌' : 'Update token') : zh ? '同步本机令牌' : 'Sync local token'}
             </Button>
           </span>
         </div>
-        <div className="minimal-gpt-hint">
-          {tokens != null && tokens > 0 ? (
-            <strong>{formatMuseQuota(tokens)}</strong>
-          ) : zh ? (
-            '未填写额度'
-          ) : (
-            'No quota set'
-          )}
-        </div>
-        <div className="minimal-gpt-foot">
-          {zh ? 'Muse 无公开余额接口，额度需手动维护' : 'Muse has no public balance API; quota is maintained manually'}
-        </div>
+        {museUsageQuery.isPending ? (
+          <div className="minimal-gpt-hint">
+            <Spin size="small" /> <span>{zh ? '正在查询真实额度…' : 'Fetching real usage…'}</span>
+          </div>
+        ) : usage?.ok ? (
+          <>
+            <div className="minimal-gpt-windows">
+              <div className="minimal-gpt-window">
+                <div className="minimal-gpt-window-top">
+                  <span className="minimal-gpt-window-label">{usage.usageLabel || (zh ? '周限额' : 'Weekly limit')}</span>
+                  <span
+                    className={`minimal-gpt-window-pct${pct !== null && pct >= 90 ? ' is-danger' : pct !== null && pct >= 70 ? ' is-warn' : ' is-ok'}`}
+                  >
+                    {pct !== null ? `${pct}%` : ''}
+                  </span>
+                </div>
+                {pct !== null && (
+                  <div className="minimal-gpt-bar">
+                    <div className="minimal-gpt-bar-fill" style={{ width: `${pct}%`, background: barColor }} />
+                  </div>
+                )}
+                {usage.statusSubtitle && <div className="minimal-gpt-hint">{usage.statusSubtitle}</div>}
+              </div>
+              {usage.topupLabel && (
+                <div className="minimal-gpt-window">
+                  <div className="minimal-gpt-window-top">
+                    <span className="minimal-gpt-window-label">{usage.topupLabel}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="minimal-gpt-foot">
+              {usage.fetchedAt ? `${zh ? '更新于' : 'updated'} ${new Date(usage.fetchedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="minimal-gpt-hint">{usage?.error || (zh ? '未同步 Muse 本机令牌' : 'No Muse local token synced')}</div>
+            {a.museQuotaTokens ? (
+              <div className="minimal-gpt-foot">
+                {zh ? '手动记录额度' : 'Manual quota'}: {(a.museQuotaTokens / 100_000_000).toFixed(2)} {zh ? '亿 token' : 'B tokens'}
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
     );
   };
@@ -2012,28 +2109,35 @@ export function MinimalInboxPage() {
       </Modal>
 
       <Modal
-        open={museEditId !== null}
-        onCancel={() => setMuseEditId(null)}
+        open={museAuthOpen}
+        onCancel={() => setMuseAuthOpen(false)}
         footer={null}
-        title={zh ? '更新 Muse 额度' : 'Update Muse quota'}
-        width={420}
+        title={zh ? '同步 Muse 本机令牌' : 'Sync Muse local token'}
+        width={560}
       >
         <p className="minimal-gpt-modal-tip">
-          {zh ? '填写 Muse 账户显示的 Token 总额度（单位：亿 token）' : 'Enter total token quota shown in Muse (unit: 100M tokens)'}
+          {zh
+            ? '粘贴本机 Muse 客户端解出的 abraToken，或 native_credentials_v1 凭据快照 JSON。令牌会加密保存在服务端账号保险库，仅用于查询真实额度。'
+            : 'Paste the abraToken decrypted from the local Muse client, or the native_credentials_v1 snapshot JSON. The token is encrypted in the server vault and only used to query real usage.'}
         </p>
-        <Input
-          type="number"
-          min={0}
-          step="1"
-          value={museEditYi}
-          onChange={(e) => setMuseEditYi(e.target.value)}
-          placeholder={zh ? '例如 60 表示 60 亿 token' : 'e.g. 60 for 6B tokens'}
+        <Input.TextArea
+          value={museAuthText}
+          onChange={(e) => setMuseAuthText(e.target.value)}
+          rows={8}
+          spellCheck={false}
+          className="minimal-gpt-auth-input"
+          placeholder={zh ? '粘贴 abraToken 或本机凭据快照 JSON…' : 'Paste abraToken or local credential snapshot JSON…'}
         />
         <div className="minimal-gpt-modal-actions">
+          {museUsageQuery.data?.bound && (
+            <Button danger loading={museAuthClearing} onClick={() => void clearMuseToken()}>
+              {zh ? '清除令牌' : 'Clear token'}
+            </Button>
+          )}
           <span style={{ flex: 1 }} />
-          <Button onClick={() => setMuseEditId(null)}>{zh ? '取消' : 'Cancel'}</Button>
-          <Button type="primary" loading={museSaving} onClick={() => void submitMuseQuota()}>
-            {zh ? '保存' : 'Save'}
+          <Button onClick={() => setMuseAuthOpen(false)}>{zh ? '取消' : 'Cancel'}</Button>
+          <Button type="primary" loading={museAuthSaving} onClick={() => void submitMuseAuth()}>
+            {zh ? '保存并查询' : 'Save & check'}
           </Button>
         </div>
       </Modal>

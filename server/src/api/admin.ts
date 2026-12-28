@@ -42,9 +42,12 @@ import {
   getAllAccountVaultStatus,
   saveAccountVault,
   saveChatGptAuth,
+  saveMuseAuth,
+  parseMuseAuthInput,
   type AccountVaultFlags,
 } from '../services/account-vault.js';
 import { clearChatGptUsageCache, getChatGptUsage, parseChatGptAuthInput } from '../services/chatgpt-usage.js';
+import { clearMuseUsageCache, getMuseUsage } from '../services/muse-usage.js';
 import { parseTotpInput } from '../lib/totp.js';
 import { deleteAccountGeo, detectAccountGeo, detectAccountGeoBatch } from '../services/account-geo.js';
 
@@ -312,6 +315,47 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!existing) return c.json({ error: 'not found' }, 404);
     await saveChatGptAuth(id, null);
     clearChatGptUsageCache(id);
+    return c.json({ ok: true });
+  })
+  // 查询 Muse 订阅账号的真实额度（hatch-api.meta.ai/hatch/subscription）
+  .get('/accounts/:id/muse-usage', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, museSubscription: true } });
+    if (!existing) return c.json({ error: 'not found' }, 404);
+    if (!existing.museSubscription) {
+      return c.json({ error: L('该账号未标记为 Muse 订阅账号，请先在设置里勾选', 'This account is not marked as a Muse subscription; enable it in account settings first') }, 400);
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.json(await getMuseUsage(id, { force: c.req.query('force') === '1' }));
+  })
+  // 同步本机 Muse 客户端令牌（裸 abraToken 或 native_credentials_v1 快照 JSON）
+  .put('/accounts/:id/muse-auth', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
+    const parsed = z.object({ content: z.string().min(1).max(100_000) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: L('请粘贴 abraToken 或本机凭据快照', 'Paste the abraToken or local credential snapshot') }, 400);
+    const existing = await db.query.accounts.findFirst({ where: eq(accounts.id, id), columns: { id: true, museSubscription: true } });
+    if (!existing) return c.json({ error: 'not found' }, 404);
+    if (!existing.museSubscription) {
+      return c.json({ error: L('该账号未标记为 Muse 订阅账号，请先在设置里勾选', 'This account is not marked as a Muse subscription; enable it in account settings first') }, 400);
+    }
+    let auth;
+    try {
+      auth = parseMuseAuthInput(parsed.data.content);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+    await saveMuseAuth(id, auth);
+    clearMuseUsageCache(id);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await getMuseUsage(id, { force: true }));
+  })
+  .delete('/accounts/:id/muse-auth', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not found' }, 404);
+    await saveMuseAuth(id, null);
+    clearMuseUsageCache(id);
     return c.json({ ok: true });
   })
   .put('/accounts/order', async (c) => {
