@@ -178,6 +178,8 @@ export const assistantRoutes = new Hono<AppEnv>()
       // 模型配置有问题时交给 runAssistant 报错，这里只是不缓存
     }
 
+    // 反向代理（nginx）默认会缓冲响应，小分块会攒到结束才发给浏览器；显式关闭缓冲才有真流式
+    c.header('X-Accel-Buffering', 'no');
     return streamSSE(c, async (stream) => {
       const ac = new AbortController();
       stream.onAbort(() => ac.abort());

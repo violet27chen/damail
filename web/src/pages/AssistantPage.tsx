@@ -8,7 +8,6 @@ import {
   MoreOutlined,
   PlusOutlined,
   RedoOutlined,
-  RobotOutlined,
   SendOutlined,
   StopOutlined,
   ThunderboltOutlined,
@@ -497,7 +496,7 @@ export function AssistantPage() {
   const welcome = (
     <div className="agent-welcome">
       <div className="agent-welcome-icon" aria-hidden="true">
-        <RobotOutlined />
+        <MailOutlined />
       </div>
       <h1 className="agent-welcome-title">{username ? `${greeting()}，${username}` : greeting()}</h1>
       {needBetterModel && (
@@ -526,7 +525,9 @@ export function AssistantPage() {
       <aside className={`agent-side${sideOpen ? ' is-open' : ''}`} aria-label={zh ? '会话列表' : 'Conversations'}>
         <div className="agent-side-head">
           <span className="agent-side-title">
-            <RobotOutlined />
+            <span className="agent-brand-logo" aria-hidden="true">
+              <MailOutlined />
+            </span>
             {t.assistant.title}
           </span>
           <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => { newChat(); setSideOpen(false); }}>

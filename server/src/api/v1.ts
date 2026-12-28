@@ -489,6 +489,8 @@ export const v1Routes = new Hono<AppEnv>()
     const expected = c.req.query('userId');
     if (expected !== undefined && expected !== String(c.var.auth.userId)) return c.body(null, 409);
     const previews = c.var.auth.kind === 'session' && c.req.query('inbox') === '1';
+    // 反向代理（nginx）默认会缓冲响应，事件流需要显式关闭缓冲
+    c.header('X-Accel-Buffering', 'no');
     return streamSSE(c, async (stream) => {
       const queue: HubEvent[] = [];
       let wake: (() => void) | null = null;
