@@ -403,7 +403,7 @@ export function AssistantPage() {
       <div key={i} className="agent-msg is-ai">
         <div className="agent-ai-main">
           {m.thinking && <ThinkingBlock text={m.thinking} ms={m.thinkingMs} active={thinkingActive} />}
-          {steps.length > 0 && <ToolChain steps={steps} active={streaming} onOpenDrafts={() => navigate('/')} />}
+          {steps.length > 0 && <ToolChain steps={steps} active={streaming} autoExpand onOpenDrafts={() => navigate('/')} />}
           {idle && (
             <div className="agent-pending">
               <span className="assistant-dots">

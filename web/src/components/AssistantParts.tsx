@@ -21,7 +21,7 @@ import XMarkdown from '@ant-design/x-markdown';
 import { useQueries } from '@tanstack/react-query';
 import { Alert, Button, Flex, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type MessageDetail } from '../api';
 import { useIsCoarsePointer } from '../hooks/viewport';
 import { greeting } from '../lib/format';
@@ -111,18 +111,55 @@ function DraftLink({ onClick }: { onClick: () => void }) {
 }
 
 /** 工具调用：一行摘要，进行中显示当前步骤；点开是紧凑的步骤列表，每步一行（名称 + 结果） */
-export function ToolChain({ steps, active, onOpenDrafts }: { steps: Step[]; active: boolean; onOpenDrafts: () => void }) {
+export function ToolChain({
+  steps,
+  active,
+  onOpenDrafts,
+  autoExpand = false,
+}: {
+  steps: Step[];
+  active: boolean;
+  onOpenDrafts: () => void;
+  /** 默认展开并跟随最新步骤：新步骤到达自动展开并滚到最新一条，用户手动收起后不打扰 */
+  autoExpand?: boolean;
+}) {
   const running = steps.some((s) => s.status === 'running');
   const failed = steps.filter((s) => s.status === 'error' && !isStopped(s)).length;
   const drafts = steps.filter((s) => s.draftId).length;
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(autoExpand || active);
+  const manualRef = useRef(false);
+  const listRef = useRef<HTMLOListElement>(null);
+  const prevCount = useRef(steps.length);
+  const prevActive = useRef(active);
+  useEffect(() => {
+    if (!autoExpand) return;
+    const started = active && !prevActive.current;
+    prevActive.current = active;
+    const changed = steps.length !== prevCount.current;
+    prevCount.current = steps.length;
+    if ((started || changed) && !manualRef.current) setExpanded(true);
+  }, [active, steps.length, autoExpand]);
+  useEffect(() => {
+    if (!autoExpand || !expanded) return;
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [steps, expanded, autoExpand]);
   const current = steps.findLast((s) => s.status === 'running');
   const title = running ? `${current?.label ?? t.assistant.processing}…` : t.assistant.stepsDone(steps.length, failed);
 
   return (
     <div className="assistant-chain">
       <Flex align="center" gap={8} wrap>
-        <button type="button" className="assistant-chain-head" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <button
+          type="button"
+          className="assistant-chain-head"
+          aria-expanded={expanded}
+          onClick={() => {
+            const next = !expanded;
+            if (autoExpand) manualRef.current = !next;
+            setExpanded(next);
+          }}
+        >
           {running ? <LoadingOutlined /> : <ToolOutlined />}
           <span className={running ? 'assistant-chain-title blink' : 'assistant-chain-title'}>{title}</span>
           <RightOutlined className="assistant-chain-caret" />
@@ -136,9 +173,9 @@ export function ToolChain({ steps, active, onOpenDrafts }: { steps: Step[]; acti
         )}
       </Flex>
       {expanded && (
-        <ol className="assistant-steps">
+        <ol className={`assistant-steps${autoExpand ? ' is-auto' : ''}`} ref={listRef}>
           {steps.map((s) => (
-            <li key={s.id} className={`assistant-step${s.status === 'error' && !isStopped(s) ? ' error' : ''}`}>
+            <li key={s.id} className={`assistant-step${s.status === 'error' && !isStopped(s) ? ' error' : ''}${s.status === 'running' ? ' is-running' : ''}`}>
               <StepIcon step={s} />
               <span className="assistant-step-label" title={s.label}>
                 {s.label}

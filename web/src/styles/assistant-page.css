@@ -442,6 +442,17 @@
   color: #94a3b8;
 }
 
+/* 自动展开的工具列表：跟随最新步骤滚动，正在执行的一行高亮 */
+.assistant-steps.is-auto {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.assistant-steps.is-auto .assistant-step.is-running .assistant-step-label {
+  color: #2563eb;
+  font-weight: 600;
+}
+
 .agent-user-edit,
 .agent-reply-edit {
   display: flex;
