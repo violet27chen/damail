@@ -20,6 +20,7 @@ import './services/notify.js';
 import './services/pipeline.js';
 import { startReports, stopReports } from './services/reports.js';
 import { startOutbox, stopOutbox } from './services/send.js';
+import { startTranslatePrecache, stopTranslatePrecache } from './services/translate.js';
 import { syncEngine } from './sync/engine.js';
 import { closeImapWriters } from './sync/imap-writer.js';
 
@@ -44,6 +45,7 @@ await syncEngine.start();
 await startOutbox();
 await startJobs();
 startReports();
+startTranslatePrecache();
 startFollowUps();
 startAccountGeoRefresh();
 startSubscriptionAutoRefresh();
@@ -81,6 +83,7 @@ async function shutdown(signal: string) {
   stopOutbox();
   stopJobs();
   stopReports();
+  stopTranslatePrecache();
   stopFollowUps();
   stopAccountGeoRefresh();
   stopSubscriptionAutoRefresh();

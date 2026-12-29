@@ -28,6 +28,7 @@ import { appUrl, notifyChannel, type EventName, type Notice } from './notify.js'
 import { listRules, ruleMatches } from './rules.js';
 import { allLabelIds, applyAiLabels, messageLabelIds, promptLabels } from './labels.js';
 import { aiSecurityFacts, ensureSecurity, guardInsight, resolveFor, SAFE_REPORT } from './security.js';
+import { queuePreTranslate } from './translate.js';
 import type { ResolvedSecurity, SecurityReport, SecurityVerdict } from '../lib/phishing.js';
 
 const ALL = { accountIds: null };
@@ -386,12 +387,26 @@ async function processMessage(m: Message, payload: Record<string, unknown>, last
     setTimeout(() => inflightNotified.delete(m.id), 60_000).unref();
   }
   if (already.size) result.notifiedByCopy = [...already];
+
+  // 4. 预缓存翻译：新到的近期邮件提前在后台翻好，打开邮件时直接显示译文不用等模型
+  if (!payload.reanalyze && !junk && isRecentMessage(m.date)) {
+    try {
+      const special = await folderSpecialUse(m.folderId);
+      if (special !== '\\Trash') await queuePreTranslate(m.id);
+    } catch (err) {
+      console.warn(`[translate] 邮件 ${m.id} 预翻译排队失败`, errorMessage(err));
+    }
+  }
   return result;
 }
 
-async function inJunk(folderId: number) {
+async function folderSpecialUse(folderId: number) {
   const f = await db.query.folders.findFirst({ columns: { specialUse: true }, where: eq(folders.id, folderId) });
-  return f?.specialUse === '\\Junk';
+  return f?.specialUse ?? null;
+}
+
+async function inJunk(folderId: number) {
+  return (await folderSpecialUse(folderId)) === '\\Junk';
 }
 
 /** 桌面通知和自动化使用相同的时间窗口，移回收件箱的旧邮件不触发。 */

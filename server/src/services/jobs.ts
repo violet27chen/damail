@@ -10,7 +10,7 @@ const handlers = new Map<string, { run: Handler; maxAttempts: number }>();
 const TICK_MS = 1000;
 const CONCURRENCY = 4;
 // 调 AI 的任务单个可能跑几十秒：最多占 CONCURRENCY - 1 个槽，推送等短任务总有一个槽可用
-const SLOW_TYPES = ['process_message', 'suggest_labels'];
+const SLOW_TYPES = ['process_message', 'suggest_labels', 'translate_message'];
 const SLOW_CONCURRENCY = CONCURRENCY - 1;
 const KEEP_DAYS = 14;
 
@@ -89,7 +89,7 @@ async function claim(slow: boolean, limit: number) {
     .update(jobs)
     .set({ status: 'running', attempts: sql`${jobs.attempts} + 1` })
     .where(
-      sql`${jobs.id} IN (SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND ${match} ORDER BY run_at, id LIMIT ${limit} FOR UPDATE SKIP LOCKED)`,
+      sql`${jobs.id} IN (SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND ${match} ORDER BY (type = 'process_message') DESC, run_at, id LIMIT ${limit} FOR UPDATE SKIP LOCKED)`,
     )
     .returning()
     .catch((err) => (console.warn('[jobs] 领取任务失败', err), []));

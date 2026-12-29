@@ -1,15 +1,17 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { isTag, isText, type AnyNode, type Text } from 'domhandler';
 import { convert as htmlToText } from 'html-to-text';
 import { parseDocument } from 'htmlparser2';
 import { z } from 'zod';
 import { db } from '../db/index.js';
-import { messages, messageTranslations, type MessageTranslation } from '../db/schema.js';
+import { folders, jobs, messages, messageTranslations, type Message, type MessageTranslation } from '../db/schema.js';
 import { L } from '../i18n/index.js';
 import { prompt } from './catalog.js';
-import { checkAiBudget } from './ai-budget.js';
+import { AiBudgetExceeded, checkAiBudget } from './ai-budget.js';
 import { ActionError } from './actions.js';
 import { generateJson, getAiSettings, getTranslateAiConfig } from './ai.js';
+import { isIgnoredSql } from './contacts.js';
+import { enqueue, registerJob } from './jobs.js';
 import { inScope, type Scope } from './mail.js';
 import { errorMessage } from '../lib/db-errors.js';
 
@@ -193,17 +195,10 @@ async function translateHtml(cfg: TranslateConfig, subject: string, html: string
   };
 }
 
-/** 翻译一封邮件并保存；已经翻译过的直接返回，force 时重新翻译 */
-export async function translateMessage(scope: Scope, messageId: number, opts: { force?: boolean; budgetConfirmed?: boolean } = {}) {
-  const m = await db.query.messages.findFirst({ where: eq(messages.id, messageId) });
-  if (!m || !inScope(scope, m.accountId)) return null;
-  const cfg = await getTranslateAiConfig();
-  if (!opts.force) {
-    const saved = await db.query.messageTranslations.findFirst({
-      where: and(eq(messageTranslations.messageId, m.id), eq(messageTranslations.language, cfg.language)),
-    });
-    if (saved) return brief(saved);
-  }
+// 同一封邮件同一目标语言同时只跑一次翻译：后台预缓存和用户打开邮件可能同时触发
+const inflight = new Map<string, Promise<TranslationBrief | null>>();
+
+async function runTranslation(m: Message, cfg: TranslateConfig, opts: { budgetConfirmed?: boolean }) {
   if (!cfg.enabled) throw new ActionError(L('AI 未启用，请先在「智能 › 模型配置」里启用', 'AI is not enabled. Turn it on under AI › Models'), 400);
   if (!cfg.apiKey) throw new ActionError(L('翻译用的渠道还没有 API Key', 'The translation channel has no API key'), 400);
 
@@ -216,3 +211,132 @@ export async function translateMessage(scope: Scope, messageId: number, opts: { 
     .onConflictDoUpdate({ target: [messageTranslations.messageId, messageTranslations.language], set: row });
   return brief(row);
 }
+
+/** 翻译一封邮件并保存；已经翻译过的直接返回，force 时重新翻译 */
+export async function translateMessage(scope: Scope, messageId: number, opts: { force?: boolean; budgetConfirmed?: boolean } = {}) {
+  const m = await db.query.messages.findFirst({ where: eq(messages.id, messageId) });
+  if (!m || !inScope(scope, m.accountId)) return null;
+  const cfg = await getTranslateAiConfig();
+  if (opts.force) return runTranslation(m, cfg, opts);
+
+  const saved = await db.query.messageTranslations.findFirst({
+    where: and(eq(messageTranslations.messageId, m.id), eq(messageTranslations.language, cfg.language)),
+  });
+  if (saved) return brief(saved);
+
+  const key = `${m.id}:${cfg.language}`;
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  const task = runTranslation(m, cfg, opts).finally(() => {
+    if (inflight.get(key) === task) inflight.delete(key);
+  });
+  inflight.set(key, task);
+  return task;
+}
+
+// 预缓存翻译：新邮件入站和定时扫描把译文提前生成好，打开邮件直接命中缓存，不用等模型
+const ALL: Scope = { accountIds: null };
+const TRANSLATE_JOB = 'translate_message';
+// 只预先翻译收件箱里最近这些天的邮件；更早的打开时仍会按需翻译
+const PRECACHE_DAYS = 7;
+const PRECACHE_BATCH = 30;
+const PRECACHE_INTERVAL_MS = 2 * 60_000;
+const IN_INBOX = sql`(${folders.specialUse} = '\\Inbox' OR upper(${folders.path}) = 'INBOX')`;
+const hasActiveTranslateJob = sql`EXISTS (SELECT 1 FROM jobs WHERE jobs.type = ${TRANSLATE_JOB} AND jobs.status IN ('queued', 'running') AND (jobs.payload->>'messageId')::bigint = ${messages.id})`;
+
+/** 翻译未启用或渠道没有 Key 时不排队，免得队列里堆无用任务 */
+async function translationReady() {
+  const cfg = await getTranslateAiConfig();
+  return cfg.enabled && cfg.apiKey ? cfg : null;
+}
+
+/** 新邮件处理完后调用：近期收件箱邮件提前翻译，已有译文或已在排队时跳过 */
+export async function queuePreTranslate(messageId: number) {
+  const cfg = await translationReady();
+  if (!cfg) return false;
+  const saved = await db.query.messageTranslations.findFirst({
+    columns: { messageId: true },
+    where: and(eq(messageTranslations.messageId, messageId), eq(messageTranslations.language, cfg.language)),
+  });
+  if (saved) return false;
+  const active = await db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.type, TRANSLATE_JOB),
+        inArray(jobs.status, ['queued', 'running']),
+        sql`(${jobs.payload}->>'messageId')::bigint = ${messageId}`,
+      ),
+    )
+    .limit(1);
+  if (active.length) return false;
+  await enqueue(TRANSLATE_JOB, { messageId });
+  return true;
+}
+
+/** 扫描收件箱里近期还没译文的邮件，补排队预翻译；每次只排一小批，由定时器反复执行 */
+export async function backfillTranslations(limit = PRECACHE_BATCH) {
+  const cfg = await translationReady();
+  if (!cfg) return { queued: 0 };
+  const rows = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .innerJoin(folders, eq(folders.id, messages.folderId))
+    .leftJoin(messageTranslations, and(eq(messageTranslations.messageId, messages.id), eq(messageTranslations.language, cfg.language)))
+    .where(
+      and(
+        isNull(messageTranslations.messageId),
+        IN_INBOX,
+        gte(messages.date, new Date(Date.now() - PRECACHE_DAYS * 86400_000)),
+        sql`(coalesce(${messages.htmlBody}, '') <> '' OR coalesce(${messages.textBody}, '') <> '')`,
+        not(isIgnoredSql(sql`${messages.fromAddress}`)),
+        sql`NOT (${hasActiveTranslateJob})`,
+      ),
+    )
+    .orderBy(desc(messages.date))
+    .limit(Math.min(limit, 100));
+  // 稍微延后一点执行，让新邮件的分析任务先跑
+  for (const r of rows) await enqueue(TRANSLATE_JOB, { messageId: r.id }, 3000);
+  return { queued: rows.length };
+}
+
+let precacheTimer: NodeJS.Timeout | null = null;
+let precacheFirst: NodeJS.Timeout | null = null;
+
+export function startTranslatePrecache() {
+  const scan = () =>
+    void backfillTranslations()
+      .then((r) => r.queued && console.log(`[translate] 预缓存排队 ${r.queued} 封邮件`))
+      .catch((err) => console.warn('[translate] 预缓存扫描失败', errorMessage(err)));
+  precacheFirst = setTimeout(scan, 15_000);
+  precacheFirst.unref?.();
+  precacheTimer = setInterval(scan, PRECACHE_INTERVAL_MS);
+  precacheTimer.unref?.();
+}
+
+export function stopTranslatePrecache() {
+  if (precacheFirst) clearTimeout(precacheFirst);
+  if (precacheTimer) clearInterval(precacheTimer);
+  precacheFirst = null;
+  precacheTimer = null;
+}
+
+registerJob(
+  TRANSLATE_JOB,
+  async (payload) => {
+    const messageId = Number(payload.messageId);
+    if (!Number.isFinite(messageId)) return { skipped: 'bad messageId' };
+    const cfg = await translationReady();
+    if (!cfg) return { skipped: '翻译未启用' };
+    try {
+      const res = await translateMessage(ALL, messageId, { budgetConfirmed: payload.budgetConfirmed === true });
+      return res ? { translated: true, language: res.language, model: res.model } : { skipped: '邮件已不存在' };
+    } catch (err) {
+      if (err instanceof AiBudgetExceeded) return { skipped: 'budget_paused' };
+      console.warn(`[translate] 预缓存邮件 ${messageId} 失败：${errorMessage(err)}`);
+      return { error: errorMessage(err) };
+    }
+  },
+  2,
+);
