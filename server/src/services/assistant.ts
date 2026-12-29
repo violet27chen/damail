@@ -47,6 +47,12 @@ export type AssistantEvent =
 const MAX_ROUNDS = 8;
 const BODY_LIMIT = 6000;
 
+/** 「关闭思考」档位在 Ollama 上要切换到的非思考模型（思考模型无法用参数关掉思考） */
+const NO_THINK_MODEL: Record<string, string> = {
+  'qwen3:30b-a3b': 'qwen3:30b-a3b-instruct-2507-q4_K_M',
+  'qwen3:30b-a3b-nothink': 'qwen3:30b-a3b-instruct-2507-q4_K_M',
+};
+
 // ---- 工具 ----
 
 const tools = {
@@ -459,6 +465,10 @@ export async function runAssistant(
     ...(await getAssistantAiConfig(override)),
     session: `assistant:${opts.conversationId ?? randomUUID()}`,
   };
+  // Ollama 上的 qwen3 思考模型不支持 think=false（模板固定输出思考），选「关闭思考」时切到同规格非思考模型
+  if (c.effort === 'off' && isOllamaChannel(c)) {
+    c.model = NO_THINK_MODEL[c.model] ?? c.model;
+  }
   if (!c.enabled) throw new AiError(L('AI 未启用，请先在「模型配置」里配置模型', 'AI is not enabled. Configure a model under Models first'));
   emit({ type: 'model', model: c.model, channelName: c.channelName });
   const system = await systemPrompt();
@@ -646,9 +656,6 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
           // 让流的最后一块带上用量
           stream_options: { include_usage: true },
           ...(thinkingEffort(c.effort) ? { reasoning_effort: thinkingEffort(c.effort) } : {}),
-          ...(c.effort === 'off' && isOllamaChannel(c)
-            ? { extra_body: { chat_template_kwargs: { enable_thinking: false }, think: false } }
-            : {}),
         },
         { signal },
       );
