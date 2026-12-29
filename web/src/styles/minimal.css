@@ -352,42 +352,90 @@
   border-radius: 10px;
 }
 
-/* 单邮箱视图：顶部下拉选择框切换邮箱（含全部邮箱），下方展示当前邮箱信息与邮件 */
+/* 单邮箱视图：顶部突出展示邮箱切换栏（含全部邮箱），下方高对比度展示当前选中邮箱信息 */
 .minimal-mailbox-switcher {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fbff 55%, #ffffff 100%);
+  border: 1.5px solid #93c5fd;
   border-radius: 16px;
-  padding: 14px 18px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  padding: 16px 20px;
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   box-sizing: border-box;
+}
+
+.minimal-mailbox-switcher.is-vip {
+  background: linear-gradient(135deg, #fffbeb 0%, #fffdf5 55%, #ffffff 100%);
+  border-color: #f59e0b;
+  box-shadow: 0 4px 16px rgba(217, 119, 6, 0.12);
 }
 
 .minimal-switcher-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .minimal-switcher-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
-  color: #475569;
   flex: none;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+}
+
+.minimal-mailbox-switcher.is-vip .minimal-switcher-label {
+  background: #d97706;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.28);
+}
+
+.minimal-switcher-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.26);
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .minimal-mailbox-select {
-  flex: 0 1 460px;
+  flex: 1 1 360px;
   min-width: 240px;
-  max-width: 100%;
+  max-width: 560px;
 }
 
 .minimal-mailbox-select .ant-select-selector {
-  border-radius: 10px !important;
-  font-weight: 600;
+  border-radius: 12px !important;
+  border: 1.5px solid #3b82f6 !important;
+  background: #ffffff !important;
+  font-weight: 700;
+  font-size: 14.5px;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.08);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.minimal-mailbox-select:hover .ant-select-selector,
+.minimal-mailbox-select.ant-select-focused .ant-select-selector {
+  border-color: #1d4ed8 !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16) !important;
+}
+
+.minimal-mailbox-switcher.is-vip .minimal-mailbox-select .ant-select-selector {
+  border-color: #d97706 !important;
 }
 
 .minimal-mailbox-select .ant-select-selection-item {
@@ -396,9 +444,17 @@
   min-width: 0;
 }
 
+.minimal-switcher-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
 .minimal-switcher-hint {
   font-size: 12px;
-  color: #94a3b8;
+  color: #64748b;
 }
 
 .minimal-mailbox-option {
@@ -474,24 +530,67 @@
 }
 
 .minimal-current-account .minimal-account-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  box-shadow: none;
-  padding: 12px 14px;
+  background: #ffffff;
+  border: 2px solid #2563eb;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.12);
+  padding: 15px 18px 15px 22px;
 }
 
 .minimal-current-account .minimal-account-card:hover {
-  background: #f8fafc;
-  border-color: #e2e8f0;
-  box-shadow: none;
+  background: #ffffff;
+  border-color: #1d4ed8;
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.16);
+}
+
+.minimal-current-account .minimal-account-card.is-vip {
+  border-color: #d97706;
+  background: linear-gradient(135deg, #fffbeb 0%, #ffffff 70%);
+  box-shadow: 0 6px 18px rgba(217, 119, 6, 0.16);
+}
+
+.minimal-current-account .minimal-account-card.is-vip:hover {
+  border-color: #b45309;
+  box-shadow: 0 6px 20px rgba(217, 119, 6, 0.22);
+}
+
+.minimal-current-account .minimal-account-email {
+  font-size: 18px;
+  font-weight: 800;
+  color: #1d4ed8;
+  letter-spacing: -0.01em;
+}
+
+.minimal-current-account .minimal-account-card.is-vip .minimal-account-email {
+  color: #92400e;
 }
 
 .minimal-current-account .minimal-account-active-tag {
-  display: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.minimal-current-account .minimal-account-card.is-vip .minimal-account-active-tag {
+  background: #fef3c7;
+  color: #b45309;
 }
 
 .minimal-current-account .minimal-account-select {
   cursor: default;
+}
+
+@media (max-width: 640px) {
+  .minimal-current-account .minimal-account-email {
+    font-size: 15.5px;
+  }
+  .minimal-switcher-quick-actions {
+    margin-left: 0;
+  }
 }
 
 /* VIP 账号的 GPT 额度（5 小时窗口 + 每周窗口） */

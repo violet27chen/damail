@@ -18,6 +18,7 @@ import {
   SafetyCertificateOutlined,
   SearchOutlined,
   SettingOutlined,
+  SwapOutlined,
   TagOutlined,
   TranslationOutlined,
 } from '@ant-design/icons';
@@ -1598,16 +1599,25 @@ export function MinimalInboxPage() {
           </div>
         </section>
       )}
-      {/* 单邮箱视图：顶部下拉选择框切换邮箱（含全部邮箱），默认随机选中一个邮箱；下方展示当前邮箱信息与邮件 */}
-      <section className="minimal-mailbox-switcher" aria-label={zh ? '切换邮箱' : 'Switch mailbox'}>
+      {/* 单邮箱视图：顶部突出展示邮箱切换栏（含全部邮箱），默认随机选中一个邮箱；下方高对比度展示当前邮箱信息与邮件 */}
+      <section
+        className={`minimal-mailbox-switcher${!isAll && activeAccount?.vip ? ' is-vip' : ''}`}
+        aria-label={zh ? '切换邮箱' : 'Switch mailbox'}
+      >
         <div className="minimal-switcher-row">
-          <span className="minimal-switcher-label">{zh ? '当前邮箱' : 'Mailbox'}</span>
+          <span className="minimal-switcher-label">
+            <SwapOutlined aria-hidden="true" />
+            <span>{zh ? '切换邮箱' : 'Switch'}</span>
+            {accountList.length > 0 && (
+              <span className="minimal-switcher-count">{accountList.length}</span>
+            )}
+          </span>
           <Select
             className="minimal-mailbox-select"
             size="large"
             showSearch
             value={!accountParam ? undefined : isAll ? 'all' : activeAccount ? String(activeAccount.id) : 'all'}
-            placeholder={zh ? '正在随机选择邮箱…' : 'Picking a mailbox…'}
+            placeholder={zh ? '点击搜索或切换邮箱…' : 'Search or switch mailbox…'}
             filterOption={(input, option) =>
               String((option as { search?: string } | undefined)?.search ?? '')
                 .toLowerCase()
@@ -1620,11 +1630,33 @@ export function MinimalInboxPage() {
             }}
             popupMatchSelectWidth={false}
           />
-          {activeAccount && !isAll && (
-            <span className="minimal-switcher-hint">
-              {zh ? '下方显示该邮箱的邮件，点开即可查看正文' : 'Messages of this mailbox are shown below'}
-            </span>
-          )}
+          <div className="minimal-switcher-quick-actions">
+            {multipleAccounts && (
+              <Button
+                size="middle"
+                type={isAll ? 'primary' : 'default'}
+                icon={<InboxOutlined />}
+                onClick={() => setAccount('all')}
+              >
+                {zh ? '全部邮箱' : 'All mailboxes'}
+              </Button>
+            )}
+            {activeAccount && !isAll && multipleAccounts && (
+              <Button
+                size="middle"
+                icon={<SwapOutlined />}
+                onClick={() => {
+                  const others = accountList.filter((a) => a.id !== activeAccount.id);
+                  if (others.length > 0) {
+                    const next = others[Math.floor(Math.random() * others.length)];
+                    if (next) setAccount(next.id);
+                  }
+                }}
+              >
+                {zh ? '换一个' : 'Switch'}
+              </Button>
+            )}
+          </div>
         </div>
         {!isAll && activeAccount && (
           <div className="minimal-current-account">{renderAccountCard(activeAccount)}</div>
