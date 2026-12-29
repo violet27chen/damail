@@ -110,6 +110,7 @@ export function HeroSmsPage() {
     queryFn: () => api<{ countries: CountryMeta[]; services: ServiceMeta[] }>('/api/admin/herosms/catalog'),
     enabled: usable,
     staleTime: 30 * 60_000,
+    retry: false,
   });
 
   const offers = useQuery({
@@ -121,6 +122,7 @@ export function HeroSmsPage() {
     },
     enabled: usable,
     staleTime: 30_000,
+    retry: false,
   });
 
   const active = useQuery({
@@ -128,6 +130,7 @@ export function HeroSmsPage() {
     queryFn: () => api<{ rows: Activation[] }>('/api/admin/herosms/activations'),
     enabled: usable,
     refetchInterval: 15_000,
+    retry: false,
   });
 
   const history = useQuery({
@@ -135,6 +138,7 @@ export function HeroSmsPage() {
     queryFn: () => api<{ rows: HistoryRow[]; totals: { sum?: number; successCount?: number } }>('/api/admin/herosms/history'),
     enabled: usable && activeTab === 'history',
     staleTime: 30_000,
+    retry: false,
   });
 
   const countryNameMap = useMemo(() => {

@@ -804,10 +804,18 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     notifyServerDown();
     throw err;
   }
-  // 网关在后端还没就绪时返回 502/503/504，同样按更新中处理
-  if (res.status === 502 || res.status === 503 || res.status === 504) notifyServerDown();
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? t.common.requestFailed(res.status), res.status);
+  const contentType = res.headers.get('content-type') ?? '';
+  const isJson = contentType.includes('application/json');
+  const data = isJson ? await res.json().catch(() => ({})) : {};
+  // 只有网关在后端未就绪时返回的非 JSON 502/503/504（或不含业务 error 字段）才按更新中处理；
+  // 后端正常返回的上游错误（如 IMAP/HeroSMS 502、AI 队列满 503）直接抛 ApiError，避免触发「系统更新中」刷新死循环
+  if (
+    (res.status === 502 || res.status === 503 || res.status === 504) &&
+    (!isJson || typeof (data as { error?: unknown }).error !== 'string')
+  ) {
+    notifyServerDown();
+  }
+  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? t.common.requestFailed(res.status), res.status);
   return data as T;
 }
 
