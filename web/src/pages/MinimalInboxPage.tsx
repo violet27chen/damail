@@ -1975,36 +1975,60 @@ function MinimalDetailCard({
   const [override, setOverride] = useState<Translation | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [autoError, setAutoError] = useState<string | null>(null);
+  const detailIdRef = useRef(detail.id);
+  detailIdRef.current = detail.id;
+  const loadingRef = useRef(false);
+  const autoTriedRef = useRef<number | null>(null);
 
   useEffect(() => {
     setOverride(null);
     setShowOriginal(false);
+    setAutoError(null);
+    autoTriedRef.current = null;
   }, [detail.id]);
 
   const translation = override ?? detail.translation ?? null;
   const showingTranslation = Boolean(translation && !showOriginal);
   const detailCopied = copiedKey === `email:${detail.accountEmail}`;
 
-  const translate = async (force = false) => {
-    if (loading) return;
+  const translate = async (force = false, opts?: { silent?: boolean }) => {
+    const id = detail.id;
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
+    setAutoError(null);
     try {
-      const result = await api<Translation>(`/api/v1/messages/${detail.id}/translate`, {
+      const result = await api<Translation>(`/api/v1/messages/${id}/translate`, {
         method: "POST",
         body: { force },
       });
-      setOverride(result);
-      setShowOriginal(false);
       cacheTranslation(qc, detail, result);
-      qc.setQueryData<MessageDetail>(["minimal-message", detail.id], (old) =>
+      qc.setQueryData<MessageDetail>(["minimal-message", id], (old) =>
         old ? { ...old, translation: result } : old,
       );
+      // 翻译过程中切到别的邮件时不要把结果写到新邮件上
+      if (detailIdRef.current === id) {
+        setOverride(result);
+        setShowOriginal(false);
+      }
     } catch (err) {
-      toast.error((err as Error).message);
+      if (detailIdRef.current !== id) return;
+      if (opts?.silent) setAutoError((err as Error).message);
+      else toast.error((err as Error).message);
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   };
+
+  // 打开邮件自动翻译：没有译文就立刻请求并直接显示译文，不用手动点「翻译」
+  useEffect(() => {
+    if (detail.translation || override || loading) return;
+    if (autoTriedRef.current === detail.id) return;
+    autoTriedRef.current = detail.id;
+    void translate(false, { silent: true });
+  }, [detail.id, detail.translation, loading]);
 
   return (
     <article className="minimal-detail-card">
@@ -2088,6 +2112,14 @@ function MinimalDetailCard({
         </div>
       )}
       <div className="minimal-detail-body">
+        {autoError && !translation && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 10 }}
+            message={zh ? `自动翻译失败：${autoError}` : `Auto-translation failed: ${autoError}`}
+          />
+        )}
         {showingTranslation &&
           translation &&
           (detail.html?.match(/<img\b/gi)?.length ?? 0) >= 2 &&
@@ -2104,7 +2136,12 @@ function MinimalDetailCard({
               }
             />
           )}
-        {showingTranslation && translation ? (
+        {loading && !translation ? (
+          <div className="minimal-detail-translating">
+            <Spin size="small" />
+            <span>{zh ? "正在翻译…" : "Translating…"}</span>
+          </div>
+        ) : showingTranslation && translation ? (
           <TranslationView
             message={detail}
             translation={translation}

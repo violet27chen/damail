@@ -1908,6 +1908,17 @@ textarea.minimal-gpt-auth-input {
   background: #ffffff;
 }
 
+/* 打开邮件自动翻译时的占位，避免先闪一下原文 */
+.minimal-detail-translating {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  color: #6b7280;
+  font-size: 13px;
+}
+
 .minimal-settings-card {
   background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.07);
