@@ -81,7 +81,7 @@ function guardedLookup(hostname: string, options: dns.LookupOptions, cb: LookupC
 
 export type SafeRequest = {
   url: string | URL;
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST';
   headers?: Record<string, string>;
   // 二进制请求体（如加密后的 Web Push 消息）直接发送
   body?: string | Buffer;

@@ -1,4 +1,4 @@
-import { GiftOutlined, InboxOutlined, MailOutlined, PhoneOutlined, QqOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
+import { GiftOutlined, InboxOutlined, MailOutlined, QqOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Flex, Spin } from 'antd';
 import { Suspense } from 'react';
@@ -18,8 +18,7 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
   const inFreeAi = pathname === '/free-ai';
   const inAssistant = pathname === '/assistant';
   const inQqBot = pathname === '/qqbot';
-  const inHeroSms = pathname === '/herosms';
-  const isWide = inSettings || inFreeAi || inQqBot || inHeroSms;
+  const isWide = inSettings || inFreeAi || inQqBot;
   const qqSummary = useQuery({
     queryKey: ['qqbot-summary'],
     queryFn: () => api<{ userCount: number }>('/api/admin/qqbot/summary'),
@@ -62,14 +61,6 @@ export function MinimalLayout({ user }: { user: CurrentUser; noAuth: boolean }) 
             <Link to="/free-ai" className={`minimal-ai-btn${inFreeAi ? ' is-active' : ''}`} title="免费 AI 客户端配置（Codex / Claude Code / OpenCode）">
               <GiftOutlined />
               <span>{freeAiLabel}</span>
-            </Link>
-            <Link
-              to="/herosms"
-              className={`minimal-ai-btn${inHeroSms ? ' is-active' : ''}`}
-              title={locale === 'zh-CN' ? 'HeroSMS 接码（虚拟号码购买与取码）' : 'HeroSMS virtual numbers'}
-            >
-              <PhoneOutlined />
-              <span>{locale === 'zh-CN' ? '接码' : 'SMS'}</span>
             </Link>
             <Tooltip title={inSettings ? backInboxLabel : settingsLabel}>
               <Link

@@ -137,14 +137,6 @@ if (mcpOAuth.enabled) {
     throw new Error(L('MCP_OAUTH_FETCH_TIMEOUT_MS 应在 1000 到 30000 之间', 'MCP_OAUTH_FETCH_TIMEOUT_MS must be between 1000 and 30000'));
 }
 
-/** HeroSMS 接码服务：地址可整体换掉（对方换域名时不用改代码） */
-const heroSms = {
-  baseUrl: stripSlash(env.HEROSMS_BASE_URL ?? 'https://hero-sms.com/api/v1'),
-};
-// 只允许 https：这个接口要带 API Key，明文传输等于把 Key 发到线路上
-if (!heroSms.baseUrl.startsWith('https://'))
-  throw new Error(L('HEROSMS_BASE_URL 必须是 https 地址', 'HEROSMS_BASE_URL must be an https URL'));
-
 /** 检查新版本：定期读 GitHub 上最新的 Release，在网页上提示「有新版本」 */
 const updates = {
   enabled: env.UPDATE_CHECK !== 'false',
@@ -163,7 +155,6 @@ export const MIN_POLL_INTERVAL_SEC = 5;
 
 export const config = {
   mcpOAuth,
-  heroSms,
   updates,
   port: Number(env.PORT ?? 8787),
   host: env.HOST ?? '0.0.0.0',

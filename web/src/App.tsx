@@ -18,7 +18,6 @@ const MinimalSettingsPage = lazy(() => import('./pages/MinimalSettingsPage').the
 const FreeAiPage = lazy(() => import('./pages/FreeAiPage').then((m) => ({ default: m.FreeAiPage })));
 const AssistantPage = lazy(() => import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })));
 const QqBotPage = lazy(() => import('./pages/QqBotPage').then((m) => ({ default: m.QqBotPage })));
-const HeroSmsPage = lazy(() => import('./pages/HeroSmsPage').then((m) => ({ default: m.HeroSmsPage })));
 const OAuthResultPage = lazy(() => import('./pages/OAuthResultPage').then((m) => ({ default: m.OAuthResultPage })));
 
 type AuthStatus = { needsSetup: boolean; user: CurrentUser | null; noAuth?: boolean };
@@ -98,7 +97,6 @@ export function App() {
         <Route path="/free-ai" element={<FreeAiPage />} />
         <Route path="/assistant" element={<AssistantPage />} />
         <Route path="/qqbot" element={<QqBotPage />} />
-        <Route path="/herosms" element={<HeroSmsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
