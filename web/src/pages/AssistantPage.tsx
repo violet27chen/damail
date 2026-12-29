@@ -20,11 +20,14 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { Link, useNavigate } from 'react-router';
 import { api, type AiEffort, type AiProvider } from '../api';
 import { AnswerError, MessageSources, STOPPED, ThinkingBlock, ToolChain, UsageMeta, citedIds, fetchMessage, messageQueryKey, suggestions } from '../components/AssistantParts';
+import { ChoiceModal } from '../components/assistant/ChoiceModal';
 import { MARKDOWN_COMPONENTS, withCitations } from '../components/assistant/markdown';
 import type { Msg } from '../components/assistant/types';
 import { readDraft, readLocal, useAgentChat, writeDraft, writeLocal, type SendOptions } from '../components/assistant/useAgentChat';
+import { useSlashCommands } from '../components/assistant/useSlashCommands';
 import { useSmoothText } from '../components/assistant/useSmoothText';
 import { t, useLocale } from '../i18n';
+import { parseSlashCommand } from '../lib/assistantCommands';
 import { matchPresets, type MatchablePreset } from '../lib/assistantPresets';
 import { copyText } from '../lib/clipboard';
 import { greeting } from '../lib/format';
@@ -143,6 +146,19 @@ export function AssistantPage() {
     set(value);
     writeLocal(key, value || null);
   };
+  const notify = (kind: 'success' | 'error', text: string) => {
+    if (kind === 'error') message.error(text);
+    else message.success(text);
+  };
+  const slash = useSlashCommands({
+    opts,
+    modelValue,
+    effortValue,
+    provider,
+    setPick: (v) => choose(MODEL_KEY, v, setPick),
+    setEffort: (v) => choose(EFFORT_KEY, v, setEffort),
+    notify,
+  });
   const modelOpts = (): SendOptions => ({
     ...(picked ? { channelId: picked.id, model: pickModel } : {}),
     ...(effortValue ? { effort: effortValue as AiEffort } : {}),
@@ -166,6 +182,29 @@ export function AssistantPage() {
     [locale],
   );
 
+  // /model、/think 指令也参与灰色补全：输入 / 时直接提示
+  const commandPresets: Preset[] = useMemo(
+    () => [
+      {
+        key: 'cmd-model',
+        icon: <ThunderboltOutlined />,
+        title: t.assistant.commands.cmdModel,
+        desc: t.assistant.commands.cmdModelHint,
+        prompt: '/model ',
+        keywords: ['/model', 'model', '模型', '切换模型'],
+      },
+      {
+        key: 'cmd-think',
+        icon: <BulbOutlined />,
+        title: t.assistant.commands.cmdThink,
+        desc: t.assistant.commands.cmdThinkHint,
+        prompt: '/think ',
+        keywords: ['/think', 'think', 'effort', '思考', '思考强度'],
+      },
+    ],
+    [locale],
+  );
+
   // 输入框灰色补全：优先用每次回答后根据回复内容生成的追问建议，平台预设作为补充和兜底
   const ghostPool = useMemo<Preset[]>(() => {
     const dynamic: Preset[] = followUps.map((q, i) => ({
@@ -176,8 +215,8 @@ export function AssistantPage() {
       prompt: q,
       keywords: [q, ...q.split(/[，,。？?！!、：:\s]+/).filter(Boolean)],
     }));
-    return [...dynamic, ...presets];
-  }, [followUps, presets]);
+    return [...dynamic, ...commandPresets, ...presets];
+  }, [followUps, commandPresets, presets]);
   const trimmedInput = input.trim();
   const matches = useMemo(() => {
     if (!trimmedInput || trimmedInput === '/') return ghostPool;
@@ -190,6 +229,12 @@ export function AssistantPage() {
   const ghost = useMemo(() => {
     if (!canGhost || !ghostPreset) return '';
     if (!trimmedInput) return ghostPreset.prompt;
+    // 指令（/model、/think）：直接补全指令名本身
+    if (ghostPreset.prompt.startsWith('/')) {
+      return ghostPreset.prompt.toLowerCase().startsWith(trimmedInput.toLowerCase())
+        ? ghostPreset.prompt.slice(trimmedInput.length)
+        : ` · ${ghostPreset.prompt.trim()}`;
+    }
     const q = trimmedInput.startsWith('/') ? trimmedInput.slice(1).trim() : trimmedInput;
     if (!q) return ghostPreset.prompt;
     if (ghostPreset.prompt.toLowerCase().startsWith(q.toLowerCase())) return ghostPreset.prompt.slice(q.length);
@@ -253,6 +298,12 @@ export function AssistantPage() {
     if (!text || busy || loading) return;
     setInput('');
     writeDraft(draftKey, '');
+    // /model、/think 是本地指令，不发给模型
+    const command = parseSlashCommand(text);
+    if (command) {
+      slash.runCommand(command);
+      return;
+    }
     void send(text, modelOpts());
   };
 
@@ -783,6 +834,20 @@ export function AssistantPage() {
           </div>
         </div>
       </section>
+
+      <ChoiceModal
+        open={!!slash.picker}
+        title={slash.picker?.kind === 'model' ? t.assistant.commands.modelTitle : t.assistant.commands.thinkTitle}
+        placeholder={slash.picker?.kind === 'model' ? t.assistant.commands.modelPlaceholder : ''}
+        emptyText={t.assistant.commands.empty}
+        initialQuery={slash.picker?.query ?? ''}
+        items={slash.picker?.kind === 'model' ? slash.modelItems : slash.effortItems}
+        onPick={(key) => {
+          if (slash.picker?.kind === 'model') slash.applyModel(key);
+          else slash.applyEffort(key);
+        }}
+        onClose={() => slash.setPicker(null)}
+      />
     </div>
   );
 }

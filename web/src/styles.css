@@ -4649,3 +4649,54 @@ a.app-logo:focus-visible {
   word-break: break-word;
   font-family: var(--ant-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
+
+/* /model、/think 指令选择弹窗 */
+.cmd-modal-search {
+  margin-bottom: 10px;
+}
+.cmd-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.cmd-modal-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--ant-border-radius);
+  background: transparent;
+  color: var(--ant-color-text);
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-modal-item:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.cmd-modal-item.is-active {
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary);
+}
+.cmd-modal-label {
+  font-weight: 500;
+  word-break: break-all;
+}
+.cmd-modal-desc {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}
+.cmd-modal-empty {
+  padding: 20px 0;
+  text-align: center;
+  color: var(--ant-color-text-tertiary);
+}

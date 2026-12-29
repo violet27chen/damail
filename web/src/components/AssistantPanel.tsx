@@ -37,8 +37,11 @@ import {
 import { MARKDOWN_COMPONENTS, withCitations } from './assistant/markdown';
 import type { ConversationSummary, MsgContext } from './assistant/types';
 import { LIST_KEY, readLocal, setConversationTitle, useAssistantChat, writeLocal } from './assistant/useAssistantChat';
+import { ChoiceModal } from './assistant/ChoiceModal';
+import { useSlashCommands } from './assistant/useSlashCommands';
 import { EmptyBlock } from './EmptyBlock';
 import { Tooltip } from './Tooltip';
+import { parseSlashCommand } from '../lib/assistantCommands';
 
 const MODEL_KEY = 'damail.assistant.model';
 const EFFORT_KEY = 'damail.assistant.effort';
@@ -103,6 +106,19 @@ export default function AssistantPanel({ open, expanded, username, onClose, onEx
     set(value);
     writeLocal(key, value || null);
   };
+  const notify = (kind: 'success' | 'error', text: string) => {
+    if (kind === 'error') message.error(text);
+    else message.success(text);
+  };
+  const slash = useSlashCommands({
+    opts,
+    modelValue,
+    effortValue,
+    provider,
+    setPick: (v) => choose(MODEL_KEY, v, setPick),
+    setEffort: (v) => choose(EFFORT_KEY, v, setEffort),
+    notify,
+  });
   const list = useQuery({ queryKey: LIST_KEY, queryFn: () => api<{ items: ConversationSummary[] }>('/api/admin/assistant/conversations'), enabled: open });
 
   // 当前邮件：邮件页打开了某个会话时，提问默认附带它；可以去掉，换一封邮件后重新附带
@@ -119,6 +135,13 @@ export default function AssistantPanel({ open, expanded, username, onClose, onEx
   const context: MsgContext | undefined = threadId && threadSubject && detached !== threadId ? { threadId, subject: threadSubject } : undefined;
 
   const send = (text: string) => {
+    // /model、/think 是本地指令，不发给模型
+    const command = parseSlashCommand(text);
+    if (command) {
+      setInput('');
+      slash.runCommand(command);
+      return;
+    }
     const sent = sendMessage(text, {
       ...(picked ? { channelId: picked.id, model: pickModel } : {}),
       ...(effortValue ? { effort: effortValue as AiEffort } : {}),
@@ -428,10 +451,19 @@ export default function AssistantPanel({ open, expanded, username, onClose, onEx
           />
         )}
         <div className="assistant-composer" style={isExpandedLayout ? { width: '100%', maxWidth: READ_WIDTH + 40, marginInline: 'auto' } : undefined}>
-          {/* 输入 / 弹出快捷指令，选中后把对应问题填进输入框 */}
+          {/* 输入 / 弹出快捷指令，选中后把对应问题填进输入框；/model、/think 直接弹出选择框 */}
           <Suggestion
-            items={suggestions().map((s) => ({ value: s.key, icon: s.icon, label: s.title, extra: s.prompt }))}
+            items={[
+              { value: 'cmd:model', icon: <ThunderboltOutlined />, label: t.assistant.commands.cmdModel, extra: t.assistant.commands.cmdModelHint },
+              { value: 'cmd:think', icon: <BulbOutlined />, label: t.assistant.commands.cmdThink, extra: t.assistant.commands.cmdThinkHint },
+              ...suggestions().map((s) => ({ value: s.key, icon: s.icon, label: s.title, extra: s.prompt })),
+            ]}
             onSelect={(key) => {
+              if (key === 'cmd:model' || key === 'cmd:think') {
+                setInput('');
+                slash.setPicker({ kind: key === 'cmd:model' ? 'model' : 'think', query: '' });
+                return;
+              }
               const s = suggestions().find((x) => x.key === key);
               setInput(s?.prompt ?? '');
             }}
@@ -515,6 +547,20 @@ export default function AssistantPanel({ open, expanded, username, onClose, onEx
           </Suggestion>
         </div>
       </section>
+
+      <ChoiceModal
+        open={!!slash.picker}
+        title={slash.picker?.kind === 'model' ? t.assistant.commands.modelTitle : t.assistant.commands.thinkTitle}
+        placeholder={slash.picker?.kind === 'model' ? t.assistant.commands.modelPlaceholder : ''}
+        emptyText={t.assistant.commands.empty}
+        initialQuery={slash.picker?.query ?? ''}
+        items={slash.picker?.kind === 'model' ? slash.modelItems : slash.effortItems}
+        onPick={(key) => {
+          if (slash.picker?.kind === 'model') slash.applyModel(key);
+          else slash.applyEffort(key);
+        }}
+        onClose={() => slash.setPicker(null)}
+      />
     </aside>
   );
 }
