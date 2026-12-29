@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "星云邮箱助手",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "上区域查看邮箱信息与切换邮箱（普通与 VIP 合并）；下区域直接看邮件列表与邮件详情（自动显示译文）、复制验证码；一键「自动登录」全自动完成登录。",
   "permissions": ["storage", "tabs", "scripting", "clipboardWrite"],
   "host_permissions": [

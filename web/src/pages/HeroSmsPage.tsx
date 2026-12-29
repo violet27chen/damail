@@ -3,11 +3,13 @@ import {
   CheckOutlined,
   CopyOutlined,
   DeleteOutlined,
+  ExportOutlined,
   HistoryOutlined,
   KeyOutlined,
   PhoneOutlined,
   ReloadOutlined,
   ShoppingCartOutlined,
+  WalletOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -28,7 +30,7 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../api';
 import {
@@ -49,6 +51,7 @@ type HeroSmsConfig = {
   currency: string | null;
   balanceAt: string | null;
   usable: boolean;
+  siteUrl?: string;
 };
 
 type CountryMeta = { id: number; name: string; eng: string; chn: string; visible: boolean; retry: boolean };
@@ -107,16 +110,27 @@ export function HeroSmsPage() {
   const [fixedPrice, setFixedPrice] = useState(false);
   const [verifyType, setVerifyType] = useState<'sms' | 'call' | 'voice'>('sms');
   const [activeTab, setActiveTab] = useState('active');
+  const [topUpOpen, setTopUpOpen] = useState(false);
+  const [watchingTopUp, setWatchingTopUp] = useState(false);
+  const baselineBalanceRef = useRef<number | null>(null);
 
   const config = useQuery({
     queryKey: ['herosms-config'],
     queryFn: () => api<HeroSmsConfig>('/api/admin/herosms/config'),
   });
   const usable = config.data?.usable === true;
+  const topUpUrl = config.data?.siteUrl ? `${config.data.siteUrl}${zh ? '/cn' : ''}` : null;
 
-  // 页面在前台时每分钟自动刷新一次余额，避免手动点刷新
+  // 点击前往充值后，开启 3 分钟快速到账监听（每 10 秒查一次余额），到账自动停止并提示
+  useEffect(() => {
+    if (!watchingTopUp) return;
+    const timer = window.setTimeout(() => setWatchingTopUp(false), 3 * 60_000);
+    return () => window.clearTimeout(timer);
+  }, [watchingTopUp]);
+
+  // 页面在前台时每分钟自动刷新一次余额；充值监听期间提速为每 10 秒
   useQuery({
-    queryKey: ['herosms-balance-auto'],
+    queryKey: ['herosms-balance-auto', watchingTopUp ? 'fast' : 'normal'],
     queryFn: async () => {
       const r = await api<{ balance: number; currency: string | null; config?: HeroSmsConfig }>(
         '/api/admin/herosms/balance/refresh',
@@ -124,14 +138,36 @@ export function HeroSmsPage() {
       );
       if (r.config) qc.setQueryData(['herosms-config'], r.config);
       else void qc.invalidateQueries({ queryKey: ['herosms-config'] });
+      if (watchingTopUp && baselineBalanceRef.current !== null && r.balance > baselineBalanceRef.current) {
+        const diff = Number((r.balance - baselineBalanceRef.current).toFixed(4));
+        setWatchingTopUp(false);
+        baselineBalanceRef.current = r.balance;
+        message.success(
+          zh
+            ? `充值已到账（+${diff} ${r.currency ?? 'USD'}），当前余额 ${r.balance} ${r.currency ?? 'USD'}`
+            : `Top-up credited (+${diff} ${r.currency ?? 'USD'}), balance ${r.balance} ${r.currency ?? 'USD'}`,
+        );
+      }
       return r;
     },
     enabled: usable,
-    refetchInterval: 60_000,
+    refetchInterval: watchingTopUp ? 10_000 : 60_000,
     refetchIntervalInBackground: false,
-    staleTime: 55_000,
+    staleTime: watchingTopUp ? 8_000 : 55_000,
     retry: false,
   });
+
+  const openTopUp = () => {
+    baselineBalanceRef.current = config.data?.balance ?? null;
+    setTopUpOpen(true);
+  };
+
+  const launchOfficialTopUp = () => {
+    if (!topUpUrl) return;
+    baselineBalanceRef.current = config.data?.balance ?? null;
+    setWatchingTopUp(true);
+    window.open(topUpUrl, '_blank', 'noopener,noreferrer');
+  };
 
   const catalog = useQuery({
     queryKey: ['herosms-catalog'],
@@ -280,7 +316,12 @@ export function HeroSmsPage() {
       void qc.invalidateQueries({ queryKey: ['herosms-active'] });
       void qc.invalidateQueries({ queryKey: ['herosms-config'] });
     },
-    onError: (err: Error) => message.error(err.message),
+    onError: (err: Error) => {
+      message.error(err.message);
+      if (/余额不足|insufficient|NO_BALANCE/i.test(err.message)) {
+        openTopUp();
+      }
+    },
   });
 
   const fetchOtp = useMutation({
@@ -525,6 +566,16 @@ export function HeroSmsPage() {
             />
             <Button
               size="small"
+              type="primary"
+              ghost
+              icon={<WalletOutlined />}
+              disabled={!topUpUrl}
+              onClick={openTopUp}
+            >
+              {zh ? '充值' : 'Top up'}
+            </Button>
+            <Button
+              size="small"
               icon={<ReloadOutlined />}
               disabled={!usable}
               loading={refreshBalance.isPending}
@@ -541,9 +592,13 @@ export function HeroSmsPage() {
           </Descriptions.Item>
           <Descriptions.Item label={zh ? '当前余额' : 'Balance'}>
             {config.data?.balance !== null && config.data?.balance !== undefined ? (
-              <Typography.Text strong>
-                {config.data.balance} {config.data.currency ?? 'USD'}
-              </Typography.Text>
+              <Flex align="center" gap={6} wrap>
+                <Typography.Text strong>
+                  {config.data.balance} {config.data.currency ?? 'USD'}
+                </Typography.Text>
+                {config.data.balance < 1 && <Tag color="orange">{zh ? '余额偏低' : 'Low'}</Tag>}
+                {watchingTopUp && <Tag color="processing">{zh ? '检测充值到账中…' : 'Checking top-up…'}</Tag>}
+              </Flex>
             ) : (
               '—'
             )}
@@ -754,6 +809,72 @@ export function HeroSmsPage() {
           </Card>
         </>
       )}
+
+      <Modal
+        open={topUpOpen}
+        onCancel={() => setTopUpOpen(false)}
+        title={
+          <Flex align="center" gap={8}>
+            <WalletOutlined />
+            <span>{zh ? 'HeroSMS 账户充值' : 'Top Up HeroSMS Balance'}</span>
+          </Flex>
+        }
+        footer={[
+          <Button
+            key="refresh"
+            icon={<ReloadOutlined />}
+            disabled={!usable}
+            loading={refreshBalance.isPending}
+            onClick={() => refreshBalance.mutate()}
+          >
+            {zh ? '我已充值，立即刷新余额' : 'I paid, refresh balance'}
+          </Button>,
+          <Button
+            key="go"
+            type="primary"
+            icon={<ExportOutlined />}
+            disabled={!topUpUrl}
+            onClick={launchOfficialTopUp}
+          >
+            {zh ? '前往 HeroSMS 官网充值' : 'Open HeroSMS to Top Up'}
+          </Button>,
+        ]}
+      >
+        <Flex vertical gap={12} style={{ paddingTop: 4 }}>
+          <Alert
+            type="info"
+            showIcon
+            title={zh ? '充值说明' : 'How to top up'}
+            description={
+              zh
+                ? 'HeroSMS 官方 API 仅提供接码、查余额与历史接口，未开放第三方代充值接口。请点击下方按钮前往 HeroSMS 官网，登录后点右上角余额/「充值（Top Up）」完成付款。'
+                : 'HeroSMS does not expose a third-party top-up API. Open the official HeroSMS website below, sign in, and click Top Up in the top-right corner.'
+            }
+          />
+          <Descriptions size="small" bordered column={1}>
+            <Descriptions.Item label={zh ? '当前余额' : 'Current balance'}>
+              {config.data?.balance !== null && config.data?.balance !== undefined ? (
+                <Flex align="center" gap={8}>
+                  <Typography.Text strong>
+                    {config.data.balance} {config.data.currency ?? 'USD'}
+                  </Typography.Text>
+                  {watchingTopUp && <Tag color="processing">{zh ? '每 10 秒自动检测入账中…' : 'Auto-checking every 10s…'}</Tag>}
+                </Flex>
+              ) : (
+                '—'
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label={zh ? '上次刷新' : 'Last updated'}>
+              {config.data?.balanceAt ? new Date(config.data.balanceAt).toLocaleString() : '—'}
+            </Descriptions.Item>
+          </Descriptions>
+          <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.6 }}>
+            {zh
+              ? '提示：点击「前往 HeroSMS 官网充值」后，本页会在 3 分钟内自动每 10 秒检测一次余额，到账后自动弹窗提醒；加密货币充值请注意核对币种、网络及最低充值额。'
+              : 'Tip: After opening HeroSMS, this page checks your balance every 10 seconds for 3 minutes and notifies you once credited. Verify coin, network, and minimum amount for crypto deposits.'}
+          </Typography.Text>
+        </Flex>
+      </Modal>
     </div>
   );
 }

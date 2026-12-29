@@ -89,6 +89,28 @@ function hideBanner(tabId) {
   return sendToContent(tabId, { type: 'AUTO_HIDE_BANNER' }).catch(() => {});
 }
 
+function isGoogleAccountsUrl(url) {
+  return Boolean(url && url.startsWith('https://accounts.google.com/'));
+}
+
+async function findOrCreateGoogleLoginTab() {
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (activeTab && isGoogleAccountsUrl(activeTab.url)) {
+    return { tab: activeTab, created: false };
+  }
+  const googleTabs = await chrome.tabs.query({ url: 'https://accounts.google.com/*' });
+  if (googleTabs.length) {
+    const target = googleTabs[googleTabs.length - 1];
+    if (target.windowId !== undefined) {
+      await chrome.windows.update(target.windowId, { focused: true }).catch(() => {});
+    }
+    await chrome.tabs.update(target.id, { active: true });
+    return { tab: target, created: false };
+  }
+  const created = await chrome.tabs.create({ url: 'https://accounts.google.com/', active: true });
+  return { tab: created, created: true };
+}
+
 async function driveStep(tabId) {
   if (driving) return;
   driving = true;
@@ -108,9 +130,20 @@ async function driveStep(tabId) {
       await saveMeta(null);
       return;
     }
-    if (!tab || !tab.url || !tab.url.startsWith('https://accounts.google.com/')) {
+    const effectiveUrl = (tab && (tab.url || tab.pendingUrl)) || '';
+    // 新建/刚切到登录页时 url 短暂为空或 about:blank，等待加载完成而不要误清会话
+    if (!effectiveUrl || effectiveUrl === 'about:blank') {
+      if (tab && tab.status === 'loading' && Date.now() - meta.startedAt < 15000) return;
+      await saveMeta(null);
+      return;
+    }
+    if (!isGoogleAccountsUrl(effectiveUrl)) {
       await saveMeta(null);
       await hideBanner(tabId);
+      return;
+    }
+    if (!isGoogleAccountsUrl(tab.url)) {
+      // pendingUrl 已指向 accounts.google.com，但主文档尚未提交，等待 onUpdated 触发
       return;
     }
 
@@ -244,7 +277,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'START_AUTO_LOGIN') {
     (async () => {
       try {
-        const tabId = msg.tabId || (sender.tab && sender.tab.id);
+        const serverUrl = await resolveServerUrl(msg.serverUrl);
+        // 先校验并预取密码，避免切走标签页导致 popup 关闭后才报错
+        await fetchPassword({ accountId: msg.accountId, serverUrl });
+
+        let tabId = msg.tabId || (sender.tab && sender.tab.id);
+        let created = false;
+        if (!tabId) {
+          const found = await findOrCreateGoogleLoginTab();
+          tabId = found.tab && found.tab.id;
+          created = found.created;
+        }
         if (!tabId) {
           sendResponse({ ok: false, error: '找不到目标标签页' });
           return;
@@ -253,7 +296,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           tabId,
           accountId: msg.accountId,
           email: msg.email,
-          serverUrl: await resolveServerUrl(msg.serverUrl),
+          serverUrl,
           startedAt: Date.now(),
           fills: 0,
           lastFillAt: 0,
@@ -264,12 +307,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           bannerShown: false,
           lastError: '',
         };
-        await fetchPassword(meta);
         await saveMeta(meta);
         sendResponse({ ok: true });
-        void hideBanner(meta.tabId);
-        void sendToContent(meta.tabId, { type: 'AUTO_RESUME' }).catch(() => {});
-        void driveStep(meta.tabId);
+        if (!created) {
+          void hideBanner(meta.tabId);
+          void sendToContent(meta.tabId, { type: 'AUTO_RESUME' }).catch(() => {});
+          void driveStep(meta.tabId);
+        } else {
+          setTimeout(() => void driveStep(meta.tabId), 1500);
+        }
       } catch (err) {
         sendResponse({ ok: false, error: err?.message || String(err) });
       }
@@ -354,12 +400,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   getMeta().then((meta) => {
     if (!meta || meta.tabId !== tabId) return;
-    if (tab.url && !tab.url.startsWith('https://accounts.google.com/')) {
+    const effectiveUrl = (tab && (tab.url || tab.pendingUrl)) || '';
+    if (effectiveUrl && effectiveUrl !== 'about:blank' && !isGoogleAccountsUrl(effectiveUrl)) {
       void saveMeta(null);
       return;
     }
-    if (changeInfo.url || changeInfo.status === 'complete') {
-      setTimeout(() => void driveStep(tabId), 500);
+    if (changeInfo.status === 'complete' || (changeInfo.url && isGoogleAccountsUrl(changeInfo.url))) {
+      setTimeout(() => {
+        void sendToContent(tabId, { type: 'AUTO_RESUME' }).catch(() => {});
+        void driveStep(tabId);
+      }, 500);
     }
   });
 });

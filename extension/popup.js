@@ -1091,17 +1091,10 @@ async function startAutoLogin(account, btn) {
   setStatus(`正在启动 ${account.email} 自动登录…`);
   try {
     const server = serverUrlCache || (await getServerUrl());
-    let targetTab = await findGoogleLoginTab();
-    if (!targetTab) {
-      targetTab = await chrome.tabs.create({ url: 'https://accounts.google.com/', active: true });
-      await new Promise((r) => setTimeout(r, 1200));
-    } else {
-      await chrome.tabs.update(targetTab.id, { active: true });
-    }
-
+    // 绝不能在 popup 里先 tabs.create / tabs.update(active: true)，否则切走标签页会立刻销毁 popup 导致消息发不出去；
+    // 统一交给后台 service worker 查找/切换/新建谷歌登录页并接管全自动流程。
     const res = await chrome.runtime.sendMessage({
       type: 'START_AUTO_LOGIN',
-      tabId: targetTab.id,
       accountId: account.id,
       email: account.email,
       serverUrl: server,

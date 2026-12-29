@@ -150,6 +150,7 @@ export async function publicConfig() {
     currency: c.currency,
     balanceAt: c.balanceAt,
     usable: c.enabled && Boolean(c.apiKeyEnc),
+    siteUrl: new URL(config.heroSms.baseUrl).origin,
   };
 }
 

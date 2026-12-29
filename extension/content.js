@@ -237,7 +237,9 @@
     for (const b of document.querySelectorAll('button, [role="button"], a, div[tabindex="0"]')) {
       if (!isVisible(b)) continue;
       const txt = (b.textContent || '').trim().replace(/\s+/g, ' ');
-      if (txt && txt.length < 40 && regex.test(txt)) return b;
+      if (txt && txt.length < 40 && regex.test(txt)) {
+        return b.closest('button, a, [role="button"]') || b;
+      }
     }
     return null;
   }
@@ -249,18 +251,20 @@
     return selectionPage && hasEntry;
   }
 
-  // 通行密钥（Passkey）创建/推广页：标题常为「更快登录」「创建通行密钥」「Set up a passkey」等，
-  // 正文提到通行密钥/Windows PIN，且只有「以后再说」和「继续」，没有「试试其他方式」。
-  // 必须要求存在跳过按钮且页面提及通行密钥，避免误碰真正的通行密钥验证挑战页。
-  const SKIP_LATER_TEXT_RE = /^(以后再说|以後再說|稍后再说|稍後再說|下次再说|下次再說|暂不|暫不|跳过|跳過|Not now|Maybe later|Skip|Skip for now)$/i;
+  // 登录后的可选推广/引导页：如「更快登录 / 创建通行密钥」「Add a selfie for sign-in」「添加辅助手机/邮箱」等，
+  // 特征是存在「以后再说 / Not now / Skip」按钮、不在 /challenge/ 验证页且没有「试试其他方式」。
+  const SKIP_LATER_TEXT_RE = /^(以后再说|以後再說|稍后再说|稍後再說|下次再说|下次再說|暂不|暫不|跳过|跳過|不用了|暂不添加|暫不添加|Not now|Maybe later|Skip|Skip for now|No thanks)$/i;
 
   function isPasskeyUpsellPage() {
     if (detectCurrentStep() !== 'none' || hasHumanVerification()) return false;
+    if (location.pathname.includes('/challenge/')) return false;
     if (!findButtonByText(SKIP_LATER_TEXT_RE)) return false;
-    if (location.pathname.toLowerCase().includes('/passkey')) return true;
+    if (findButtonByText(/^(试试其他方式|尝试其他方式|更多验证方式|Try another way|Use another method)/i)) return false;
+    const pathLower = location.pathname.toLowerCase();
+    if (/\/(passkey|selfie|speedbump|interstitial|recoveryoptions)/.test(pathLower)) return true;
     const mainEl = document.querySelector('main, [role="main"]');
     const text = ((mainEl && mainEl.textContent) || (document.body && document.body.textContent) || '').slice(0, 8000);
-    return /通行密钥|通行金鑰|通行密碼|passkeys?\b|更快登录|更快登入|faster sign-?in/i.test(text);
+    return /通行密钥|通行金鑰|通行密碼|passkeys?\b|更快登录|更快登入|faster sign-?in|simplify your sign-?in|简化登录|簡化登入|selfie|video of your face|自拍|面部视频|臉部影片|人脸|人臉|protect your account|保护您的账号|保護您的帳戶|recovery (phone|email)|辅助(电话|邮箱)|輔助(電話|電子郵件)|home address|家庭住址|add phone number|添加电话号码|get more from your number/i.test(text);
   }
 
   function skipPasskeyPromptInPage() {
