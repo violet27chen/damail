@@ -1599,7 +1599,7 @@ export function MinimalInboxPage() {
           </div>
         </section>
       )}
-      {/* 单邮箱视图：顶部突出展示邮箱切换栏（含全部邮箱），默认随机选中一个邮箱；下方高对比度展示当前邮箱信息与邮件 */}
+      {/* 单邮箱视图：顶部一体化居中切换栏 + 下方当前邮箱详情，融为同一张卡片 */}
       <section
         className={`minimal-mailbox-switcher${!isAll && activeAccount?.vip ? ' is-vip' : ''}`}
         aria-label={zh ? '切换邮箱' : 'Switch mailbox'}
@@ -1607,7 +1607,7 @@ export function MinimalInboxPage() {
         <div className="minimal-switcher-row">
           <span className="minimal-switcher-label">
             <SwapOutlined aria-hidden="true" />
-            <span>{zh ? '切换邮箱' : 'Switch'}</span>
+            <span>{zh ? '切换邮箱' : 'Mailbox'}</span>
             {accountList.length > 0 && (
               <span className="minimal-switcher-count">{accountList.length}</span>
             )}
@@ -1617,7 +1617,7 @@ export function MinimalInboxPage() {
             size="large"
             showSearch
             value={!accountParam ? undefined : isAll ? 'all' : activeAccount ? String(activeAccount.id) : 'all'}
-            placeholder={zh ? '点击搜索或切换邮箱…' : 'Search or switch mailbox…'}
+            placeholder={zh ? '搜索或选择邮箱…' : 'Search or select mailbox…'}
             filterOption={(input, option) =>
               String((option as { search?: string } | undefined)?.search ?? '')
                 .toLowerCase()
@@ -1630,33 +1630,33 @@ export function MinimalInboxPage() {
             }}
             popupMatchSelectWidth={false}
           />
-          <div className="minimal-switcher-quick-actions">
-            {multipleAccounts && (
+          {multipleAccounts && (
+            <div className="minimal-switcher-quick-actions">
+              {activeAccount && !isAll && (
+                <Button
+                  size="large"
+                  icon={<SwapOutlined />}
+                  onClick={() => {
+                    const others = accountList.filter((a) => a.id !== activeAccount.id);
+                    if (others.length > 0) {
+                      const next = others[Math.floor(Math.random() * others.length)];
+                      if (next) setAccount(next.id);
+                    }
+                  }}
+                >
+                  {zh ? '换一个' : 'Next'}
+                </Button>
+              )}
               <Button
-                size="middle"
+                size="large"
                 type={isAll ? 'primary' : 'default'}
                 icon={<InboxOutlined />}
                 onClick={() => setAccount('all')}
               >
-                {zh ? '全部邮箱' : 'All mailboxes'}
+                {zh ? '全部邮箱' : 'All'}
               </Button>
-            )}
-            {activeAccount && !isAll && multipleAccounts && (
-              <Button
-                size="middle"
-                icon={<SwapOutlined />}
-                onClick={() => {
-                  const others = accountList.filter((a) => a.id !== activeAccount.id);
-                  if (others.length > 0) {
-                    const next = others[Math.floor(Math.random() * others.length)];
-                    if (next) setAccount(next.id);
-                  }
-                }}
-              >
-                {zh ? '换一个' : 'Switch'}
-              </Button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
         {!isAll && activeAccount && (
           <div className="minimal-current-account">{renderAccountCard(activeAccount)}</div>

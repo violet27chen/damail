@@ -33,6 +33,32 @@ export const ACTIVATION_STATUS = {
   refunded: 10,
 } as const;
 
+/**
+ * 激活状态文案：
+ * HeroSMS / SMS-Activate 刚买下来时 status 往往就是 4（进行中/等待短信），
+ * 不能单靠 status === 4 判定已收码，必须结合是否实际收到 OTP 区分「等待验证码」与「已收到验证码」。
+ */
+export function describeActivationStatus(code: number, hasOtp: boolean): string {
+  switch (code) {
+    case ACTIVATION_STATUS.finished:
+      return L('已完成', 'Finished');
+    case ACTIVATION_STATUS.expired:
+      return L('已过期', 'Expired');
+    case ACTIVATION_STATUS.canceled:
+      return L('已取消', 'Canceled');
+    case ACTIVATION_STATUS.refunded:
+      return L('已退款', 'Refunded');
+    case ACTIVATION_STATUS.waitRetry:
+      return hasOtp ? L('已收到验证码', 'Code received') : L('等待重发', 'Waiting for resend');
+    case ACTIVATION_STATUS.waitCode:
+    case ACTIVATION_STATUS.waitResend:
+    case ACTIVATION_STATUS.received:
+      return hasOtp ? L('已收到验证码', 'Code received') : L('等待验证码', 'Waiting for SMS');
+    default:
+      return hasOtp ? L('已收到验证码', 'Code received') : L(`状态 ${code}`, `Status ${code}`);
+  }
+}
+
 export function describeStatus(code: number): string {
   switch (code) {
     case ACTIVATION_STATUS.waitCode:
@@ -42,7 +68,7 @@ export function describeStatus(code: number): string {
     case ACTIVATION_STATUS.waitResend:
       return L('等待其他操作', 'Waiting for action');
     case ACTIVATION_STATUS.received:
-      return L('已收到验证码', 'Code received');
+      return L('进行中', 'Active');
     case ACTIVATION_STATUS.finished:
       return L('已完成', 'Finished');
     case ACTIVATION_STATUS.expired:

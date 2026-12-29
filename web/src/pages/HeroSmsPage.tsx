@@ -31,6 +31,13 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../api';
+import {
+  HeroSmsCountryLabel,
+  HeroSmsServiceLabel,
+  HeroSmsServiceLogo,
+  resolveHeroSmsCountryIso,
+} from '../components/HeroSmsBadges';
+import { RegionFlag } from '../components/RegionBadge';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
 
@@ -58,6 +65,8 @@ type Activation = {
   id: number;
   status: number;
   statusText: string;
+  hasOtp?: boolean;
+  otpTotalCount?: number | null;
   phone: number | string;
   service?: string | null;
   country?: number | null;
@@ -105,6 +114,25 @@ export function HeroSmsPage() {
   });
   const usable = config.data?.usable === true;
 
+  // 页面在前台时每分钟自动刷新一次余额，避免手动点刷新
+  useQuery({
+    queryKey: ['herosms-balance-auto'],
+    queryFn: async () => {
+      const r = await api<{ balance: number; currency: string | null; config?: HeroSmsConfig }>(
+        '/api/admin/herosms/balance/refresh',
+        { method: 'POST' },
+      );
+      if (r.config) qc.setQueryData(['herosms-config'], r.config);
+      else void qc.invalidateQueries({ queryKey: ['herosms-config'] });
+      return r;
+    },
+    enabled: usable,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    staleTime: 55_000,
+    retry: false,
+  });
+
   const catalog = useQuery({
     queryKey: ['herosms-catalog'],
     queryFn: () => api<{ countries: CountryMeta[]; services: ServiceMeta[] }>('/api/admin/herosms/catalog'),
@@ -141,6 +169,12 @@ export function HeroSmsPage() {
     retry: false,
   });
 
+  const countryMetaMap = useMemo(() => {
+    const map = new Map<number, CountryMeta>();
+    for (const c of catalog.data?.countries ?? []) map.set(c.id, c);
+    return map;
+  }, [catalog.data?.countries]);
+
   const countryNameMap = useMemo(() => {
     const map = new Map<number, string>();
     for (const c of catalog.data?.countries ?? []) map.set(c.id, zh ? c.chn || c.eng || String(c.id) : c.eng || c.chn || String(c.id));
@@ -173,21 +207,31 @@ export function HeroSmsPage() {
   const countryOptions = useMemo(() => {
     const fromCatalog = (catalog.data?.countries ?? []).filter((c) => c.visible);
     if (fromCatalog.length) {
-      return fromCatalog.map((c) => ({ value: c.id, label: `${zh ? c.chn || c.eng : c.eng || c.chn} (${c.id})` }));
+      return fromCatalog.map((c) => {
+        const iso = resolveHeroSmsCountryIso(c);
+        const display = `${zh ? c.chn || c.eng : c.eng || c.chn} (${c.id})`;
+        const searchText = [c.chn, c.eng, c.name, iso, String(c.id)].filter(Boolean).join(' ').toLowerCase();
+        return { value: c.id, label: display, iso, searchText };
+      });
     }
     return Array.from(new Set((offers.data?.rows ?? []).map((r) => r.country)))
       .sort((a, b) => a - b)
-      .map((id) => ({ value: id, label: String(id) }));
+      .map((id) => ({ value: id, label: String(id), iso: null as string | null, searchText: String(id) }));
   }, [catalog.data?.countries, offers.data?.rows, zh]);
 
   const serviceOptions = useMemo(() => {
     const fromCatalog = catalog.data?.services ?? [];
     if (fromCatalog.length) {
-      return fromCatalog.map((s) => ({ value: s.code, label: `${s.name} (${s.code})` }));
+      return fromCatalog.map((s) => ({
+        value: s.code,
+        label: `${s.name} (${s.code})`,
+        serviceName: s.name,
+        searchText: `${s.name} ${s.code}`.toLowerCase(),
+      }));
     }
     return Array.from(new Set((offers.data?.rows ?? []).map((r) => r.service)))
       .sort()
-      .map((s) => ({ value: s, label: s }));
+      .map((s) => ({ value: s, label: s, serviceName: s, searchText: s.toLowerCase() }));
   }, [catalog.data?.services, offers.data?.rows]);
 
   const saveKey = useMutation({
@@ -321,8 +365,20 @@ export function HeroSmsPage() {
         );
       },
     },
-    { title: zh ? '服务' : 'Service', dataIndex: 'service', width: 150, render: (v: string | null | undefined) => serviceLabel(v) },
-    { title: zh ? '国家' : 'Country', dataIndex: 'country', width: 140, render: (v: number | null | undefined) => countryLabel(v) },
+    {
+      title: zh ? '服务' : 'Service',
+      dataIndex: 'service',
+      width: 170,
+      render: (v: string | null | undefined) => <HeroSmsServiceLabel code={v} name={v ? serviceNameMap.get(v) : null} />,
+    },
+    {
+      title: zh ? '国家' : 'Country',
+      dataIndex: 'country',
+      width: 165,
+      render: (v: number | null | undefined) => (
+        <HeroSmsCountryLabel id={v} meta={v !== null && v !== undefined ? countryMetaMap.get(v) : null} zh={zh} />
+      ),
+    },
     {
       title: zh ? '价格' : 'Price',
       dataIndex: 'price',
@@ -333,9 +389,11 @@ export function HeroSmsPage() {
       title: zh ? '状态' : 'Status',
       dataIndex: 'statusText',
       width: 120,
-      render: (v: string, r: Activation) => (
-        <Tag color={r.status === 4 || r.status === 6 ? 'green' : r.status === 8 || r.status === 10 ? 'default' : 'blue'}>{v}</Tag>
-      ),
+      render: (v: string, r: Activation) => {
+        const hasOtp = r.hasOtp ?? Boolean(r.otpLast?.smsCode || r.otpLast?.smsText || (r.otpTotalCount ?? 0) > 0);
+        const color = hasOtp || r.status === 6 ? 'green' : r.status === 7 || r.status === 8 || r.status === 10 ? 'default' : 'blue';
+        return <Tag color={color}>{v}</Tag>;
+      },
     },
     {
       title: zh ? '验证码' : 'Code',
@@ -406,8 +464,20 @@ export function HeroSmsPage() {
       dataIndex: 'phone',
       render: (v: number | string, r: HistoryRow) => <span style={{ fontFamily: 'monospace' }}>{r.phoneCode ? `${r.phoneCode} ` : ''}{String(v)}</span>,
     },
-    { title: zh ? '服务' : 'Service', dataIndex: 'service', width: 140, render: (v: string | null | undefined) => serviceLabel(v) },
-    { title: zh ? '国家' : 'Country', dataIndex: 'country', width: 130, render: (v: number | null | undefined) => countryLabel(v) },
+    {
+      title: zh ? '服务' : 'Service',
+      dataIndex: 'service',
+      width: 165,
+      render: (v: string | null | undefined) => <HeroSmsServiceLabel code={v} name={v ? serviceNameMap.get(v) : null} />,
+    },
+    {
+      title: zh ? '国家' : 'Country',
+      dataIndex: 'country',
+      width: 160,
+      render: (v: number | null | undefined) => (
+        <HeroSmsCountryLabel id={v} meta={v !== null && v !== undefined ? countryMetaMap.get(v) : null} zh={zh} />
+      ),
+    },
     { title: zh ? '费用' : 'Cost', dataIndex: 'cost', width: 100, render: (v: number | null | undefined, r: HistoryRow) => (typeof v === 'number' ? `${v} ${r.currencyCode ?? ''}` : '—') },
     { title: zh ? '状态' : 'Status', dataIndex: 'statusText', width: 110, render: (v: string, r: HistoryRow) => <Tag color={r.status === 6 ? 'green' : 'default'}>{v}</Tag> },
     { title: zh ? '短信' : 'SMS', dataIndex: 'moreCodes', ellipsis: true },
@@ -515,9 +585,28 @@ export function HeroSmsPage() {
                 value={service || undefined}
                 onChange={(v) => setService(v ?? '')}
                 placeholder={zh ? '选择服务（如 Telegram / Google）' : 'Select service'}
-                optionFilterProp="label"
+                filterOption={(input, option) => {
+                  const q = input.trim().toLowerCase();
+                  if (!q) return true;
+                  const text = (option as { searchText?: string; label?: string } | undefined)?.searchText ?? String(option?.label ?? '').toLowerCase();
+                  return text.includes(q);
+                }}
                 options={serviceOptions}
-                style={{ width: 220 }}
+                optionRender={(opt) => {
+                  const data = opt.data as { value: string; label: string; serviceName?: string };
+                  return (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <HeroSmsServiceLogo code={data.value} name={data.serviceName} size={18} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.label}</span>
+                    </span>
+                  );
+                }}
+                labelRender={(item) => {
+                  const code = String(item.value ?? '');
+                  if (!code) return null;
+                  return <HeroSmsServiceLabel code={code} name={serviceNameMap.get(code)} size={16} />;
+                }}
+                style={{ width: 235 }}
               />
               <Select
                 showSearch
@@ -525,9 +614,28 @@ export function HeroSmsPage() {
                 value={country}
                 onChange={(v) => setCountry(v)}
                 placeholder={zh ? '选择国家/地区' : 'Select country'}
-                optionFilterProp="label"
+                filterOption={(input, option) => {
+                  const q = input.trim().toLowerCase();
+                  if (!q) return true;
+                  const text = (option as { searchText?: string; label?: string } | undefined)?.searchText ?? String(option?.label ?? '').toLowerCase();
+                  return text.includes(q);
+                }}
                 options={countryOptions}
-                style={{ width: 220 }}
+                optionRender={(opt) => {
+                  const data = opt.data as { value: number; label: string; iso?: string | null };
+                  return (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <RegionFlag code={data.iso ?? null} size="md" />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.label}</span>
+                    </span>
+                  );
+                }}
+                labelRender={(item) => {
+                  const id = Number(item.value);
+                  if (!Number.isFinite(id)) return null;
+                  return <HeroSmsCountryLabel id={id} meta={countryMetaMap.get(id)} zh={zh} size="sm" />;
+                }}
+                style={{ width: 235 }}
               />
               <Select
                 value={verifyType}

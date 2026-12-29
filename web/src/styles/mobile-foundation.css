@@ -486,11 +486,14 @@ body {
     display: none;
   }
 
+  .ant-modal-root:not(.compose-modal) .ant-modal-wrap {
+    padding: calc(12px + var(--sat)) 8px calc(12px + var(--sab));
+  }
   .ant-modal-root:not(.compose-modal) .ant-modal {
-    top: calc(12px + var(--sat)) !important;
+    top: 0 !important;
     max-width: calc(100vw - 16px);
-    padding-bottom: calc(12px + var(--sab));
-    margin: 0 auto !important;
+    padding-bottom: 0 !important;
+    margin: auto !important;
   }
   .ant-modal-root:not(.compose-modal) .ant-modal-body {
     max-height: calc(100dvh - 228px - var(--sat) - var(--sab));

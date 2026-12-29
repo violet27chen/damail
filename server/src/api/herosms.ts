@@ -5,7 +5,7 @@ import { L } from '../i18n/index.js';
 import {
   buyActivation,
   cancelActivation,
-  describeStatus,
+  describeActivationStatus,
   fetchCatalog,
   fetchHistory,
   fetchOffers,
@@ -107,7 +107,12 @@ export const herosmsRoutes = new Hono<AppEnv>()
   .get('/herosms/activations', async (c) => {
     try {
       const rows = await listActive();
-      return c.json({ rows: rows.map((r) => ({ ...r, statusText: describeStatus(r.status) })) });
+      return c.json({
+        rows: rows.map((r) => {
+          const hasOtp = Boolean(r.otpLast?.smsCode || r.otpLast?.smsText || (r.otpTotalCount ?? 0) > 0);
+          return { ...r, hasOtp, statusText: describeActivationStatus(r.status, hasOtp) };
+        }),
+      });
     } catch (err) {
       return fail(c, err);
     }
@@ -123,7 +128,12 @@ export const herosmsRoutes = new Hono<AppEnv>()
           409,
         );
       }
-      return c.json({ rows: rows.map((r) => ({ ...r, statusText: describeStatus(r.status) })) });
+      return c.json({
+        rows: rows.map((r) => {
+          const hasOtp = Boolean(r.otpLast?.smsCode || r.otpLast?.smsText || (r.otpTotalCount ?? 0) > 0);
+          return { ...r, hasOtp, statusText: describeActivationStatus(r.status, hasOtp) };
+        }),
+      });
     } catch (err) {
       return fail(c, err);
     }
