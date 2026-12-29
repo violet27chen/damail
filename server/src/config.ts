@@ -153,7 +153,24 @@ if (!(searchTimeoutMs >= 0 && searchTimeoutMs <= 600_000))
 
 export const MIN_POLL_INTERVAL_SEC = 5;
 
+/** HeroSMS 接码服务地址（强制 HTTPS） */
+const heroSmsBaseUrl = stripSlash(env.HEROSMS_BASE_URL ?? 'https://hero-sms.com/api/v1');
+const heroSmsCompatUrl = stripSlash(env.HEROSMS_COMPAT_URL ?? 'https://hero-sms.com/stubs/handler_api.php');
+for (const [name, u] of [
+  ['HEROSMS_BASE_URL', heroSmsBaseUrl],
+  ['HEROSMS_COMPAT_URL', heroSmsCompatUrl],
+] as const) {
+  let parsed: URL;
+  try {
+    parsed = new URL(u);
+  } catch {
+    throw new Error(L(`${name} 不是合法的 URL`, `${name} is not a valid URL`));
+  }
+  if (parsed.protocol !== 'https:') throw new Error(L(`${name} 必须使用 HTTPS`, `${name} must use HTTPS`));
+}
+
 export const config = {
+  heroSms: { baseUrl: heroSmsBaseUrl, compatUrl: heroSmsCompatUrl },
   mcpOAuth,
   updates,
   port: Number(env.PORT ?? 8787),
