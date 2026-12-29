@@ -10,6 +10,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
 import { adminRoutes } from './api/admin.js';
 import { authRoutes } from './api/auth.js';
+import { herosmsRoutes } from './api/herosms.js';
 import { automationAdminRoutes, channelListRoutes, rulesRoutes } from './api/automation.js';
 import { labelAdminRoutes } from './api/labels.js';
 import { analyticsRoutes, reportsAdminRoutes, reportsRoutes } from './api/reports.js';
@@ -99,6 +100,7 @@ export function createApp() {
   app.route('/api/admin', securityAdminRoutes);
   app.route('/api/admin', assistantRoutes);
   app.route('/api/admin', qqbotRoutes);
+  app.route('/api/admin', herosmsRoutes);
   app.route('/api/admin', oauthAdminRoutes);
   app.route('/api/oauth', oauthRoutes);
   app.route('/api/v1/reports', reportsRoutes);
