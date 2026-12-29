@@ -621,3 +621,71 @@ export async function fetchHistory(params: { from?: string; to?: string; page?: 
     meta: raw?.meta ?? null,
   };
 }
+
+/* ------------------------------ 官方图标代理与缓存 ------------------------------ */
+
+type CachedIcon = { body: Buffer; contentType: string; at: number } | { missing: true; at: number };
+const ICON_CACHE_TTL_MS = 24 * 3600_000;
+const ICON_MISS_TTL_MS = 10 * 60_000;
+const ICON_CACHE_MAX = 2000;
+const iconCache = new Map<string, CachedIcon>();
+
+function heroSmsCdnOrigin(): string {
+  const u = new URL(config.heroSms.baseUrl);
+  const host = u.hostname.startsWith('cdn.') ? u.hostname : `cdn.${u.hostname}`;
+  return `${u.protocol}//${host}`;
+}
+
+async function fetchCdnIcon(cacheKey: string, assetPath: string): Promise<{ body: Buffer; contentType: string } | null> {
+  const now = Date.now();
+  const hit = iconCache.get(cacheKey);
+  if (hit) {
+    if ('missing' in hit) {
+      if (now - hit.at < ICON_MISS_TTL_MS) return null;
+      iconCache.delete(cacheKey);
+    } else if (now - hit.at < ICON_CACHE_TTL_MS) {
+      return { body: hit.body, contentType: hit.contentType };
+    } else {
+      iconCache.delete(cacheKey);
+    }
+  }
+
+  if (iconCache.size >= ICON_CACHE_MAX) {
+    const firstKey = iconCache.keys().next().value;
+    if (firstKey !== undefined) iconCache.delete(firstKey);
+  }
+
+  try {
+    const res = await safeRequest({
+      url: `${heroSmsCdnOrigin()}${assetPath}`,
+      method: 'GET',
+      headers: { accept: 'image/webp,image/svg+xml,image/png,image/*;q=0.8' },
+      timeoutMs: 8_000,
+      maxBytes: 256 * 1024,
+      httpsOnly: true,
+    });
+    const ct = typeof res.headers['content-type'] === 'string' ? res.headers['content-type'].split(';')[0]!.trim() : '';
+    if (res.status >= 200 && res.status < 300 && res.body.length > 0 && ct.startsWith('image/')) {
+      const entry = { body: res.body, contentType: ct, at: now };
+      iconCache.set(cacheKey, entry);
+      return { body: entry.body, contentType: entry.contentType };
+    }
+  } catch {
+    // 图标拉取失败不影响主流程，交由前端兜底
+  }
+  iconCache.set(cacheKey, { missing: true, at: now });
+  return null;
+}
+
+/** 拉取 HeroSMS 官方服务图标（assets/img/service/<code>0.webp） */
+export async function fetchServiceIcon(rawCode: string): Promise<{ body: Buffer; contentType: string } | null> {
+  const code = rawCode.trim().toLowerCase();
+  if (!/^[a-z0-9]{1,8}$/.test(code)) return null;
+  return fetchCdnIcon(`svc:${code}`, `/assets/img/service/${code}0.webp`);
+}
+
+/** 拉取 HeroSMS 官方国家/地区国旗图标（assets/img/country/<id>.svg） */
+export async function fetchCountryIcon(id: number): Promise<{ body: Buffer; contentType: string } | null> {
+  if (!Number.isInteger(id) || id < 0 || id > 9999) return null;
+  return fetchCdnIcon(`cty:${id}`, `/assets/img/country/${id}.svg`);
+}

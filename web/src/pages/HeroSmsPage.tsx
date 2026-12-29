@@ -32,12 +32,12 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../api';
 import {
+  HeroSmsCountryFlag,
   HeroSmsCountryLabel,
   HeroSmsServiceLabel,
   HeroSmsServiceLogo,
   resolveHeroSmsCountryIso,
 } from '../components/HeroSmsBadges';
-import { RegionFlag } from '../components/RegionBadge';
 import { useLocale } from '../i18n';
 import { copyText } from '../lib/clipboard';
 
@@ -625,7 +625,7 @@ export function HeroSmsPage() {
                   const data = opt.data as { value: number; label: string; iso?: string | null };
                   return (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <RegionFlag code={data.iso ?? null} size="md" />
+                      <HeroSmsCountryFlag id={data.value} iso={data.iso ?? null} size="md" />
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.label}</span>
                     </span>
                   );

@@ -7,8 +7,10 @@ import {
   cancelActivation,
   describeActivationStatus,
   fetchCatalog,
+  fetchCountryIcon,
   fetchHistory,
   fetchOffers,
+  fetchServiceIcon,
   finishActivation,
   HeroSmsError,
   latestOtp,
@@ -191,4 +193,29 @@ export const herosmsRoutes = new Hono<AppEnv>()
     } catch (err) {
       return fail(c, err);
     }
+  })
+
+  .get('/herosms/icon/service/:code', async (c) => {
+    const icon = await fetchServiceIcon(c.req.param('code'));
+    if (!icon) return c.body(null, 404);
+    return new Response(new Uint8Array(icon.body), {
+      status: 200,
+      headers: {
+        'content-type': icon.contentType,
+        'cache-control': 'private, max-age=86400',
+      },
+    });
+  })
+
+  .get('/herosms/icon/country/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    const icon = Number.isInteger(id) ? await fetchCountryIcon(id) : null;
+    if (!icon) return c.body(null, 404);
+    return new Response(new Uint8Array(icon.body), {
+      status: 200,
+      headers: {
+        'content-type': icon.contentType,
+        'cache-control': 'private, max-age=86400',
+      },
+    });
   });

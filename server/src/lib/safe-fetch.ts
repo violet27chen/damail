@@ -94,7 +94,7 @@ export type SafeRequest = {
   allowPrivate?: boolean;
 };
 
-export type SafeResponse = { status: number; headers: http.IncomingHttpHeaders; text: string };
+export type SafeResponse = { status: number; headers: http.IncomingHttpHeaders; text: string; body: Buffer };
 
 export function parseOutboundUrl(input: string | URL, opts: { httpsOnly?: boolean; allowPrivate?: boolean } = {}) {
   let url: URL;
@@ -138,7 +138,10 @@ export function safeRequest(req: SafeRequest): Promise<SafeResponse> {
       (res) => {
         const chunks: Buffer[] = [];
         let size = 0;
-        const finish = () => done(() => resolve({ status: res.statusCode ?? 0, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
+        const finish = () => done(() => {
+          const raw = Buffer.concat(chunks);
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, text: raw.toString('utf8'), body: raw });
+        });
         res.on('data', (chunk: Buffer) => {
           if (size >= maxBytes) return;
           chunks.push(chunk.subarray(0, maxBytes - size));

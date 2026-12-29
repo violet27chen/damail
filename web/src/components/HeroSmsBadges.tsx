@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { findRegionPreset } from '../lib/regions';
 import { RegionFlag } from './RegionBadge';
 
@@ -130,6 +130,41 @@ export function resolveHeroSmsCountryIso(meta?: HeroSmsCountryLike | null): stri
   return null;
 }
 
+export function HeroSmsCountryFlag({ id, iso, size = 'sm' }: { id: number; iso: string | null; size?: 'sm' | 'md' }) {
+  const [remoteFailed, setRemoteFailed] = useState(false);
+  useEffect(() => {
+    setRemoteFailed(false);
+  }, [id, iso]);
+
+  if (iso) return <RegionFlag code={iso} size={size} />;
+  const width = size === 'md' ? 20 : 16;
+  const height = size === 'md' ? 15 : 12;
+  if (!remoteFailed) {
+    return (
+      <img
+        src={`/api/admin/herosms/icon/country/${id}`}
+        alt=""
+        width={width}
+        height={height}
+        loading="lazy"
+        decoding="async"
+        onError={() => setRemoteFailed(true)}
+        style={{
+          display: 'inline-block',
+          flex: 'none',
+          width,
+          height,
+          objectFit: 'cover',
+          borderRadius: 2,
+          boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.12)',
+          verticalAlign: 'middle',
+        }}
+      />
+    );
+  }
+  return <RegionFlag code={null} size={size} />;
+}
+
 export function HeroSmsCountryLabel({
   meta,
   id,
@@ -147,7 +182,7 @@ export function HeroSmsCountryLabel({
   const text = name ? `${name} (${id})` : String(id);
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-      <RegionFlag code={iso} size={size} />
+      <HeroSmsCountryFlag id={id} iso={iso} size={size} />
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
     </span>
   );
@@ -638,6 +673,36 @@ export function HeroSmsServiceLogo({
   name?: string | null;
   size?: number;
 }) {
+  const cleanCode = code?.trim().toLowerCase() ?? '';
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [cleanCode]);
+
+  if (cleanCode && !imgFailed) {
+    return (
+      <img
+        src={`/api/admin/herosms/icon/service/${encodeURIComponent(cleanCode)}`}
+        alt=""
+        width={size}
+        height={size}
+        loading="lazy"
+        decoding="async"
+        onError={() => setImgFailed(true)}
+        style={{
+          display: 'inline-block',
+          flex: 'none',
+          width: size,
+          height: size,
+          objectFit: 'contain',
+          borderRadius: 4,
+          verticalAlign: 'middle',
+        }}
+      />
+    );
+  }
+
   const brand = resolveBrandKey(code, name);
   if (brand) return <>{renderBrandSvg(brand, size)}</>;
 
