@@ -706,112 +706,6 @@ textarea.minimal-gpt-auth-input {
   border-color: #93c5fd;
 }
 
-/* 普通邮箱 / VIP 专属切换：内嵌在吸顶导航栏左侧，紧凑醒目不占地 */
-.minimal-vip-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  max-width: 100%;
-  padding: 4px;
-  border-radius: 13px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-  box-sizing: border-box;
-}
-
-.minimal-vip-tab {
-  appearance: none;
-  background: transparent;
-  border: 1.5px solid transparent;
-  color: #475569;
-  height: 36px;
-  padding: 0 16px;
-  border-radius: 9px;
-  font-size: 13.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.minimal-vip-tab:hover {
-  border-color: transparent;
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
-.minimal-vip-tab:active {
-  transform: translateY(1px);
-}
-
-.minimal-vip-tab.is-active {
-  background: #2563eb;
-  border-color: #1d4ed8;
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.24);
-}
-
-.minimal-vip-tab-icon {
-  font-size: 17px;
-  flex: none;
-}
-
-.minimal-vip-tab-count {
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 20px;
-  min-width: 24px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.09);
-  text-align: center;
-}
-
-.minimal-vip-tab.is-active .minimal-vip-tab-count {
-  background: rgba(255, 255, 255, 0.24);
-  color: #ffffff;
-}
-
-/* VIP 页签即使未选中也是醒目的金色，选中时加粗光晕 */
-.minimal-vip-tab.is-vip {
-  background: linear-gradient(135deg, #fef08a 0%, #fcd34d 50%, #fbbf24 100%);
-  border-color: #f59e0b;
-  color: #78350f;
-  box-shadow: 0 1px 4px rgba(217, 119, 6, 0.18);
-}
-
-.minimal-vip-tab.is-vip:hover {
-  background: linear-gradient(135deg, #fde047 0%, #fbbf24 100%);
-  border-color: #d97706;
-  color: #78350f;
-}
-
-.minimal-vip-tab.is-vip .minimal-vip-tab-count {
-  background: rgba(120, 53, 15, 0.14);
-  color: #78350f;
-}
-
-.minimal-vip-tab.is-vip.is-active {
-  background: linear-gradient(135deg, #facc15 0%, #f59e0b 100%);
-  border-color: #92400e;
-  color: #451a03;
-  box-shadow:
-    0 0 0 2px rgba(251, 191, 36, 0.4),
-    0 3px 10px rgba(217, 119, 6, 0.28);
-}
-
-.minimal-vip-tab.is-vip.is-active .minimal-vip-tab-count {
-  background: rgba(120, 53, 15, 0.22);
-  color: #451a03;
-}
-
 .minimal-account-card {
   position: relative;
   background: rgba(255, 255, 255, 0.88);
@@ -2038,14 +1932,6 @@ textarea.minimal-gpt-auth-input {
 
   .minimal-toolbar-right::-webkit-scrollbar {
     display: none;
-  }
-
-  .minimal-vip-tabs {
-    width: 100%;
-  }
-
-  .minimal-vip-tab {
-    flex: 1 1 0;
   }
 
   .minimal-mail-list {

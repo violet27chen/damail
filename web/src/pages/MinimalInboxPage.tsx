@@ -87,7 +87,6 @@ type MinimalMessageParams = {
   account?: number;
   folder?: number | null;
   view?: AllView;
-  vip?: boolean;
   q: string;
 };
 
@@ -101,7 +100,7 @@ type MessageListQuery = {
   fetchNextPage: () => Promise<unknown>;
 };
 
-/** 独立的分页邮件查询：普通邮箱与 VIP 分区各自分页、互不混排 */
+/** 分页邮件查询：普通邮箱与 VIP 邮箱统一在一个下拉框里选择，不再分区 */
 function useMinimalMessages(params: MinimalMessageParams, refreshMs: number, enabled: boolean) {
   return useInfiniteQuery({
     queryKey: ['minimal-messages', params],
@@ -117,7 +116,6 @@ function useMinimalMessages(params: MinimalMessageParams, refreshMs: number, ena
         if (params.account != null) sp.set('account', String(params.account));
         sp.set('view', params.view ?? 'everything');
       }
-      if (params.vip !== undefined) sp.set('vip', params.vip ? '1' : '0');
       if (params.q) sp.set('q', params.q);
       if (pageParam) sp.set('cursor', pageParam);
       return api<MessagePage>(`/api/v1/messages?${sp.toString()}`);
@@ -214,12 +212,6 @@ export function MinimalInboxPage() {
     return resolveRefreshIntervalMs(data, matched ? matched.id : null, defaultPollSec);
   });
   const accountList = accounts.data ?? [];
-  const vipAccounts = accountList.filter((a) => a.vip);
-  const regularAccounts = accountList.filter((a) => !a.vip);
-  const hasVipAccounts = vipAccounts.length > 0;
-  // 默认停留在普通邮箱视图；URL 带 vip=1 时进入 VIP 独立视图。没有 VIP 账号时永远走原版普通视图
-  const vipMode = params.get('vip') === '1' && hasVipAccounts;
-  const scopeAccounts = hasVipAccounts ? (vipMode ? vipAccounts : regularAccounts) : accountList;
 
   const folders = useFolders();
   const folderList = folders.data ?? [];
@@ -246,8 +238,8 @@ export function MinimalInboxPage() {
   const accountFolders = activeAccount ? sortFolders(visibleFolders.filter((f) => f.accountId === activeAccount.id)) : [];
   // 全部邮箱视图下各分类的邮件数
   const allCounts: Record<AllView, number> = { everything: 0, inbox: 0, junk: 0, trash: 0 };
-  if (scopeAccounts.length) {
-    const ids = new Set(scopeAccounts.map((a) => a.id));
+  if (accountList.length) {
+    const ids = new Set(accountList.map((a) => a.id));
     for (const f of visibleFolders) {
       if (!ids.has(f.accountId)) continue;
       allCounts.everything += f.localCount;
@@ -312,9 +304,9 @@ export function MinimalInboxPage() {
     );
     return own.length ? own.reduce((n, f) => n + f.unreadCount, 0) : a.inboxUnread || 0;
   };
-  const totalUnread = scopeAccounts.reduce((sum, a) => sum + unreadOf(a), 0);
+  const totalUnread = accountList.reduce((sum, a) => sum + unreadOf(a), 0);
   const scopeUnread = () => {
-    const idSet = new Set(scopeAccounts.map((a) => a.id));
+    const idSet = new Set(accountList.map((a) => a.id));
     return visibleFolders
       .filter((f) => {
         if (!idSet.has(f.accountId)) return false;
@@ -557,12 +549,10 @@ export function MinimalInboxPage() {
     void vaultQuery.refetch();
   }, [nowMs, vaultQuery]);
 
-  // 普通邮箱与 VIP 是互不干扰的两个独立视图：当前视图只拉本范围的邮件，另一范围不占空间也不混入
   const messagesParams: MinimalMessageParams = {
     folder: folderId ?? undefined,
     account: folderId === null && activeAccount ? activeAccount.id : undefined,
     view: isAll ? allView : 'everything',
-    vip: isAll && hasVipAccounts ? vipMode : undefined,
     q: trimmedQ,
   };
   const messagesQuery = useMinimalMessages(messagesParams, refreshMs, listEnabled && parsedMessageId === null);
@@ -605,31 +595,13 @@ export function MinimalInboxPage() {
     window.scrollTo({ top: Math.max(0, Math.round(top)) });
   };
 
-  const keepMode = (sp: URLSearchParams) => {
-    if (vipMode) sp.set('vip', '1');
-    return sp;
-  };
-
-  const setScopeMode = (nextVip: boolean) => {
-    if (nextVip === vipMode) return;
-    const sp = new URLSearchParams(params);
-    if (nextVip) sp.set('vip', '1');
-    else sp.delete('vip');
-    sp.delete('account');
-    sp.delete('folder');
-    sp.delete('view');
-    sp.delete('message');
-    scrollToInboxTop();
-    setParams(sp);
-  };
-
   const setAccount = (next: 'all' | number) => {
     const sp = new URLSearchParams();
     // 显式写入 account=all，避免刷新时又被默认随机选邮箱逻辑改掉
     sp.set('account', next === 'all' ? 'all' : String(next));
     if (trimmedQ) sp.set('q', trimmedQ);
     scrollToInboxTop();
-    setParams(keepMode(sp));
+    setParams(sp);
   };
 
   const setFolder = (f: Folder) => {
@@ -639,7 +611,7 @@ export function MinimalInboxPage() {
     sp.set('folder', String(f.id));
     if (trimmedQ) sp.set('q', trimmedQ);
     scrollToInboxTop();
-    setParams(keepMode(sp));
+    setParams(sp);
   };
 
   const setAllView = (v: AllView) => {
@@ -648,7 +620,7 @@ export function MinimalInboxPage() {
     if (v !== 'everything') sp.set('view', v);
     if (trimmedQ) sp.set('q', trimmedQ);
     scrollToInboxTop();
-    setParams(keepMode(sp));
+    setParams(sp);
   };
 
   const openMessage = (id: number) => {
@@ -672,20 +644,21 @@ export function MinimalInboxPage() {
     setParams(sp);
   };
 
-  // 未指定邮箱（或指定的邮箱已不存在）且不在文件夹/邮件详情中时，默认从当前范围随机选中一个邮箱
+  // 未指定邮箱（或指定的邮箱已不存在）且不在文件夹/邮件详情中时，默认从全部邮箱里随机选中一个
   useEffect(() => {
     if (!accounts.data?.length) return;
     if (folderId !== null || parsedMessageId !== null) return;
     // 明确选择「全部邮箱」或参数指向一个仍存在的邮箱时保持不动
     if (accountParam === 'all') return;
     if (accountParam && accountList.some((a) => String(a.id) === accountParam)) return;
-    if (!scopeAccounts.length) return;
-    const picked = scopeAccounts[Math.floor(Math.random() * scopeAccounts.length)];
+    if (!accountList.length) return;
+    const picked = accountList[Math.floor(Math.random() * accountList.length)];
     if (!picked) return;
     const sp = new URLSearchParams(params);
+    sp.delete('vip');
     sp.set('account', String(picked.id));
     setParams(sp, { replace: true });
-  }, [accounts.data, accountParam, accountList, folderId, parsedMessageId, scopeAccounts, params, setParams]);
+  }, [accounts.data, accountParam, accountList, folderId, parsedMessageId, params, setParams]);
 
   const markCopied = (key: string) => {
     setCopiedKey(key);
@@ -909,7 +882,6 @@ export function MinimalInboxPage() {
             : {
                 view: isAll ? allView : 'everything',
                 ...(activeAccount ? { account: activeAccount.id } : {}),
-                ...(isAll && hasVipAccounts ? { vip: vipMode } : {}),
               }),
           ...(trimmedQ ? { q: trimmedQ } : {}),
         },
@@ -965,9 +937,9 @@ export function MinimalInboxPage() {
 
   // 顶部下拉框选项：全部邮箱 + 当前范围内的所有邮箱（含旗标、未读数、VIP 标记、备注，可输入关键词筛选）
   const selectAccounts =
-    activeAccount && !scopeAccounts.some((a) => a.id === activeAccount.id)
-      ? [activeAccount, ...scopeAccounts]
-      : scopeAccounts;
+    activeAccount && !accountList.some((a) => a.id === activeAccount.id)
+      ? [activeAccount, ...accountList]
+      : accountList;
   const mailboxOptions = [
     {
       value: 'all',
@@ -976,7 +948,7 @@ export function MinimalInboxPage() {
         <span className="minimal-mailbox-option is-all">
           <InboxOutlined className="minimal-mailbox-option-icon" />
           <span className="minimal-mailbox-option-name">{zh ? '全部邮箱' : 'All mailboxes'}</span>
-          <span className="minimal-mailbox-option-meta">{scopeAccounts.length}</span>
+          <span className="minimal-mailbox-option-meta">{accountList.length}</span>
           {totalUnread > 0 && (
             <span className="minimal-mailbox-option-unread">{totalUnread > 99 ? '99+' : totalUnread}</span>
           )}
@@ -1696,60 +1668,31 @@ export function MinimalInboxPage() {
           <>
             <div ref={inboxStickyBarRef} className="minimal-inbox-sticky-bar">
             <div className="minimal-inbox-head">
-              {hasVipAccounts ? (
-                <div className="minimal-vip-tabs" role="tablist" aria-label={zh ? '切换邮箱视图' : 'Switch mailbox view'}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={!vipMode}
-                    title={zh ? '切换到普通邮箱视图' : 'Switch to regular mailboxes'}
-                    className={`minimal-vip-tab${!vipMode ? ' is-active' : ''}`}
-                    onClick={() => setScopeMode(false)}
-                  >
-                    <InboxOutlined className="minimal-vip-tab-icon" />
-                    <span>{zh ? '普通邮箱' : 'Regular'}</span>
-                    <span className="minimal-vip-tab-count">{regularAccounts.length}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={vipMode}
-                    title={zh ? '切换到 VIP 专属邮箱视图' : 'Switch to VIP mailboxes'}
-                    className={`minimal-vip-tab is-vip${vipMode ? ' is-active' : ''}`}
-                    onClick={() => setScopeMode(true)}
-                  >
-                    <CrownFilled className="minimal-vip-tab-icon" />
-                    <span>{zh ? 'VIP 专属' : 'VIP Only'}</span>
-                    <span className="minimal-vip-tab-count">{vipAccounts.length}</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="minimal-inbox-title-wrap">
-                  <h2 className="minimal-inbox-title">
-                    {activeFolder
-                      ? `${activeAccount?.email ?? ''} · ${folderLabel(activeFolder)}`
-                      : isAll || !activeAccount
-                        ? zh
-                          ? allView === 'everything'
-                            ? '全部邮件'
-                            : allView === 'inbox'
-                              ? '全部收件箱'
-                              : allView === 'junk'
-                                ? '全部垃圾邮件'
-                                : '全部已删除'
-                          : allView === 'everything'
-                            ? 'All mail'
-                            : allView === 'inbox'
-                              ? 'All inboxes'
-                              : allView === 'junk'
-                                ? 'All junk'
-                                : 'All deleted'
-                        : zh
-                          ? `${activeAccount.email} 的所有邮件`
-                          : `${activeAccount.email} · All mail`}
-                  </h2>
-                </div>
-              )}
+              <div className="minimal-inbox-title-wrap">
+                <h2 className="minimal-inbox-title">
+                  {activeFolder
+                    ? `${activeAccount?.email ?? ''} · ${folderLabel(activeFolder)}`
+                    : isAll || !activeAccount
+                      ? zh
+                        ? allView === 'everything'
+                          ? '全部邮件'
+                          : allView === 'inbox'
+                            ? '全部收件箱'
+                            : allView === 'junk'
+                              ? '全部垃圾邮件'
+                              : '全部已删除'
+                        : allView === 'everything'
+                          ? 'All mail'
+                          : allView === 'inbox'
+                            ? 'All inboxes'
+                            : allView === 'junk'
+                              ? 'All junk'
+                              : 'All deleted'
+                      : zh
+                        ? `${activeAccount.email} 的所有邮件`
+                        : `${activeAccount.email} · All mail`}
+                </h2>
+              </div>
               <div className="minimal-toolbar-right">
                 <Button
                   size="middle"

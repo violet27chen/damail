@@ -20,7 +20,7 @@ import './services/notify.js';
 import './services/pipeline.js';
 import { startReports, stopReports } from './services/reports.js';
 import { startOutbox, stopOutbox } from './services/send.js';
-import { startTranslatePrecache, stopTranslatePrecache } from './services/translate.js';
+import { resetTranslateBacklog, startTranslatePrecache, stopTranslatePrecache } from './services/translate.js';
 import { syncEngine } from './sync/engine.js';
 import { closeImapWriters } from './sync/imap-writer.js';
 
@@ -44,6 +44,7 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
 await syncEngine.start();
 await startOutbox();
 await startJobs();
+await resetTranslateBacklog();
 startReports();
 startTranslatePrecache();
 startFollowUps();

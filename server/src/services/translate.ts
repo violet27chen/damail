@@ -9,7 +9,7 @@ import { L } from '../i18n/index.js';
 import { prompt } from './catalog.js';
 import { AiBudgetExceeded, checkAiBudget } from './ai-budget.js';
 import { ActionError } from './actions.js';
-import { generateJson, getAiSettings, getTranslateAiConfig } from './ai.js';
+import { generateJson, getAiSettings, getTranslateAiConfig, isOllamaChannel } from './ai.js';
 import { isIgnoredSql } from './contacts.js';
 import { enqueue, registerJob } from './jobs.js';
 import { inScope, type Scope } from './mail.js';
@@ -142,15 +142,18 @@ async function translateHtml(cfg: TranslateConfig, subject: string, html: string
   const nodes: Text[] = [];
   collectText(doc.children, nodes);
 
+  // 本地 Ollama 一个模型同时只处理一个请求：并发发多批只会排队占住模型，拖慢用户正在等的助手和翻译
+  const batchConcurrency = isOllamaChannel(cfg) ? 1 : CONCURRENCY;
+
   // 相同的文字只翻一次；主题作为第 0 项放在第一批里一起翻
   const unique = [...new Set(nodes.map((n) => n.data.trim()))];
   const idOf = new Map(unique.map((text, i) => [text, String(i + 1)]));
   const items = [{ id: '0', text: subject }, ...unique.map((text) => ({ id: idOf.get(text)!, text }))].filter((it) => it.text.trim());
   const groups = batches(items);
   const translated = new Map<string, string>();
-  for (let i = 0; i < groups.length; i += CONCURRENCY) {
+  for (let i = 0; i < groups.length; i += batchConcurrency) {
     await Promise.all(
-      groups.slice(i, i + CONCURRENCY).map(async (group) => {
+      groups.slice(i, i + batchConcurrency).map(async (group) => {
         const part = await translateSegmentGroup(cfg, group);
         for (const [id, text] of part) translated.set(id, text);
       }),
@@ -162,9 +165,9 @@ async function translateHtml(cfg: TranslateConfig, subject: string, html: string
     const missing = items.filter((it) => !translated.get(it.id)?.trim());
     if (!missing.length) break;
     const retryGroups = batches(missing, RETRY_BATCH_ITEMS, BATCH_CHARS);
-    for (let i = 0; i < retryGroups.length; i += CONCURRENCY) {
+    for (let i = 0; i < retryGroups.length; i += batchConcurrency) {
       await Promise.all(
-        retryGroups.slice(i, i + CONCURRENCY).map(async (group) => {
+        retryGroups.slice(i, i + batchConcurrency).map(async (group) => {
           const part = await translateSegmentGroup(cfg, group);
           for (const [id, text] of part) translated.set(id, text);
         }),
@@ -235,11 +238,14 @@ export async function translateMessage(scope: Scope, messageId: number, opts: { 
 }
 
 // 预缓存翻译：新邮件入站和定时扫描把译文提前生成好，打开邮件直接命中缓存，不用等模型
+// 本地模型一次只能跑一个请求，预缓存必须限流，否则会把队列塞满、拖慢助手的实时对话
 const ALL: Scope = { accountIds: null };
 const TRANSLATE_JOB = 'translate_message';
 // 只预先翻译收件箱里最近这些天的邮件；更早的打开时仍会按需翻译
-const PRECACHE_DAYS = 7;
-const PRECACHE_BATCH = 30;
+const PRECACHE_DAYS = 3;
+const PRECACHE_BATCH = 2;
+// 队列里最多同时排这么多封预翻译任务，避免一次堆积太多
+const PRECACHE_MAX_ACTIVE = 2;
 const PRECACHE_INTERVAL_MS = 2 * 60_000;
 const IN_INBOX = sql`(${folders.specialUse} = '\\Inbox' OR upper(${folders.path}) = 'INBOX')`;
 const hasActiveTranslateJob = sql`EXISTS (SELECT 1 FROM jobs WHERE jobs.type = ${TRANSLATE_JOB} AND jobs.status IN ('queued', 'running') AND (jobs.payload->>'messageId')::bigint = ${messages.id})`;
@@ -279,6 +285,12 @@ export async function queuePreTranslate(messageId: number) {
 export async function backfillTranslations(limit = PRECACHE_BATCH) {
   const cfg = await translationReady();
   if (!cfg) return { queued: 0 };
+  const [active] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(jobs)
+    .where(and(eq(jobs.type, TRANSLATE_JOB), inArray(jobs.status, ['queued', 'running'])));
+  const room = PRECACHE_MAX_ACTIVE - (active?.n ?? 0);
+  if (room <= 0) return { queued: 0 };
   const rows = await db
     .select({ id: messages.id })
     .from(messages)
@@ -295,10 +307,15 @@ export async function backfillTranslations(limit = PRECACHE_BATCH) {
       ),
     )
     .orderBy(desc(messages.date))
-    .limit(Math.min(limit, 100));
+    .limit(Math.min(limit, room, 100));
   // 稍微延后一点执行，让新邮件的分析任务先跑
   for (const r of rows) await enqueue(TRANSLATE_JOB, { messageId: r.id }, 3000);
   return { queued: rows.length };
+}
+
+/** 启动时清掉上次遗留的预翻译积压任务（旧版本可能一次排了几十封），重新按新限流节奏扫描 */
+export async function resetTranslateBacklog() {
+  await db.delete(jobs).where(and(eq(jobs.type, TRANSLATE_JOB), eq(jobs.status, 'queued')));
 }
 
 let precacheTimer: NodeJS.Timeout | null = null;
@@ -322,21 +339,28 @@ export function stopTranslatePrecache() {
   precacheTimer = null;
 }
 
-registerJob(
-  TRANSLATE_JOB,
-  async (payload) => {
-    const messageId = Number(payload.messageId);
-    if (!Number.isFinite(messageId)) return { skipped: 'bad messageId' };
-    const cfg = await translationReady();
-    if (!cfg) return { skipped: '翻译未启用' };
-    try {
-      const res = await translateMessage(ALL, messageId, { budgetConfirmed: payload.budgetConfirmed === true });
-      return res ? { translated: true, language: res.language, model: res.model } : { skipped: '邮件已不存在' };
-    } catch (err) {
-      if (err instanceof AiBudgetExceeded) return { skipped: 'budget_paused' };
-      console.warn(`[translate] 预缓存邮件 ${messageId} 失败：${errorMessage(err)}`);
-      return { error: errorMessage(err) };
-    }
-  },
-  2,
-);
+// 预翻译任务串行执行：同一时刻只让一封邮件占用本地模型，给实时对话和打开邮件留出响应
+let translateJobChain: Promise<unknown> = Promise.resolve();
+
+function runPreTranslateJob(payload: Record<string, unknown>) {
+  const task = translateJobChain.then(() => preTranslateOne(payload));
+  translateJobChain = task.catch(() => {});
+  return task;
+}
+
+async function preTranslateOne(payload: Record<string, unknown>) {
+  const messageId = Number(payload.messageId);
+  if (!Number.isFinite(messageId)) return { skipped: 'bad messageId' };
+  const cfg = await translationReady();
+  if (!cfg) return { skipped: '翻译未启用' };
+  try {
+    const res = await translateMessage(ALL, messageId, { budgetConfirmed: payload.budgetConfirmed === true });
+    return res ? { translated: true, language: res.language, model: res.model } : { skipped: '邮件已不存在' };
+  } catch (err) {
+    if (err instanceof AiBudgetExceeded) return { skipped: 'budget_paused' };
+    console.warn(`[translate] 预缓存邮件 ${messageId} 失败：${errorMessage(err)}`);
+    return { error: errorMessage(err) };
+  }
+}
+
+registerJob(TRANSLATE_JOB, runPreTranslateJob, 2);
