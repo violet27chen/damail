@@ -5,11 +5,9 @@ import {
   CloseOutlined,
   CopyOutlined,
   CrownFilled,
-  DesktopOutlined,
   DownloadOutlined,
   InboxOutlined,
   EditOutlined,
-  MobileOutlined,
   ExclamationCircleOutlined,
   EyeInvisibleOutlined,
   InfoCircleOutlined,
@@ -1836,41 +1834,15 @@ export function MinimalInboxPage() {
         open={downloadOpen}
         onCancel={() => setDownloadOpen(false)}
         footer={null}
-        title={zh ? '客户端与浏览器扩展' : 'Apps & browser extension'}
+        title={zh ? '浏览器扩展' : 'Browser extension'}
         width={460}
       >
         <p className="minimal-download-tip">
           {zh
-            ? '装到桌面或手机后不用每次记内网地址：首次打开填一次服务器地址即可永久记住；没连内网或服务器未启动时会有友好提示，不会直接报错。'
-            : 'Open without typing the LAN address each time: enter your server URL once and it is remembered. Offline shows a friendly hint instead of a browser error.'}
+            ? '在浏览器里一键自动登录谷歌账号并直接查看邮箱邮件与验证码，不用打开网页。'
+            : 'Auto-login to Google accounts and read mail and verification codes right inside the browser popup.'}
         </p>
         <div className="minimal-download-list">
-          <a
-            className="minimal-download-item"
-            href="/downloads/damail-windows-setup.exe"
-            download="星云邮箱平台-Windows.exe"
-          >
-            <DesktopOutlined className="minimal-download-icon" aria-hidden="true" />
-            <span className="minimal-download-meta">
-              <strong>{zh ? 'Windows 客户端' : 'Windows app'}</strong>
-              <span>{zh ? '安装版 .exe · 约 1.9 MB' : 'Installer .exe · ~1.9 MB'}</span>
-            </span>
-            <span className="minimal-download-cta">
-              <DownloadOutlined aria-hidden="true" />
-              {zh ? '下载' : 'Download'}
-            </span>
-          </a>
-          <a className="minimal-download-item" href="/downloads/damail-android.apk" download="星云邮箱平台-Android.apk">
-            <MobileOutlined className="minimal-download-icon" aria-hidden="true" />
-            <span className="minimal-download-meta">
-              <strong>{zh ? '安卓客户端' : 'Android app'}</strong>
-              <span>{zh ? '安装包 .apk · 约 640 KB' : 'Package .apk · ~640 KB'}</span>
-            </span>
-            <span className="minimal-download-cta">
-              <DownloadOutlined aria-hidden="true" />
-              {zh ? '下载' : 'Download'}
-            </span>
-          </a>
           <a
             className="minimal-download-item"
             href="/downloads/damail-vip-login-extension.zip"
@@ -1891,9 +1863,6 @@ export function MinimalInboxPage() {
           {zh
             ? '扩展安装/更新：下载后解压覆盖旧文件夹 → 打开 chrome://extensions 开启「开发者模式」→ 第一次安装点「加载已解压的扩展程序」选中文件夹；已装过的点该扩展卡片上的刷新按钮即可。弹窗每次打开随机聚焦一个普通账号（不默认 VIP），上方固定密码/身份验证码，点「邮件」直接在扩展里看邮件和提取的验证码、一键复制，不用打开网页。打开谷歌登录界面后，也可点页面右下角的「自动登录」悬浮卡片上的「开始登录」选账号全自动登录；遇到非身份验证器验证会自动试其它方式，遇到人机验证会停下并在页面顶部提示手动通过后继续。'
             : 'Extension setup/update: unzip over the old folder, open chrome://extensions, enable Developer mode, then Load unpacked (first time) or click Reload on the extension card. Click "自动登录" on any account to run email, password and authenticator-code steps automatically until signed in; you can also click codes or emails to copy them. VIP passwords stay hidden on the web.'}
-        </p>
-        <p className="minimal-download-tip">
-          {zh ? '安卓安装时若提示「未知来源应用」，允许一次即可；客户端内容仍从服务器实时加载，服务器升级无需重装。' : 'On Android, allow unknown sources once when prompted. Apps load from your server, so server updates need no reinstall.'}
         </p>
       </Modal>
 
