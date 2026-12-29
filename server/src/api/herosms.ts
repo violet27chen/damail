@@ -54,9 +54,9 @@ export const herosmsRoutes = new Hono<AppEnv>()
   .use(requireSession())
 
   /** 配置：只回显是否已配置与 Key 末四位 */
-  .get('/config', async (c) => c.json(await publicConfig()))
+  .get('/herosms/config', async (c) => c.json(await publicConfig()))
 
-  .put('/config', async (c) => {
+  .put('/herosms/config', async (c) => {
     const body = z
       .object({
         apiKey: z.string().max(200).optional(),
@@ -69,7 +69,7 @@ export const herosmsRoutes = new Hono<AppEnv>()
   })
 
   /** 校验 Key 是否可用并顺手刷新余额 */
-  .post('/balance/refresh', async (c) => {
+  .post('/herosms/balance/refresh', async (c) => {
     try {
       const r = await refreshBalance();
       return c.json({ ...r, config: await publicConfig() });
@@ -79,7 +79,7 @@ export const herosmsRoutes = new Hono<AppEnv>()
   })
 
   /** 价目与库存 */
-  .get('/offers', async (c) => {
+  .get('/herosms/offers', async (c) => {
     const q = c.req.query();
     try {
       const rows = await fetchOffers({
@@ -94,7 +94,7 @@ export const herosmsRoutes = new Hono<AppEnv>()
   })
 
   /** 活跃激活列表（附带人话状态） */
-  .get('/activations', async (c) => {
+  .get('/herosms/activations', async (c) => {
     try {
       const rows = await listActive();
       return c.json({ rows: rows.map((r) => ({ ...r, statusText: describeStatus(r.status) })) });
@@ -104,7 +104,7 @@ export const herosmsRoutes = new Hono<AppEnv>()
   })
 
   /** 购买：花钱的操作，前端必须先确认 */
-  .post('/activations', async (c) => {
+  .post('/herosms/activations', async (c) => {
     const body = buySchema.parse(await c.req.json().catch(() => ({})));
     try {
       const rows = await buyActivation(body);
@@ -117,7 +117,7 @@ export const herosmsRoutes = new Hono<AppEnv>()
   })
 
   /** 取码：默认只查一次；wait=true 时在服务端轮询一段时间 */
-  .get('/activations/:id/otp', async (c) => {
+  .get('/herosms/activations/:id/otp', async (c) => {
     const id = idParam(c.req.param('id'));
     if (!id) return c.json({ error: 'not found' }, 404);
     try {
@@ -134,7 +134,7 @@ export const herosmsRoutes = new Hono<AppEnv>()
     }
   })
 
-  .post('/activations/:id/finish', async (c) => {
+  .post('/herosms/activations/:id/finish', async (c) => {
     const id = idParam(c.req.param('id'));
     if (!id) return c.json({ error: 'not found' }, 404);
     try {
@@ -145,7 +145,7 @@ export const herosmsRoutes = new Hono<AppEnv>()
     }
   })
 
-  .delete('/activations/:id', async (c) => {
+  .delete('/herosms/activations/:id', async (c) => {
     const id = idParam(c.req.param('id'));
     if (!id) return c.json({ error: 'not found' }, 404);
     try {
