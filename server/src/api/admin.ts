@@ -240,14 +240,15 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json(value);
   })
 
-  // 发件人品牌图标，查不到时前端显示名字首字母
+  // 发件人品牌图标，查不到时前端显示名字首字母。没有图标返回 204 而不是 404：
+  // img 同样触发 onError 回退首字母，但浏览器控制台不会为每个没有图标的域名刷一条 404 红字
   .get('/icons/:domain', async (c) => {
     const domain = iconDomain(c.req.param('domain'));
     const headers = { 'content-security-policy': "default-src 'none'" };
-    if (!domain) return c.body(null, 404, { ...headers, 'cache-control': 'private, max-age=604800' });
+    if (!domain) return c.body(null, 204, { ...headers, 'cache-control': 'private, max-age=604800' });
     try {
       const icon = await senderIcon(domain);
-      if (!icon) return c.body(null, 404, { ...headers, 'cache-control': 'private, max-age=86400' });
+      if (!icon) return c.body(null, 204, { ...headers, 'cache-control': 'private, max-age=86400' });
       return c.body(new Uint8Array(icon.body), 200, { ...headers, 'content-type': icon.type, 'cache-control': 'private, max-age=604800' });
     } catch {
       return c.body(null, 502, { ...headers, 'cache-control': 'private, max-age=300' });
