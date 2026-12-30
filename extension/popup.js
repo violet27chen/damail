@@ -1076,16 +1076,6 @@ function startTotpTicker() {
   timerHandle = window.setInterval(tickTotpTimers, 500);
 }
 
-async function findGoogleLoginTab() {
-  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (activeTab && activeTab.url && activeTab.url.startsWith('https://accounts.google.com/')) {
-    return activeTab;
-  }
-  const googleTabs = await chrome.tabs.query({ url: 'https://accounts.google.com/*' });
-  if (googleTabs.length) return googleTabs[googleTabs.length - 1];
-  return null;
-}
-
 async function startAutoLogin(account, btn) {
   if (btn) btn.disabled = true;
   setStatus(`正在启动 ${account.email} 自动登录…`);

@@ -93,10 +93,22 @@ function isGoogleAccountsUrl(url) {
   return Boolean(url && url.startsWith('https://accounts.google.com/'));
 }
 
+// 已登录谷歌账号时打开根地址会被重定向到账号管理页，必须走「添加账号」入口
+const ADD_ACCOUNT_URL = 'https://accounts.google.com/signin/v2/identifier?flowName=GlifWebSignIn&flowEntry=AddSession&hl=en';
+
+// 已有标签在登录步骤上就直接复用；在首页/账号选择页/其它页面则跳到添加账号入口
+async function reuseOrRedirectToAddAccount(tab) {
+  const url = tab.url || '';
+  const onSignInStep = /accounts\.google\.com\/(signin|v3\/signin|ServiceLogin|AddSession|challenge)/i.test(url);
+  if (onSignInStep) return { tab, created: false };
+  await chrome.tabs.update(tab.id, { url: ADD_ACCOUNT_URL });
+  return { tab, created: true };
+}
+
 async function findOrCreateGoogleLoginTab() {
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (activeTab && isGoogleAccountsUrl(activeTab.url)) {
-    return { tab: activeTab, created: false };
+    return reuseOrRedirectToAddAccount(activeTab);
   }
   const googleTabs = await chrome.tabs.query({ url: 'https://accounts.google.com/*' });
   if (googleTabs.length) {
@@ -105,9 +117,9 @@ async function findOrCreateGoogleLoginTab() {
       await chrome.windows.update(target.windowId, { focused: true }).catch(() => {});
     }
     await chrome.tabs.update(target.id, { active: true });
-    return { tab: target, created: false };
+    return reuseOrRedirectToAddAccount(target);
   }
-  const created = await chrome.tabs.create({ url: 'https://accounts.google.com/', active: true });
+  const created = await chrome.tabs.create({ url: ADD_ACCOUNT_URL, active: true });
   return { tab: created, created: true };
 }
 
@@ -173,6 +185,17 @@ async function driveStep(tabId) {
       meta.lastPasskeySkipAt = Date.now();
       const res = await sendToContent(tabId, { type: 'SKIP_PASSKEY_PROMPT' }).catch(() => null);
       if (res && res.clicked) meta.lastFilledStep = '';
+      await saveMeta(meta);
+      return;
+    }
+
+    // 2.5 账号选择页（已登录其它账号时可能出现）：自动点「使用其他账号」进入添加账号流程
+    if (probe.addAccountChooser) {
+      if (Date.now() - (meta.lastAddAccountAt || 0) < 2500) return;
+      if ((meta.addAccountClicks || 0) >= 4) return;
+      const res = await sendToContent(tabId, { type: 'CLICK_ADD_ACCOUNT' }).catch(() => null);
+      meta.lastAddAccountAt = Date.now();
+      if (res && res.clicked) meta.addAccountClicks = (meta.addAccountClicks || 0) + 1;
       await saveMeta(meta);
       return;
     }
@@ -281,7 +304,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // 先校验并预取密码，避免切走标签页导致 popup 关闭后才报错
         await fetchPassword({ accountId: msg.accountId, serverUrl });
 
-        let tabId = msg.tabId || (sender.tab && sender.tab.id);
+        // 只有内容脚本（悬浮卡片，fromPage=true）发来的才用 sender.tab；弹窗作为普通标签页打开时 sender.tab 是弹窗自身，不能用
+        let tabId = msg.tabId || (msg.fromPage && sender.tab && sender.tab.id);
         let created = false;
         if (!tabId) {
           const found = await findOrCreateGoogleLoginTab();
@@ -303,6 +327,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           lastFilledStep: '',
           nonTotpClicks: 0,
           lastOtherWayAt: 0,
+          addAccountClicks: 0,
+          lastAddAccountAt: 0,
           pausedReason: null,
           bannerShown: false,
           lastError: '',

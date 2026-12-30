@@ -11,7 +11,7 @@
   if (window.__vipLoginHelperLoaded) return;
   window.__vipLoginHelperLoaded = true;
 
-  const BOUNCE_URL = 'https://accounts.google.com/';
+  const BOUNCE_URL = 'https://accounts.google.com/signin/v2/identifier?flowName=GlifWebSignIn&flowEntry=AddSession&hl=en';
   // 守卫标记只存当前页面内存：F5 刷新或重新打开页面即自动清零，绝不误弹；
   // 只有页内返回（SPA 历史回退 / 浏览器 bfcache 恢复）才保留标记并拦截。
   let passwordSubmitted = false;
@@ -242,6 +242,27 @@
       }
     }
     return null;
+  }
+
+  // 已登录谷歌账号时打开的可能是账号选择页：找到「使用其他账号 / Add another account」入口
+  const ADD_ACCOUNT_TEXT_RE = /^(使用其他账号|使用其他帳號|添加其他账号|新增其他帳號|添加账号|添加帳號|Use another account|Add another account|Add account)$/i;
+
+  function findAddAccountControl() {
+    if (detectCurrentStep() !== 'none') return null;
+    for (const el of document.querySelectorAll('button, a, [role="button"], [role="link"], li, div, span')) {
+      if (!isVisible(el)) continue;
+      const txt = (el.textContent || '').trim().replace(/\s+/g, ' ');
+      if (!ADD_ACCOUNT_TEXT_RE.test(txt)) continue;
+      return el.closest('button, a, [role="button"], [role="link"], li') || el;
+    }
+    return null;
+  }
+
+  function clickAddAccountInPage() {
+    const el = findAddAccountControl();
+    if (!el) return { clicked: false };
+    el.click();
+    return { clicked: true };
   }
 
   function isNonTotpVerificationPage() {
@@ -633,6 +654,7 @@
     else if (cur === 'totp') text = '正在填入身份验证码并验证…';
     else if (cur === 'email') text = '正在填入邮箱并进入下一步…';
     else if (isPasskeyUpsellPage()) text = '正在点「以后再说」跳过通行密钥推广…';
+    else if (findAddAccountControl()) text = '正在切换到「使用其他账号」…';
     else text = '正在切换到身份验证器方式…';
     if (lastTickInfo.lastError) text += `（${lastTickInfo.lastError}）`;
     stepEl.textContent = text;
@@ -741,7 +763,12 @@
         captcha: hasHumanVerification(),
         nonTotpChallenge: isNonTotpVerificationPage(),
         passkeyPrompt: isPasskeyUpsellPage(),
+        addAccountChooser: Boolean(findAddAccountControl()),
       });
+      return false;
+    }
+    if (msg.type === 'CLICK_ADD_ACCOUNT') {
+      sendResponse(clickAddAccountInPage());
       return false;
     }
     if (msg.type === 'SKIP_PASSKEY_PROMPT') {
