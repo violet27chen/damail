@@ -46,6 +46,7 @@ export type AssistantEvent =
 
 const MAX_ROUNDS = 10;
 const MAX_EMPTY_RETRIES = 2;
+const MAX_TOOL_CALLS = 12;
 const BODY_LIMIT = 6000;
 
 /** 「关闭思考」档位在 Ollama 上要切换到的非思考模型（思考模型无法用参数关掉思考） */
@@ -704,8 +705,10 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
   ];
   let wrote = false;
   let emptyRounds = 0;
+  let toolCalls = 0;
+  let toolLimitHit = false;
 
-  for (let round = 0; round < MAX_ROUNDS; round++) {
+  for (let round = 0; round < MAX_ROUNDS && !toolLimitHit; round++) {
     const started = Date.now();
     const usage: AiUsage = {};
     let text = '';
@@ -804,12 +807,21 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
         messages.push({ role: 'tool', tool_call_id: x.id, content: JSON.stringify({ error: 'INVALID_JSON', arguments: x.args.slice(0, 500) }) });
         continue;
       }
+      if (toolCalls >= MAX_TOOL_CALLS) {
+        toolLimitHit = true;
+        const msg = L('工具调用次数已达上限，请根据已有信息直接回答', 'Tool call limit reached; answer with the available information');
+        emit({ type: 'tool', id: x.id, name: x.name, label: toolLabel(x.name, input as Record<string, unknown>) });
+        emit({ type: 'tool_done', id: x.id, ok: false, summary: msg });
+        messages.push({ role: 'tool', tool_call_id: x.id, content: JSON.stringify({ error: 'TOOL_LIMIT_REACHED' }) });
+        continue;
+      }
+      toolCalls++;
       const r = await execTool(auth, x.id, x.name, input, emit);
       messages.push({ role: 'tool', tool_call_id: x.id, content: r.content });
     }
     if (text) emit({ type: 'text', delta: '\n\n' });
   }
-  // 工具轮次用完时，基于已查到的结果强制补一次最终回答；只有补答也失败才显示兜底提示
+  // 工具轮次或次数用完时，基于已查到的结果强制补一次最终回答；只有补答也失败才显示兜底提示
   if (!(await forceOpenAIFinal(client, c, messages, emit, signal, totals)) && !wrote) {
     emit({ type: 'text', delta: L('\n\n（工具调用次数达到上限，先回答到这里）', '\n\n(Tool call limit reached; stopping here)') });
   }
