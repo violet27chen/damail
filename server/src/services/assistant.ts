@@ -699,7 +699,14 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
     addRound(totals, c, usage, started, firstAt);
 
     const valid = calls.filter((x) => x && x.name);
-    if (!valid.length) return;
+    if (!valid.length) {
+      // 部分模型（如 GLM-4.7-Flash）偶尔只输出思考、不输出正文就结束；不补一轮会停在工具调用前的开场白
+      if (!text.trim() && round + 1 < MAX_ROUNDS) {
+        messages.push({ role: 'user', content: L('请直接给出最终答案，不要只进行内部思考。', 'Please give the final answer directly instead of only reasoning.') });
+        continue;
+      }
+      return;
+    }
     if (finish === 'length') throw new AiError(L('输出被截断，工具参数不完整', 'Output truncated; tool arguments incomplete'));
 
     valid.forEach((x, i) => (x.id ||= `call_${round}_${i}`));
