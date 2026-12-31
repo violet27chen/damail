@@ -707,6 +707,9 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
   let emptyRounds = 0;
   let toolCalls = 0;
   let toolLimitHit = false;
+  // 首轮尚未调用工具时先暂存正文：若模型凭空列出邮件编号，先强制查证再回答
+  let pendingText = '';
+  let forceToolRound = false;
 
   for (let round = 0; round < MAX_ROUNDS && !toolLimitHit; round++) {
     const started = Date.now();
@@ -715,6 +718,7 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
     const calls: Array<{ id: string; name: string; args: string }> = [];
     let finish: string | null = null;
     let firstAt: number | null = null;
+    const buffering = round === 0 && !forceToolRound;
     // 按渠道的并发上限排队；渠道被限流暂停时等暂停结束
     let release: () => void;
     try {
@@ -734,6 +738,7 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
           // 让流的最后一块带上用量
           stream_options: { include_usage: true },
           ...openaiReasoningEffort(c),
+          ...(forceToolRound ? { tool_choice: 'required' as const } : {}),
         },
         { signal },
       );
@@ -747,8 +752,11 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
         if (thought) emit({ type: 'thinking', delta: thought });
         if (d?.content) {
           text += d.content;
-          wrote = true;
-          emit({ type: 'text', delta: d.content });
+          if (buffering) pendingText += d.content;
+          else {
+            wrote = true;
+            emit({ type: 'text', delta: d.content });
+          }
         }
         for (const tc of d?.tool_calls ?? []) {
           const i = tc.index ?? calls.length;
@@ -779,6 +787,26 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
 
     const valid = calls.filter((x) => x && x.name);
     if (!valid.length) {
+      // 首轮没有任何工具调用却引用了邮件编号：大概率是凭空编造，先强制走一轮工具查证
+      if (buffering && /\[#\d+\]/.test(pendingText) && round + 1 < MAX_ROUNDS) {
+        forceToolRound = true;
+        emptyRounds = 0;
+        messages.push({ role: 'assistant', content: pendingText });
+        messages.push({
+          role: 'user',
+          content: L(
+            '你刚才没有调用任何工具就列出了邮件编号，这些邮件可能并不存在。现在必须先用 search_emails 查询真实邮件，再严格依据工具返回重新回答，不要编造。',
+            'You listed email IDs without calling any tool; those emails may not exist. You must call search_emails now and answer strictly from the tool result; do not fabricate.',
+          ),
+        });
+        pendingText = '';
+        continue;
+      }
+      if (pendingText) {
+        wrote = true;
+        emit({ type: 'text', delta: pendingText });
+        pendingText = '';
+      }
       // 部分模型（如 GLM-4.7-Flash）偶尔只输出思考、不输出正文就结束；不补一轮会停在工具调用前的开场白
       if (!text.trim() && emptyRounds < MAX_EMPTY_RETRIES && round + 1 < MAX_ROUNDS) {
         emptyRounds++;
@@ -787,6 +815,12 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
       }
       if (!text.trim()) await forceOpenAIFinal(client, c, messages, emit, signal, totals);
       return;
+    }
+    forceToolRound = false;
+    if (pendingText) {
+      wrote = true;
+      emit({ type: 'text', delta: pendingText });
+      pendingText = '';
     }
     emptyRounds = 0;
     if (finish === 'length') throw new AiError(L('输出被截断，工具参数不完整', 'Output truncated; tool arguments incomplete'));
