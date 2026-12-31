@@ -675,8 +675,8 @@ async function chatCompletions(c: AiConfig, system: string, user: string, json: 
           { role: 'user', content: user },
         ],
         ...(json ? { response_format: { type: 'json_object' as const } } : {}),
-        // 本地 Ollama 渠道：关闭思考档位或翻译时传 reasoning_effort: 'none'，避免 GLM 等默认开思考的模型先思考再输出
-        ...(isOllamaChannel(c) && (c.effort === 'off' || purpose === 'translate') ? { reasoning_effort: 'none' as const } : {}),
+        // 本地 Ollama 渠道：关闭思考档位、翻译或生成标题时传 reasoning_effort: 'none'，避免 GLM 等默认开思考的模型先思考再输出
+        ...(isOllamaChannel(c) && (c.effort === 'off' || purpose === 'translate' || purpose === 'title') ? { reasoning_effort: 'none' as const } : {}),
       });
     } catch (err) {
       mapOpenAIError(err);
