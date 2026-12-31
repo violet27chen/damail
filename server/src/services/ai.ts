@@ -33,12 +33,12 @@ export function isOllamaChannel(c: Pick<AiConfig, 'baseUrl'>): boolean {
   return /:11434(?:\/|$)|ollama/i.test(c.baseUrl ?? '');
 }
 
-/** vLLM / SGLang 上部署的 Qwen3.8 系列：用 chat_template_kwargs.enable_thinking 关思考，reasoning_effort 只认 low/medium/xhigh */
-export function isVllmQwen38Channel(c: Pick<AiConfig, 'baseUrl' | 'model'>): boolean {
-  return /qwen3\.8/i.test(c.model ?? '') || /:8000(?:\/|$)/.test(c.baseUrl ?? '');
+/** vLLM / SGLang 上部署的 Qwen3.5 / 3.8 系列：用 chat_template_kwargs.enable_thinking 关思考，reasoning_effort 只认 low/medium/xhigh */
+export function isVllmQwenChannel(c: Pick<AiConfig, 'baseUrl' | 'model'>): boolean {
+  return /qwen3\.[58]|qwen3_5/i.test(c.model ?? '') || /:8000(?:\/|$)/.test(c.baseUrl ?? '');
 }
 
-const QWEN38_EFFORT: Record<Exclude<Effort, 'off'>, 'low' | 'medium' | 'xhigh'> = {
+const QWEN_EFFORT: Record<Exclude<Effort, 'off'>, 'low' | 'medium' | 'xhigh'> = {
   low: 'low',
   medium: 'medium',
   high: 'medium',
@@ -46,12 +46,12 @@ const QWEN38_EFFORT: Record<Exclude<Effort, 'off'>, 'low' | 'medium' | 'xhigh'> 
   max: 'xhigh',
 };
 
-/** 传给 OpenAI 兼容接口的思考参数：非 off 沿用思考档位；Ollama 关闭用 'none'，Qwen3.8 用 enable_thinking=false */
+/** 传给 OpenAI 兼容接口的思考参数：非 off 沿用思考档位；Ollama 关闭用 'none'，Qwen3.5/3.8 用 enable_thinking=false */
 export function openaiReasoningEffort(c: Pick<AiConfig, 'baseUrl' | 'model'> & { effort?: Effort | null }): Record<string, unknown> {
   const e = thinkingEffort(c.effort);
-  if (e) return { reasoning_effort: isVllmQwen38Channel(c) ? QWEN38_EFFORT[e] : e };
+  if (e) return { reasoning_effort: isVllmQwenChannel(c) ? QWEN_EFFORT[e] : e };
   if (c.effort === 'off') {
-    if (isVllmQwen38Channel(c)) return { chat_template_kwargs: { enable_thinking: false } };
+    if (isVllmQwenChannel(c)) return { chat_template_kwargs: { enable_thinking: false } };
     if (isOllamaChannel(c)) return { reasoning_effort: 'none' };
   }
   return {};
@@ -694,7 +694,7 @@ async function chatCompletions(c: AiConfig, system: string, user: string, json: 
         ...(json ? { response_format: { type: 'json_object' as const } } : {}),
         // 本地渠道：关闭思考档位、翻译或生成标题时强制关闭思考，避免默认开思考的模型先思考再输出
         ...(isOllamaChannel(c) && (c.effort === 'off' || purpose === 'translate' || purpose === 'title') ? { reasoning_effort: 'none' as const } : {}),
-        ...(isVllmQwen38Channel(c) && (c.effort === 'off' || purpose === 'translate' || purpose === 'title') ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+        ...(isVllmQwenChannel(c) && (c.effort === 'off' || purpose === 'translate' || purpose === 'title') ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       });
     } catch (err) {
       mapOpenAIError(err);
