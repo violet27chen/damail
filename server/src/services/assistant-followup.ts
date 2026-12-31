@@ -1,4 +1,4 @@
-import { generateText, getAssistantAiConfig, openaiClient, type AiConfig, type AssistantOverride } from './ai.js';
+import { generateText, getAssistantAiConfig, openaiClient, openaiReasoningEffort, type AiConfig, type AssistantOverride } from './ai.js';
 import { setOpenAIResponsesUsage, setOpenAIUsage, trackAi, type AiUsage } from './ai-usage.js';
 import { L } from '../i18n/index.js';
 
@@ -66,6 +66,7 @@ async function requestRaw(c: AiConfig, system: string, user: string, signal: Abo
           { role: 'user', content: user },
         ],
         stream: true,
+        ...openaiReasoningEffort(c),
       },
       { signal },
     );

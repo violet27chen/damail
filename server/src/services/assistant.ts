@@ -8,7 +8,7 @@ import type { AssistantUsage } from '../db/schema.js';
 import { intlLocale, L } from '../i18n/index.js';
 import { prompt } from './catalog.js';
 import { ActionError } from './actions.js';
-import { AiError, anthropicClient, CATEGORIES, getAssistantAiConfig, isOllamaChannel, openaiClient, openaiErrorMessage, thinkingEffort, type AssistantOverride } from './ai.js';
+import { AiError, anthropicClient, CATEGORIES, getAssistantAiConfig, isOllamaChannel, openaiClient, openaiErrorMessage, openaiReasoningEffort, thinkingEffort, type AssistantOverride } from './ai.js';
 import { acquireAiSlot, noteAiSuccess, noteRateLimited, parseRetryAfter } from './ai-limit.js';
 import { costOf, recordAiRequest, setAnthropicUsage, setOpenAIResponsesUsage, setOpenAIUsage, type AiUsage } from './ai-usage.js';
 
@@ -655,7 +655,7 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
           stream: true,
           // 让流的最后一块带上用量
           stream_options: { include_usage: true },
-          ...(thinkingEffort(c.effort) ? { reasoning_effort: thinkingEffort(c.effort) } : {}),
+          ...openaiReasoningEffort(c),
         },
         { signal },
       );

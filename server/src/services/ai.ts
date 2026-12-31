@@ -28,9 +28,16 @@ export type Effort = (typeof EFFORTS)[number];
 export const thinkingEffort = (effort: Effort | null | undefined): Exclude<Effort, 'off'> | undefined =>
   effort && effort !== 'off' ? effort : undefined;
 
-/** Ollama 的 OpenAI 兼容接口支持 chat_template_kwargs.enable_thinking 关闭推理 */
+/** Ollama 的 OpenAI 兼容接口用 reasoning_effort 控制思考：关闭思考时传 'none'（GLM 等默认开思考的模型必须显式传） */
 export function isOllamaChannel(c: Pick<AiConfig, 'baseUrl'>): boolean {
   return /:11434(?:\/|$)|ollama/i.test(c.baseUrl ?? '');
+}
+
+/** 传给 OpenAI 兼容接口的思考参数：非 off 沿用思考档位；Ollama 渠道选 off 时用 'none' 真正关闭 */
+export function openaiReasoningEffort(c: Pick<AiConfig, 'baseUrl'> & { effort?: Effort | null }): { reasoning_effort?: Exclude<Effort, 'off'> | 'none' } {
+  const e = thinkingEffort(c.effort);
+  if (e) return { reasoning_effort: e };
+  return c.effort === 'off' && isOllamaChannel(c) ? { reasoning_effort: 'none' } : {};
 }
 
 export const AI_PROVIDERS = ['anthropic', 'openai', 'openai-responses'] as const;
@@ -668,6 +675,7 @@ async function chatCompletions(c: AiConfig, system: string, user: string, json: 
           { role: 'user', content: user },
         ],
         ...(json ? { response_format: { type: 'json_object' as const } } : {}),
+        ...(isOllamaChannel(c) && c.effort === 'off' ? { reasoning_effort: 'none' as const } : {}),
       });
     } catch (err) {
       mapOpenAIError(err);
