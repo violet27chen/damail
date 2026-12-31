@@ -33,9 +33,9 @@ export function isOllamaChannel(c: Pick<AiConfig, 'baseUrl'>): boolean {
   return /:11434(?:\/|$)|ollama/i.test(c.baseUrl ?? '');
 }
 
-/** vLLM / SGLang 上部署的 Qwen3.5 / 3.8 系列：用 chat_template_kwargs.enable_thinking 关思考，reasoning_effort 只认 low/medium/xhigh */
+/** vLLM / llama.cpp / SGLang 上部署的 Qwen3.5 / 3.6 / 3.8 系列：用 chat_template_kwargs.enable_thinking 关思考 */
 export function isVllmQwenChannel(c: Pick<AiConfig, 'baseUrl' | 'model'>): boolean {
-  return /qwen3\.[58]|qwen3_5/i.test(c.model ?? '') || /:8000(?:\/|$)/.test(c.baseUrl ?? '');
+  return /qwen3[._][568]/i.test(c.model ?? '') || /:8000(?:\/|$)/.test(c.baseUrl ?? '');
 }
 
 const QWEN_EFFORT: Record<Exclude<Effort, 'off'>, 'low' | 'medium' | 'xhigh'> = {
