@@ -44,7 +44,8 @@ export type AssistantEvent =
   | { type: 'done' }
   | { type: 'error'; message: string };
 
-const MAX_ROUNDS = 8;
+const MAX_ROUNDS = 10;
+const MAX_EMPTY_RETRIES = 2;
 const BODY_LIMIT = 6000;
 
 /** 「关闭思考」档位在 Ollama 上要切换到的非思考模型（思考模型无法用参数关掉思考） */
@@ -619,6 +620,78 @@ type CompatDelta = OpenAI.Chat.Completions.ChatCompletionChunk.Choice.Delta & {
   reasoning?: string | null;
 };
 
+/**
+ * 工具轮次用完或模型只输出空正文时，不带工具再要一次最终答案。
+ * 本地 GLM-4.7-Flash 在工具结果较多时容易连续调工具，直接截断会停在开场白；
+ * 复用已收集的工具结果单独补一轮，可以保证回答完整。
+ */
+async function forceOpenAIFinal(
+  client: OpenAI,
+  c: AssistantConfig,
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  emit: Emit,
+  signal: AbortSignal,
+  totals: Totals,
+): Promise<boolean> {
+  const finalMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+    ...messages,
+    {
+      role: 'user',
+      content: L(
+        '根据上面已经查到的信息直接给出完整最终答案，不要再调用工具。',
+        'Give the complete final answer directly based on the information gathered above; do not call any more tools.',
+      ),
+    },
+  ];
+  const started = Date.now();
+  const usage: AiUsage = {};
+  let text = '';
+  let firstAt: number | null = null;
+  let release: () => void;
+  try {
+    release = await acquireAiSlot(c, signal);
+  } catch (err) {
+    if (signal.aborted) return false;
+    throw err;
+  }
+  try {
+    const stream = await client.chat.completions.create(
+      {
+        model: c.model,
+        messages: finalMessages,
+        stream: true,
+        stream_options: { include_usage: true },
+        ...openaiReasoningEffort(c),
+      },
+      { signal },
+    );
+    for await (const chunk of stream) {
+      setOpenAIUsage(usage, chunk.usage);
+      const d = chunk.choices?.[0]?.delta as CompatDelta | undefined;
+      const thought = d?.reasoning_content ?? d?.reasoning;
+      if (thought) emit({ type: 'thinking', delta: thought });
+      if (d?.content) {
+        firstAt ??= Date.now();
+        text += d.content;
+        emit({ type: 'text', delta: d.content });
+      }
+    }
+    if (signal.aborted) {
+      await recordAiRequest(c, 'assistant', { started, usage, error: L('已中止', 'Aborted') });
+      return false;
+    }
+    await recordAiRequest(c, 'assistant', { started, usage, error: null });
+  } catch (err) {
+    await handleOpenAIStreamError(err, c, started, usage, signal);
+    return false;
+  } finally {
+    release();
+  }
+  noteAiSuccess(c.channelId);
+  addRound(totals, c, usage, started, firstAt);
+  return Boolean(text.trim());
+}
+
 async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string, turns: ChatTurn[], emit: Emit, signal: AbortSignal, totals: Totals) {
   const client = openaiClient(c, { session: c.session });
   const defs: OpenAI.Chat.Completions.ChatCompletionTool[] = Object.entries(tools).map(([name, t]) => ({
@@ -629,6 +702,8 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
     { role: 'system', content: system },
     ...turns.map((t) => ({ role: t.role, content: t.content })),
   ];
+  let wrote = false;
+  let emptyRounds = 0;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const started = Date.now();
@@ -669,6 +744,7 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
         if (thought) emit({ type: 'thinking', delta: thought });
         if (d?.content) {
           text += d.content;
+          wrote = true;
           emit({ type: 'text', delta: d.content });
         }
         for (const tc of d?.tool_calls ?? []) {
@@ -701,12 +777,15 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
     const valid = calls.filter((x) => x && x.name);
     if (!valid.length) {
       // 部分模型（如 GLM-4.7-Flash）偶尔只输出思考、不输出正文就结束；不补一轮会停在工具调用前的开场白
-      if (!text.trim() && round + 1 < MAX_ROUNDS) {
+      if (!text.trim() && emptyRounds < MAX_EMPTY_RETRIES && round + 1 < MAX_ROUNDS) {
+        emptyRounds++;
         messages.push({ role: 'user', content: L('请直接给出最终答案，不要只进行内部思考。', 'Please give the final answer directly instead of only reasoning.') });
         continue;
       }
+      if (!text.trim()) await forceOpenAIFinal(client, c, messages, emit, signal, totals);
       return;
     }
+    emptyRounds = 0;
     if (finish === 'length') throw new AiError(L('输出被截断，工具参数不完整', 'Output truncated; tool arguments incomplete'));
 
     valid.forEach((x, i) => (x.id ||= `call_${round}_${i}`));
@@ -730,7 +809,10 @@ async function loopOpenAI(c: AssistantConfig, auth: AuthContext, system: string,
     }
     if (text) emit({ type: 'text', delta: '\n\n' });
   }
-  emit({ type: 'text', delta: L('\n\n（工具调用次数达到上限，先回答到这里）', '\n\n(Tool call limit reached; stopping here)') });
+  // 工具轮次用完时，基于已查到的结果强制补一次最终回答；只有补答也失败才显示兜底提示
+  if (!(await forceOpenAIFinal(client, c, messages, emit, signal, totals)) && !wrote) {
+    emit({ type: 'text', delta: L('\n\n（工具调用次数达到上限，先回答到这里）', '\n\n(Tool call limit reached; stopping here)') });
+  }
 }
 
 async function loopOpenAIResponses(c: AssistantConfig, auth: AuthContext, system: string, turns: ChatTurn[], emit: Emit, signal: AbortSignal, totals: Totals) {
