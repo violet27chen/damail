@@ -7,6 +7,10 @@ on:
         description: 测试消息（留空则用默认）
         required: false
         default: '前辈，今天过得怎么样呀？'
+      thinking:
+        description: 是否开启模型思考（true/false）
+        required: false
+        default: 'false'
 
 jobs:
   diagnose:

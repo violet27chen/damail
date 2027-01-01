@@ -50,16 +50,18 @@ try {
 }
 
 // 2. 用与微信机器人完全一致的参数调用聊天接口
+const thinking = process.env.THINKING === 'true';
+console.log('=== ENABLE THINKING ===', thinking);
 const result = await post('/chat/completions', {
   model: MODEL,
   messages,
-  max_tokens: 500,
+  max_tokens: 1000,
   temperature: 0.7,
   top_p: 0.9,
   repeat_penalty: 1.05,
   stop: ['\nUser:', '\n用户:', '\n用户：', '<|user|>', '<|system|>', '[End]'],
   reasoning_format: 'deepseek',
-  chat_template_kwargs: { enable_thinking: false },
+  chat_template_kwargs: { enable_thinking: thinking },
 });
 const choice = result.choices?.[0] ?? {};
 console.log('=== RAW CONTENT ===\n' + (choice.message?.content ?? '') + '\n');
