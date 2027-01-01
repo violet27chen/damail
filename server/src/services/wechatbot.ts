@@ -550,11 +550,11 @@ async function resolveRoleplayTarget(): Promise<RoleplayTarget> {
  */
 /** 判断一行是否是思考说明、免责声明、日程编号或假媒体标记——遇到即截断，只保留前面的正常台词 */
 const META_LINE_RE =
-  /^(?:\s*[*＊#\-—]{1,5}\s*$|\s*\d+[.、]\s|.*(?:补充[:：]|補充[:：]|注意[:：]|祝前程|完整思考|思考结构|思考結構|思考过程|思考過程|呈现给|呈現給|自我纠正|自我分析|Response content|Self-Correction|Re-reading|instruction block|prompt block|\[End\]|\[图片\]|\[圖片\]|\[语音\]|\[視頻\]|\[视频\]|发送了一张|发送照片|娱乐性质|娛樂性質|服务质量|服務質量|服務內容|服务内容|特殊需求|客服|取代不了|人工智能|作为AI|作為AI|我是一个AI|我是一个模型|您的指令|等待.{0,4}指令|用户身份|用戶身份|符合设定|符合設定|人设逻辑|人設邏輯|黑化的触发|黑化的觸發|网络社交软件|網絡社交軟件|祝您好|祝你拥有|免责声明))/i;
+  /^(?:\s*[*＊#\-—]{1,5}\s*$|\s*\*\*[^*]+\*\*\s*$|\s*\d+[.、]\s|.*(?:补充[:：]|補充[:：]|注意[:：]|注[:：]|祝前程|完整思考|思考结构|思考結構|思考过程|思考過程|呈现给|呈現給|自我纠正|自我分析|后续处理|後續處理|后续逻辑|后续互动|意图识别|意圖識別|情绪状态判定|执行步骤|執行步驟|输出格式|約束條件|约束条件|最终确认|最終確認|准备就绪|準備就緒|开始生成内容|開始生成內容|对话模拟助手|對話模擬助手|示例文本|根据用户输入|根據用戶輸入|收到新对话|用户输入了|用戶輸入了|请继续以|請繼續以|当前场景|當前場景|让我们重新梳理|讓我們重新梳理|第一步|第二步|第三步|Thinking Process|Drafting the response|User input:|Character State:|Response content|Self-Correction|Re-reading|instruction block|prompt block|\[End\]|\[图片\]|\[圖片\]|\[语音\]|\[視頻\]|\[视频\]|发送了一张|发送照片|娱乐性质|娛樂性質|服务质量|服務質量|服務內容|服务内容|特殊需求|客服|取代不了|人工智能|作为AI|作為AI|我是一个AI|我是一个模型|您的指令|等待.{0,4}指令|用户身份|用戶身份|符合设定|符合設定|人设逻辑|人設邏輯|黑化的触发|黑化的觸發|网络社交软件|網絡社交軟件|祝您好|祝你拥有|免责声明|本条为示例))/i;
 
 /** 内联出现在句子中间的元信息标记，定位到该位置直接截断 */
 const META_INLINE_RE =
-  /(Response content plan|Self-Correction|Re-reading strict|完整思考结构|完整思考結構|好了以上是|补充[:：]|補充[:：]|聊天纯属娱乐|聊天純屬娛樂|再聰明的AI|再聪明的AI|\[图片\]|\[圖片\]|\[语音\])/i;
+  /(Response content plan|Self-Correction|Re-reading strict|Thinking Process|Drafting the response|User input:|Character State:|\(注[:：]|（注[:：]|\(根据用户输入|（根据用户输入|对话模拟助手|對話模擬助手|等等不对|等等不對|本条为示例|完整思考结构|完整思考結構|好了以上是|补充[:：]|補充[:：]|聊天纯属娱乐|聊天純屬娛樂|再聰明的AI|再聪明的AI|\[图片\]|\[圖片\]|\[语音\])/i;
 
 // 常见繁体专属字（简体中不会这样写），用于判断模型是否跑偏成繁体
 const TRADITIONAL_CHARS =
@@ -580,7 +580,8 @@ export function cleanRoleplayReply(raw: string): { text: string; dirty: boolean 
       if (kept.length === 0) return { text: '', dirty: true };
       break;
     }
-    if (line.trim()) kept.push(line.trim());
+    const plain = line.trim().replace(/\*+/g, '');
+    if (plain) kept.push(plain);
   }
   s = kept.join('\n').trim();
 
@@ -642,7 +643,12 @@ async function runRoleplayTurn(rt: ContainerRuntime, session: SessionState, prom
             temperature: TEMPS[attempt],
             top_p: 0.9,
             repeat_penalty: 1.05,
-            stop: ['\nUser:', '\n用户:', '\n用户：', '<|user|>', '<|system|>', '[End]'],
+            stop: [
+              '\nUser:', '\n用户:', '\n用户：', '<|user|>', '<|system|>', '[End]',
+              '(注：', '（注：', '(根据用户输入', '（根据用户输入', 'Thinking Process:', 'Thinking Process',
+              'Response content plan', 'Self-Correction', '后续处理逻辑', '**后续处理逻辑**', '\n***', '\n---',
+              '\n收到新对话', '\n用户输入了', '\n请继续以', '\n当前场景', '\n第一步',
+            ],
             ...(target.llamaCpp
               ? {
                   // 强制 llama-server 把思考段分离到 reasoning_content，同时尽量通过模板参数关闭思考

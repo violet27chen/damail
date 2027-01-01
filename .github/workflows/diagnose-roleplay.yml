@@ -21,4 +21,5 @@ jobs:
       - name: Run roleplay diagnosis
         env:
           TEST_MESSAGE: ${{ inputs.message }}
+          THINKING: ${{ inputs.thinking }}
         run: node scripts/diagnose-roleplay.mjs "$TEST_MESSAGE"
