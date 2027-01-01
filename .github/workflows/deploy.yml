@@ -17,7 +17,4 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Build and deploy
-        run: |
-          docker build -t ghcr.io/violet27chen/damail:latest .
-          cd /vol1/1000/docker/damail
-          docker compose -p damail up -d app
+        run: node scripts/deploy-nas.mjs
