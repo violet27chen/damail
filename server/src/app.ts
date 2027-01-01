@@ -17,6 +17,7 @@ import { securityAdminRoutes } from './api/security-admin.js';
 import { assistantRoutes } from './api/assistant.js';
 import { herosmsRoutes } from './api/herosms.js';
 import { qqbotRoutes } from './api/qqbot.js';
+import { wechatbotRoutes } from './api/wechatbot.js';
 import { oauthAdminRoutes, oauthRoutes } from './api/oauth.js';
 import { v1Routes } from './api/v1.js';
 import { config } from './config.js';
@@ -101,6 +102,8 @@ export function createApp() {
   app.route('/api/admin', assistantRoutes);
   app.route('/api/admin', herosmsRoutes);
   app.route('/api/admin', qqbotRoutes);
+  // 微信机器人扫码接入：不要求平台登录（免用户系统，靠浏览器本地接入密钥隔离容器）
+  app.route('/api/wechatbot', wechatbotRoutes);
   app.route('/api/admin', oauthAdminRoutes);
   app.route('/api/oauth', oauthRoutes);
   app.route('/api/v1/reports', reportsRoutes);

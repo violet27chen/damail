@@ -274,6 +274,13 @@
       "when": 1798474023728,
       "tag": "0038_funny_madame_web",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798812932085,
+      "tag": "0039_wechatbot_connections",
+      "breakpoints": true
     }
   ]
 }

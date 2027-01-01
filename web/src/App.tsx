@@ -19,6 +19,7 @@ const FreeAiPage = lazy(() => import('./pages/FreeAiPage').then((m) => ({ defaul
 const AssistantPage = lazy(() => import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })));
 const HeroSmsPage = lazy(() => import('./pages/HeroSmsPage').then((m) => ({ default: m.HeroSmsPage })));
 const QqBotPage = lazy(() => import('./pages/QqBotPage').then((m) => ({ default: m.QqBotPage })));
+const WeChatBotPage = lazy(() => import('./pages/WeChatBotPage').then((m) => ({ default: m.WeChatBotPage })));
 const OAuthResultPage = lazy(() => import('./pages/OAuthResultPage').then((m) => ({ default: m.OAuthResultPage })));
 
 type AuthStatus = { needsSetup: boolean; user: CurrentUser | null; noAuth?: boolean };
@@ -61,17 +62,26 @@ export function App() {
     if (isLocale(saved) && saved !== getLocale()) setLocale(saved);
   }, [saved]);
   const { pathname } = useLocation();
-  const ready = !status.isPending || pathname === '/oauth/result';
+  const publicPage = pathname === '/oauth/result' || pathname === '/wechatbot';
+  const ready = !status.isPending || publicPage;
   useEffect(() => {
     if (ready) hideSplash();
   }, [ready]);
 
-  // 授权结果页不经过登录，「登录已过期」这类错误也要能看到
+  // 授权结果页、微信机器人扫码页不经过登录
   if (pathname === '/oauth/result')
     return (
       <LoadBoundary>
         <Suspense fallback={null}>
           <OAuthResultPage />
+        </Suspense>
+      </LoadBoundary>
+    );
+  if (pathname === '/wechatbot')
+    return (
+      <LoadBoundary>
+        <Suspense fallback={null}>
+          <WeChatBotPage />
         </Suspense>
       </LoadBoundary>
     );

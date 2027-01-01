@@ -1,0 +1,1115 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+import { desc, eq } from 'drizzle-orm';
+import { renderSVG } from 'uqr';
+import { db } from '../db/index.js';
+import { wechatbotConnections, type WechatbotConnection } from '../db/schema.js';
+import { decryptSecret, encryptSecret } from '../lib/crypto.js';
+import { errorMessage } from '../lib/db-errors.js';
+import { withCaller } from '../lib/caller.js';
+import type { AuthContext } from '../auth/index.js';
+import { L } from '../i18n/index.js';
+import { runAssistant, type AssistantEvent, type ChatTurn } from './assistant.js';
+import { markdownToPlainText } from './qqbot.js';
+
+/**
+ * 微信机器人（官方 ClawBot 插件 / iLink 协议）扫码接入与多容器运行时。
+ *
+ * 设计要点：
+ * 1. 每个扫码接入的机器人（ilink_bot_id）对应一个独立的内存「容器」（ContainerRuntime），
+ *    拥有自己的 bot_token、长轮询循环、会话历史与按会话串行队列，互不共享可变状态。
+ * 2. 不依赖平台用户系统：浏览器生成一段接入密钥（ownerKey）存在本地，服务端只保存它的哈希，
+ *    用于隔离各自接入的容器；扫码即用，无需注册或登录。
+ * 3. 容器在进程内运行，不做运行时安装、不拉起子进程；启动只创建状态并后台开始长轮询，毫秒级完成。
+ * 4. bot_token 只加密落库，永不通过 API 返回。
+ * 5. 协议对齐官方 @tencent-weixin/openclaw-weixin：get_bot_qrcode / get_qrcode_status /
+ *    getupdates / sendmessage / getconfig / sendtyping，回复必须带当前消息的 context_token。
+ */
+
+const ILINK_BASE = 'https://ilinkai.weixin.qq.com';
+const ILINK_APP_ID = 'bot';
+// 对齐官方插件当前版本（base_info.channel_version 与 iLink-App-ClientVersion）
+const CHANNEL_VERSION = '2.4.10';
+const CLIENT_VERSION = ((2 & 0xff) << 16) | ((4 & 0xff) << 8) | (10 & 0xff);
+const BOT_TYPE = '3';
+const BASE_INFO = { channel_version: CHANNEL_VERSION, bot_agent: 'damail-wechatbot/1.0.0' };
+const DEFAULT_LONG_POLL_TIMEOUT_MS = 35_000;
+const API_TIMEOUT_MS = 15_000;
+const CONFIG_TIMEOUT_MS = 10_000;
+const STALE_TOKEN_ERRCODE = -14;
+const SESSION_PAUSE_MS = 60 * 60 * 1000;
+
+const MAX_TURNS = 20;
+const MAX_SESSIONS_PER_CONTAINER = 100;
+const REPLY_TIMEOUT_MS = 120_000;
+const QR_SESSION_TTL_MS = 10 * 60_000;
+const QR_POLL_TIMEOUT_MS = 35_000;
+const QR_MAX_REFRESH = 3;
+const VERIFY_CODE_WAIT_MS = 180_000;
+
+// ============ iLink 协议底层 ============
+
+type IlinkResponse = {
+  ret?: number;
+  errcode?: number;
+  errmsg?: string;
+  msgs?: WechatInbound[];
+  get_updates_buf?: string;
+  longpolling_timeout_ms?: number;
+  [k: string]: unknown;
+};
+
+type WechatInboundItem = {
+  type?: number;
+  text_item?: { text?: string };
+  voice_item?: { text?: string };
+  msg_id?: string;
+  ref_msg?: unknown;
+};
+
+type WechatInbound = {
+  from_user_id?: string;
+  to_user_id?: string;
+  message_type?: number;
+  message_state?: number;
+  context_token?: string;
+  message_id?: string;
+  create_time_ms?: number;
+  item_list?: WechatInboundItem[];
+  [k: string]: unknown;
+};
+
+function ensureTrailingSlash(url: string): string {
+  return url.endsWith('/') ? url : `${url}/`;
+}
+
+function commonHeaders(): Record<string, string> {
+  return { 'iLink-App-Id': ILINK_APP_ID, 'iLink-App-ClientVersion': String(CLIENT_VERSION) };
+}
+
+function postHeaders(token?: string): Record<string, string> {
+  const uint32 = randomBytes(4).readUInt32BE(0);
+  return {
+    'Content-Type': 'application/json',
+    AuthorizationType: 'ilink_bot_token',
+    'X-WECHAT-UIN': Buffer.from(String(uint32), 'utf-8').toString('base64'),
+    ...commonHeaders(),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+const LOSSLESS_ID_FIELDS = new Set(['message_id', 'msg_id', 'svr_id']);
+
+/** 把 uint64 消息 id 在 JSON.parse 前转成字符串，避免大整数丢精度 */
+export function parseIlinkJson<T = IlinkResponse>(rawText: string): T {
+  let output = '';
+  let index = 0;
+  while (index < rawText.length) {
+    if (rawText[index] !== '"') {
+      output += rawText[index++];
+      continue;
+    }
+    const stringStart = index;
+    index++;
+    let escaped = false;
+    while (index < rawText.length) {
+      const char = rawText[index++];
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') break;
+    }
+    const stringToken = rawText.slice(stringStart, index);
+    output += stringToken;
+    let cursor = index;
+    while (/\s/.test(rawText[cursor] ?? '')) cursor++;
+    if (rawText[cursor] !== ':') continue;
+    let key: unknown;
+    try {
+      key = JSON.parse(stringToken);
+    } catch {
+      continue;
+    }
+    if (typeof key !== 'string' || !LOSSLESS_ID_FIELDS.has(key)) continue;
+    output += rawText.slice(index, cursor + 1);
+    cursor++;
+    while (/\s/.test(rawText[cursor] ?? '')) output += rawText[cursor++];
+    const numberStart = cursor;
+    if (rawText[cursor] === '-') cursor++;
+    while (/\d/.test(rawText[cursor] ?? '')) cursor++;
+    if (cursor > numberStart && !(cursor === numberStart + 1 && rawText[numberStart] === '-')) {
+      output += `"${rawText.slice(numberStart, cursor)}"`;
+      index = cursor;
+    } else {
+      index = numberStart;
+    }
+  }
+  return JSON.parse(output) as T;
+}
+
+async function ilinkGet(baseUrl: string, endpoint: string, timeoutMs: number, external?: AbortSignal): Promise<string> {
+  const url = new URL(endpoint, ensureTrailingSlash(baseUrl)).toString();
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  timer.unref?.();
+  const signal = external ? AbortSignal.any([ac.signal, external]) : ac.signal;
+  try {
+    const res = await fetch(url, { method: 'GET', headers: commonHeaders(), signal });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${endpoint} ${res.status}: ${text.slice(0, 200)}`);
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ilinkPost(
+  baseUrl: string,
+  endpoint: string,
+  body: unknown,
+  opts: { token?: string; timeoutMs: number; external?: AbortSignal },
+): Promise<string> {
+  const url = new URL(endpoint, ensureTrailingSlash(baseUrl)).toString();
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), opts.timeoutMs);
+  timer.unref?.();
+  const signal = opts.external ? AbortSignal.any([ac.signal, opts.external]) : ac.signal;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: postHeaders(opts.token),
+      body: JSON.stringify(body),
+      signal,
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${endpoint} ${res.status}: ${text.slice(0, 200)}`);
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchBotQr(baseUrl = ILINK_BASE) {
+  const raw = await ilinkPost(
+    baseUrl,
+    `ilink/bot/get_bot_qrcode?bot_type=${encodeURIComponent(BOT_TYPE)}`,
+    { local_token_list: [] },
+    { timeoutMs: API_TIMEOUT_MS },
+  );
+  const data = JSON.parse(raw) as { qrcode?: string; qrcode_img_content?: string };
+  if (!data.qrcode || !data.qrcode_img_content) {
+    throw new Error(L('微信未返回有效的二维码', 'WeChat did not return a valid QR code'));
+  }
+  return { qrcode: data.qrcode, imgContent: data.qrcode_img_content };
+}
+
+type QrStatusResponse = {
+  status?: string;
+  bot_token?: string;
+  ilink_bot_id?: string;
+  ilink_user_id?: string;
+  baseurl?: string;
+  redirect_host?: string;
+};
+
+async function pollQrStatus(baseUrl: string, qrcode: string, verifyCode: string | null, external: AbortSignal): Promise<QrStatusResponse> {
+  let endpoint = `ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(qrcode)}`;
+  if (verifyCode) endpoint += `&verify_code=${encodeURIComponent(verifyCode)}`;
+  try {
+    const raw = await ilinkGet(baseUrl, endpoint, QR_POLL_TIMEOUT_MS, external);
+    return JSON.parse(raw) as QrStatusResponse;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      if (external.aborted) throw err;
+      return { status: 'wait' };
+    }
+    // 网关超时 / 网络抖动按等待处理，下一轮继续轮询
+    return { status: 'wait' };
+  }
+}
+
+function sleepInterruptible(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+// ============ 容器运行时 ============
+
+type SessionState = {
+  history: ChatTurn[];
+  queue: Promise<void>;
+};
+
+type TypingTicket = { ticket: string; nextFetchAt: number };
+
+type ContainerRuntime = {
+  id: number;
+  botId: string;
+  token: string;
+  baseUrl: string;
+  startedAt: number;
+  startupMs: number;
+  connectedAt: number | null;
+  lastPollAt: number | null;
+  lastError: string | null;
+  messagesHandled: number;
+  activeReplies: number;
+  lastMessageAt: number | null;
+  sessions: Map<string, SessionState>;
+  inflight: Set<AbortController>;
+  abort: AbortController;
+  stopped: boolean;
+  syncBuf: string;
+  lastSyncPersist: number;
+  pausedUntil: number;
+  typingTickets: Map<string, TypingTicket>;
+  contextTokens: Map<string, string>;
+};
+
+const containers = new Map<number, ContainerRuntime>();
+
+export type WechatbotContainerInfo = {
+  id: number;
+  botId: string;
+  ownerIlinkUserId: string | null;
+  name: string;
+  enabled: boolean;
+  running: boolean;
+  online: boolean;
+  startupMs: number | null;
+  readyMs: number | null;
+  messagesHandled: number;
+  activeReplies: number;
+  lastMessageAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WechatbotListResult = {
+  botCount: number;
+  runningCount: number;
+  onlineCount: number;
+  avgStartupMs: number | null;
+  minStartupMs: number | null;
+  maxStartupMs: number | null;
+  containers: WechatbotContainerInfo[];
+};
+
+function toIso(d: Date | string | null | undefined): string {
+  if (!d) return '';
+  return d instanceof Date ? d.toISOString() : String(d);
+}
+
+function isOnline(rt: ContainerRuntime | undefined): boolean {
+  if (!rt || rt.stopped) return false;
+  if (rt.lastError) return false;
+  return rt.lastPollAt != null && Date.now() - rt.lastPollAt < 90_000;
+}
+
+function containerToInfo(row: WechatbotConnection): WechatbotContainerInfo {
+  const rt = containers.get(row.id);
+  const running = Boolean(rt && !rt.stopped);
+  const readyMs = rt?.connectedAt != null ? Math.max(0, rt.connectedAt - rt.startedAt) : null;
+  return {
+    id: row.id,
+    botId: row.botId,
+    ownerIlinkUserId: row.ownerIlinkUserId,
+    name: row.name,
+    enabled: row.enabled,
+    running,
+    online: isOnline(rt),
+    startupMs: rt ? rt.startupMs : (row.lastStartupMs ?? null),
+    readyMs,
+    messagesHandled: rt?.messagesHandled ?? 0,
+    activeReplies: rt?.activeReplies ?? 0,
+    lastMessageAt: rt?.lastMessageAt ? new Date(rt.lastMessageAt).toISOString() : null,
+    lastError: rt?.lastError ?? null,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
+  };
+}
+
+export async function listWechatbotContainers(ownerHash: string): Promise<WechatbotListResult> {
+  const rows = await db
+    .select()
+    .from(wechatbotConnections)
+    .where(eq(wechatbotConnections.ownerKeyHash, ownerHash))
+    .orderBy(desc(wechatbotConnections.createdAt));
+  const list = rows.map(containerToInfo);
+  const startupValues = list.map((c) => c.startupMs).filter((v): v is number => v != null);
+  const avgStartupMs = startupValues.length
+    ? Number((startupValues.reduce((s, v) => s + v, 0) / startupValues.length).toFixed(2))
+    : null;
+  return {
+    botCount: list.length,
+    runningCount: list.filter((c) => c.running).length,
+    onlineCount: list.filter((c) => c.online).length,
+    avgStartupMs,
+    minStartupMs: startupValues.length ? Math.min(...startupValues) : null,
+    maxStartupMs: startupValues.length ? Math.max(...startupValues) : null,
+    containers: list,
+  };
+}
+
+export async function getWechatbotSummary(ownerHash: string) {
+  const rows = await db
+    .select({ id: wechatbotConnections.id })
+    .from(wechatbotConnections)
+    .where(eq(wechatbotConnections.ownerKeyHash, ownerHash));
+  let runningCount = 0;
+  let onlineCount = 0;
+  for (const r of rows) {
+    const rt = containers.get(r.id);
+    if (!rt || rt.stopped) continue;
+    runningCount++;
+    if (isOnline(rt)) onlineCount++;
+  }
+  return { botCount: rows.length, runningCount, onlineCount };
+}
+
+// ============ 回复文本处理 ============
+
+export function splitWechatText(text: string, maxLen = 1800, maxParts = 4): string[] {
+  const normalized = markdownToPlainText(text).replace(/\n{3,}/g, '\n\n').trim();
+  if (!normalized) return [];
+  const chunks: string[] = [];
+  let rest = normalized;
+  while (rest.length > maxLen && chunks.length < maxParts - 1) {
+    let cut = rest.lastIndexOf('\n\n', maxLen);
+    if (cut < maxLen * 0.5) cut = rest.lastIndexOf('\n', maxLen);
+    if (cut < maxLen * 0.5) cut = maxLen;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest.length > maxLen ? `${rest.slice(0, maxLen - 1)}…` : rest);
+  return chunks.filter(Boolean).slice(0, maxParts);
+}
+
+async function getTypingTicket(rt: ContainerRuntime, userId: string, contextToken: string): Promise<string> {
+  const now = Date.now();
+  const cached = rt.typingTickets.get(userId);
+  if (cached && now < cached.nextFetchAt) return cached.ticket;
+  try {
+    const raw = await ilinkPost(
+      rt.baseUrl,
+      'ilink/bot/getconfig',
+      { ilink_user_id: userId, context_token: contextToken, base_info: BASE_INFO },
+      { token: rt.token, timeoutMs: CONFIG_TIMEOUT_MS },
+    );
+    const resp = JSON.parse(raw) as { ret?: number; typing_ticket?: string };
+    if (resp.ret === 0) {
+      const ticket = String(resp.typing_ticket ?? '');
+      rt.typingTickets.set(userId, {
+        ticket,
+        nextFetchAt: now + 12 * 3600_000 + Math.random() * 12 * 3600_000,
+      });
+      return ticket;
+    }
+  } catch {
+    // 获取 typing_ticket 失败不影响主流程
+  }
+  return cached?.ticket ?? '';
+}
+
+async function sendTyping(rt: ContainerRuntime, userId: string, contextToken: string, typing: boolean): Promise<void> {
+  try {
+    const ticket = await getTypingTicket(rt, userId, contextToken);
+    if (!ticket) return;
+    await ilinkPost(
+      rt.baseUrl,
+      'ilink/bot/sendtyping',
+      { ilink_user_id: userId, typing_ticket: ticket, status: typing ? 1 : 2, base_info: BASE_INFO },
+      { token: rt.token, timeoutMs: CONFIG_TIMEOUT_MS },
+    );
+  } catch {
+    // 忽略「正在输入」失败
+  }
+}
+
+async function sendText(rt: ContainerRuntime, to: string, contextToken: string, text: string): Promise<void> {
+  const clientId = `damail-wechatbot:${Date.now()}-${randomBytes(4).toString('hex')}`;
+  const body = {
+    msg: {
+      from_user_id: '',
+      to_user_id: to,
+      client_id: clientId,
+      message_type: 2,
+      message_state: 2,
+      item_list: [{ type: 1, text_item: { text } }],
+      context_token: contextToken || undefined,
+    },
+    base_info: BASE_INFO,
+  };
+  const raw = await ilinkPost(rt.baseUrl, 'ilink/bot/sendmessage', body, { token: rt.token, timeoutMs: API_TIMEOUT_MS });
+  const resp = parseIlinkJson<IlinkResponse>(raw);
+  if (resp.ret && resp.ret !== 0) {
+    throw new Error(`sendMessage ret=${resp.ret} errmsg=${resp.errmsg ?? '(none)'}`);
+  }
+}
+
+async function replyText(rt: ContainerRuntime, to: string, contextToken: string, text: string): Promise<void> {
+  const chunks = splitWechatText(text);
+  for (const chunk of chunks) {
+    if (rt.stopped) return;
+    try {
+      await sendText(rt, to, contextToken, chunk);
+    } catch (err) {
+      rt.lastError = errorMessage(err).slice(0, 300);
+      console.warn(`[wechatbot] 容器 #${rt.id} 发送消息失败: ${rt.lastError}`);
+      return;
+    }
+  }
+}
+
+// ============ 会话与消息处理（每个容器、每个微信用户完全隔离） ============
+
+const MEDIA_LABELS: Record<number, string> = { 2: '[图片]', 3: '[语音]', 4: '[文件]', 5: '[视频]' };
+
+function extractInboundText(msg: WechatInbound): { text: string; onlyMedia: boolean } {
+  const items = Array.isArray(msg.item_list) ? msg.item_list : [];
+  let media = false;
+  for (const item of items) {
+    if (item?.type === 1 && item.text_item?.text != null) {
+      const text = String(item.text_item.text).trim();
+      if (text) return { text, onlyMedia: false };
+    }
+    if (item?.type === 3 && item.voice_item?.text) {
+      const text = String(item.voice_item.text).trim();
+      if (text) return { text, onlyMedia: false };
+    }
+    if (item?.type && MEDIA_LABELS[item.type]) media = true;
+  }
+  return { text: '', onlyMedia: media };
+}
+
+async function runAssistantTurn(rt: ContainerRuntime, session: SessionState, promptText: string): Promise<string | null> {
+  const ac = new AbortController();
+  rt.inflight.add(ac);
+  rt.activeReplies++;
+  const timer = setTimeout(() => ac.abort(), REPLY_TIMEOUT_MS);
+  timer.unref?.();
+  let answer = '';
+  let failure: string | null = null;
+  try {
+    // 免用户系统：以平台级助手身份运行，作用域为全部邮箱账户；不写用户表、不做账号绑定
+    const auth: AuthContext = {
+      kind: 'session',
+      userId: 0,
+      scopes: ['read', 'organize', 'draft', 'send', 'automation', 'admin'],
+      scope: { accountIds: null },
+      actor: `wechatbot:${rt.id}`,
+    };
+    let streamError: string | null = null;
+    const emit = (e: AssistantEvent) => {
+      if (e.type === 'text') answer += e.delta;
+      else if (e.type === 'error') streamError = e.message;
+    };
+    try {
+      await withCaller({ key: `wechatbot:${rt.id}`, external: false }, async () => {
+        await runAssistant(auth, [...session.history, { role: 'user', content: promptText }], emit, ac.signal, undefined, {});
+      });
+    } catch (err) {
+      failure = errorMessage(err);
+    }
+    if (!failure) failure = streamError;
+    answer = answer.trim();
+    if (!answer && failure) answer = L(`抱歉，这次处理没有成功：${failure}`, `Sorry, this request failed: ${failure}`);
+    if (!answer) {
+      if (ac.signal.aborted) return null;
+      answer = L('抱歉，模型这次没有返回文字内容，请换个说法再试试。', 'The model returned no text. Please try rephrasing.');
+    }
+    session.history.push({ role: 'user', content: promptText }, { role: 'assistant', content: answer });
+    if (session.history.length > MAX_TURNS * 2) session.history.splice(0, session.history.length - MAX_TURNS * 2);
+    rt.messagesHandled++;
+  } finally {
+    clearTimeout(timer);
+    rt.inflight.delete(ac);
+    rt.activeReplies--;
+  }
+  return answer;
+}
+
+function handleInboundMessage(rt: ContainerRuntime, msg: WechatInbound): void {
+  if (rt.stopped) return;
+  // 只处理微信用户发来的消息，忽略机器人自己的回声
+  if (msg.message_type === 2) return;
+  const from = String(msg.from_user_id ?? '').trim();
+  if (!from) return;
+  const contextToken = String(msg.context_token ?? '').trim();
+  if (contextToken) rt.contextTokens.set(from, contextToken);
+
+  const { text, onlyMedia } = extractInboundText(msg);
+  if (!text) {
+    if (onlyMedia) {
+      void replyText(rt, from, contextToken, L('目前只支持文字消息哦，图片、语音、文件等请到网页端查看。', 'Only text messages are supported right now.'));
+    }
+    return;
+  }
+
+  let session = rt.sessions.get(from);
+  if (!session) {
+    if (rt.sessions.size >= MAX_SESSIONS_PER_CONTAINER) {
+      const oldest = rt.sessions.keys().next().value;
+      if (oldest !== undefined) rt.sessions.delete(oldest);
+    }
+    session = { history: [], queue: Promise.resolve() };
+    rt.sessions.set(from, session);
+  }
+  const current = session;
+  const tokenForReply = contextToken;
+
+  // 同一微信用户串行处理，不同用户 / 不同容器并发互不阻塞
+  const run = current.queue
+    .catch(() => {})
+    .then(async () => {
+      if (rt.stopped) return;
+      rt.lastMessageAt = Date.now();
+      try {
+        if (text === '/clear' || text === '清空上下文' || text === '重置对话') {
+          current.history = [];
+          await replyText(rt, from, tokenForReply, L('已清空当前对话上下文，重新开始吧。', 'Conversation context cleared.'));
+          return;
+        }
+        if (text === '/status' || text === '/状态') {
+          await replyText(
+            rt,
+            from,
+            tokenForReply,
+            L(
+              `容器 #${rt.id} 运行中：启动耗时 ${rt.startupMs} ms，${isOnline(rt) ? '长轮询在线' : '连接中'}，已处理 ${rt.messagesHandled} 条消息。`,
+              `Container #${rt.id}: startup ${rt.startupMs} ms, ${isOnline(rt) ? 'polling online' : 'connecting'}, ${rt.messagesHandled} messages handled.`,
+            ),
+          );
+          return;
+        }
+        void sendTyping(rt, from, tokenForReply, true);
+        const answer = await runAssistantTurn(rt, current, text);
+        void sendTyping(rt, from, tokenForReply, false);
+        if (!rt.stopped && answer) await replyText(rt, from, tokenForReply, answer);
+      } catch (err) {
+        rt.lastError = errorMessage(err).slice(0, 300);
+        console.warn(`[wechatbot] 容器 #${rt.id} 回复失败: ${rt.lastError}`);
+      }
+    });
+  current.queue = run;
+  rt.sessions.delete(from);
+  rt.sessions.set(from, current); // LRU：移到末尾
+}
+
+// ============ 长轮询循环 ============
+
+function persistSyncBuf(rt: ContainerRuntime) {
+  const now = Date.now();
+  if (now - rt.lastSyncPersist < 3000) return;
+  rt.lastSyncPersist = now;
+  const buf = rt.syncBuf;
+  void db
+    .update(wechatbotConnections)
+    .set({ syncBuf: buf })
+    .where(eq(wechatbotConnections.id, rt.id))
+    .catch(() => {});
+}
+
+async function pollLoop(rt: ContainerRuntime): Promise<void> {
+  let failures = 0;
+  let timeoutMs = DEFAULT_LONG_POLL_TIMEOUT_MS;
+  while (!rt.stopped && !rt.abort.signal.aborted) {
+    if (rt.pausedUntil && Date.now() < rt.pausedUntil) {
+      await sleepInterruptible(Math.min(rt.pausedUntil - Date.now(), 60_000), rt.abort.signal);
+      continue;
+    }
+    let resp: IlinkResponse;
+    try {
+      let raw: string;
+      try {
+        raw = await ilinkPost(
+          rt.baseUrl,
+          'ilink/bot/getupdates',
+          { get_updates_buf: rt.syncBuf, base_info: BASE_INFO },
+          { token: rt.token, timeoutMs, external: rt.abort.signal },
+        );
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError' && !rt.abort.signal.aborted) {
+          // 客户端长轮询超时是正常控制流，按空响应继续
+          raw = JSON.stringify({ ret: 0, msgs: [], get_updates_buf: rt.syncBuf });
+        } else {
+          throw err;
+        }
+      }
+      resp = parseIlinkJson<IlinkResponse>(raw);
+    } catch (err) {
+      if (rt.stopped || rt.abort.signal.aborted) break;
+      failures++;
+      rt.lastError = errorMessage(err).slice(0, 300);
+      await sleepInterruptible(failures >= 3 ? 30_000 : 2_000, rt.abort.signal);
+      if (failures >= 3) failures = 0;
+      continue;
+    }
+    if (rt.stopped || rt.abort.signal.aborted) break;
+
+    if (resp.longpolling_timeout_ms != null && resp.longpolling_timeout_ms > 0) {
+      timeoutMs = resp.longpolling_timeout_ms;
+    }
+    const isApiError = (resp.ret !== undefined && resp.ret !== 0) || (resp.errcode !== undefined && resp.errcode !== 0);
+    if (isApiError) {
+      if (resp.errcode === STALE_TOKEN_ERRCODE || resp.ret === STALE_TOKEN_ERRCODE) {
+        rt.pausedUntil = Date.now() + SESSION_PAUSE_MS;
+        rt.lastError = L('机器人令牌已失效（-14），请重新扫码接入', 'Bot token is stale (-14). Please scan again.');
+        continue;
+      }
+      failures++;
+      rt.lastError = `getUpdates ret=${resp.ret ?? ''} errcode=${resp.errcode ?? ''} errmsg=${resp.errmsg ?? ''}`.trim();
+      await sleepInterruptible(failures >= 3 ? 30_000 : 2_000, rt.abort.signal);
+      if (failures >= 3) failures = 0;
+      continue;
+    }
+
+    failures = 0;
+    rt.lastError = null;
+    rt.connectedAt ??= Date.now();
+    rt.lastPollAt = Date.now();
+    if (resp.get_updates_buf) {
+      rt.syncBuf = resp.get_updates_buf;
+      persistSyncBuf(rt);
+    }
+    for (const msg of resp.msgs ?? []) handleInboundMessage(rt, msg);
+  }
+}
+
+// ============ 容器生命周期 ============
+
+function stopRuntime(id: number) {
+  const rt = containers.get(id);
+  if (!rt) return;
+  rt.stopped = true;
+  try {
+    rt.abort.abort();
+  } catch {
+    // ignore
+  }
+  for (const ac of rt.inflight) ac.abort();
+  rt.inflight.clear();
+  containers.delete(id);
+  // 尽力通知微信服务端本容器已停止
+  void ilinkPost(rt.baseUrl, 'ilink/bot/msg/notifystop', { base_info: BASE_INFO }, { token: rt.token, timeoutMs: 5_000 }).catch(() => {});
+}
+
+async function launchRuntime(row: WechatbotConnection): Promise<number> {
+  stopRuntime(row.id);
+  const token = decryptSecret(row.tokenEnc);
+  const t0 = performance.now();
+  const rt: ContainerRuntime = {
+    id: row.id,
+    botId: row.botId,
+    token,
+    baseUrl: row.baseUrl || ILINK_BASE,
+    startedAt: Date.now(),
+    startupMs: 0,
+    connectedAt: null,
+    lastPollAt: null,
+    lastError: null,
+    messagesHandled: 0,
+    activeReplies: 0,
+    lastMessageAt: null,
+    sessions: new Map(),
+    inflight: new Set(),
+    abort: new AbortController(),
+    stopped: false,
+    syncBuf: row.syncBuf || '',
+    lastSyncPersist: 0,
+    pausedUntil: 0,
+    typingTickets: new Map(),
+    contextTokens: new Map(),
+  };
+  containers.set(row.id, rt);
+  void ilinkPost(rt.baseUrl, 'ilink/bot/msg/notifystart', { base_info: BASE_INFO }, { token, timeoutMs: 5_000 }).catch(() => {});
+  void pollLoop(rt);
+  rt.startupMs = Number((performance.now() - t0).toFixed(2));
+  return rt.startupMs;
+}
+
+async function findOwnedConnection(id: number, ownerHash: string): Promise<WechatbotConnection | null> {
+  const row = await db.query.wechatbotConnections.findFirst({ where: eq(wechatbotConnections.id, id) });
+  if (!row || row.ownerKeyHash !== ownerHash) return null;
+  return row;
+}
+
+export async function startWechatbotContainer(id: number, ownerHash: string) {
+  const row = await findOwnedConnection(id, ownerHash);
+  if (!row) throw new Error(L('微信机器人接入记录不存在', 'WeChat bot connection not found'));
+  if (!row.enabled) {
+    await db.update(wechatbotConnections).set({ enabled: true, updatedAt: new Date() }).where(eq(wechatbotConnections.id, id));
+  }
+  const startupMs = await launchRuntime(row);
+  void db.update(wechatbotConnections).set({ lastStartupMs: startupMs }).where(eq(wechatbotConnections.id, id)).catch(() => {});
+  return { id, startupMs, running: true };
+}
+
+export async function stopWechatbotContainer(id: number, ownerHash: string) {
+  const row = await findOwnedConnection(id, ownerHash);
+  if (!row) throw new Error(L('微信机器人接入记录不存在', 'WeChat bot connection not found'));
+  stopRuntime(id);
+  await db.update(wechatbotConnections).set({ enabled: false, updatedAt: new Date() }).where(eq(wechatbotConnections.id, id));
+  return { id, running: false };
+}
+
+export async function reconnectWechatbotContainer(id: number, ownerHash: string) {
+  return startWechatbotContainer(id, ownerHash);
+}
+
+export async function renameWechatbotConnection(id: number, ownerHash: string, name: string) {
+  const row = await findOwnedConnection(id, ownerHash);
+  if (!row) throw new Error(L('微信机器人接入记录不存在', 'WeChat bot connection not found'));
+  const clean = name.trim().slice(0, 60);
+  await db.update(wechatbotConnections).set({ name: clean, updatedAt: new Date() }).where(eq(wechatbotConnections.id, id));
+  return { ok: true, name: clean };
+}
+
+export async function deleteWechatbotConnection(id: number, ownerHash: string) {
+  const row = await findOwnedConnection(id, ownerHash);
+  if (!row) throw new Error(L('微信机器人接入记录不存在', 'WeChat bot connection not found'));
+  stopRuntime(id);
+  await db.delete(wechatbotConnections).where(eq(wechatbotConnections.id, id));
+  return { ok: true };
+}
+
+/** 服务启动后异步恢复已启用的容器，绝不阻塞主服务启动 */
+export async function restoreWechatbotContainers() {
+  const rows = await db.select().from(wechatbotConnections).where(eq(wechatbotConnections.enabled, true));
+  const timings: number[] = [];
+  for (const row of rows) {
+    try {
+      const ms = await launchRuntime(row);
+      timings.push(ms);
+    } catch (err) {
+      console.warn(`[wechatbot] 恢复容器 #${row.id} 失败:`, errorMessage(err));
+    }
+  }
+  if (timings.length) {
+    console.log(`[wechatbot] 已恢复 ${timings.length} 个容器（平均启动 ${(timings.reduce((a, b) => a + b, 0) / timings.length).toFixed(2)} ms）`);
+  }
+}
+
+export function stopAllWechatbots() {
+  for (const id of [...containers.keys()]) stopRuntime(id);
+  for (const s of qrSessions.values()) {
+    try {
+      s.ac.abort();
+    } catch {
+      // ignore
+    }
+  }
+  qrSessions.clear();
+}
+
+// ============ 扫码接入会话管理 ============
+
+export type WechatQrStatus = 'waiting' | 'scaned' | 'need_verifycode' | 'binding' | 'success' | 'failed' | 'cancelled';
+
+type QrSession = {
+  id: string;
+  ownerHash: string;
+  status: WechatQrStatus;
+  qrUrl: string;
+  qrSvg: string;
+  qrVersion: number;
+  qrcode: string;
+  apiBaseUrl: string;
+  pendingVerifyCode: string | null;
+  verifyError: string | null;
+  cancelledByUser: boolean;
+  error: string | null;
+  bound: Array<{ id: number; botId: string; startupMs: number }>;
+  createdAt: number;
+  finishedAt: number | null;
+  ac: AbortController;
+  verifyWaiters: Array<(code: string | null) => void>;
+};
+
+const qrSessions = new Map<string, QrSession>();
+
+function makeQrSvg(url: string) {
+  return renderSVG(url, { pixelSize: 6, whiteColor: '#ffffff', blackColor: '#111827' });
+}
+
+function toPublicQr(s: QrSession) {
+  return {
+    sessionId: s.id,
+    status: s.status,
+    qrUrl: s.qrUrl,
+    qrSvg: s.qrSvg,
+    qrVersion: s.qrVersion,
+    error: s.error,
+    verifyError: s.verifyError,
+    needVerifyCode: s.status === 'need_verifycode',
+    bound: s.bound,
+  };
+}
+
+function cleanupQrSessions() {
+  const now = Date.now();
+  for (const [id, s] of qrSessions) {
+    const stale = now - s.createdAt > QR_SESSION_TTL_MS;
+    const doneLongAgo = s.finishedAt != null && now - s.finishedAt > 5 * 60_000;
+    if (stale || doneLongAgo) {
+      try {
+        s.ac.abort();
+      } catch {
+        // ignore
+      }
+      for (const w of s.verifyWaiters) w(null);
+      s.verifyWaiters = [];
+      qrSessions.delete(id);
+    }
+  }
+}
+
+function failQrSession(s: QrSession, message: string) {
+  s.status = 'failed';
+  s.error = message;
+  s.finishedAt = Date.now();
+  for (const w of s.verifyWaiters) w(null);
+  s.verifyWaiters = [];
+}
+
+function waitForVerifyCode(s: QrSession, timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (code: string | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      s.verifyWaiters = s.verifyWaiters.filter((w) => w !== finish);
+      resolve(code);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    timer.unref?.();
+    s.verifyWaiters.push(finish);
+  });
+}
+
+async function refreshQrCode(s: QrSession): Promise<void> {
+  const qr = await fetchBotQr(s.apiBaseUrl);
+  s.qrcode = qr.qrcode;
+  s.qrUrl = qr.imgContent;
+  s.qrSvg = makeQrSvg(qr.imgContent);
+  s.qrVersion += 1;
+  s.pendingVerifyCode = null;
+  s.verifyError = null;
+  s.status = 'waiting';
+}
+
+async function bindConnection(s: QrSession, res: QrStatusResponse): Promise<void> {
+  const botId = String(res.ilink_bot_id ?? '').trim();
+  const botToken = String(res.bot_token ?? '').trim();
+  if (!botId || !botToken) {
+    failQrSession(s, L('扫码未返回有效的机器人凭据', 'No valid bot credentials returned'));
+    return;
+  }
+  const tokenEnc = encryptSecret(botToken);
+  const baseUrl = (String(res.baseurl ?? '').trim() || s.apiBaseUrl || ILINK_BASE).replace(/\/+$/, '');
+  const ownerIlinkUserId = res.ilink_user_id ? String(res.ilink_user_id) : null;
+  const existing = await db.query.wechatbotConnections.findFirst({ where: eq(wechatbotConnections.botId, botId) });
+  let saved: WechatbotConnection;
+  if (existing) {
+    const [updated] = await db
+      .update(wechatbotConnections)
+      .set({ tokenEnc, baseUrl, ownerIlinkUserId, ownerKeyHash: s.ownerHash, enabled: true, updatedAt: new Date() })
+      .where(eq(wechatbotConnections.id, existing.id))
+      .returning();
+    saved = updated!;
+  } else {
+    const [inserted] = await db
+      .insert(wechatbotConnections)
+      .values({ botId, tokenEnc, baseUrl, ownerIlinkUserId, ownerKeyHash: s.ownerHash, enabled: true })
+      .returning();
+    saved = inserted!;
+  }
+  const startupMs = await launchRuntime(saved);
+  void db.update(wechatbotConnections).set({ lastStartupMs: startupMs }).where(eq(wechatbotConnections.id, saved.id)).catch(() => {});
+  s.bound.push({ id: saved.id, botId: saved.botId, startupMs });
+  s.status = 'success';
+  s.finishedAt = Date.now();
+}
+
+async function runQrLoop(s: QrSession): Promise<void> {
+  let refreshCount = 1;
+  while (!s.ac.signal.aborted && s.finishedAt == null) {
+    let res: QrStatusResponse;
+    try {
+      res = await pollQrStatus(s.apiBaseUrl, s.qrcode, s.pendingVerifyCode, s.ac.signal);
+    } catch (err) {
+      if (s.ac.signal.aborted) break;
+      failQrSession(s, errorMessage(err));
+      break;
+    }
+    if (s.ac.signal.aborted) break;
+
+    switch (res.status) {
+      case 'wait':
+        break;
+      case 'scaned': {
+        if (s.pendingVerifyCode) {
+          s.pendingVerifyCode = null;
+          s.verifyError = null;
+        }
+        s.pendingVerifyCode = null;
+        s.verifyError = null;
+        s.status = 'scaned';
+        break;
+      }
+      case 'need_verifycode': {
+        s.status = 'need_verifycode';
+        s.verifyError = s.pendingVerifyCode ? L('配对码不正确，请重新输入手机微信上显示的数字', 'Incorrect code. Enter the number shown in WeChat again.') : null;
+        s.pendingVerifyCode = null;
+        const code = await waitForVerifyCode(s, VERIFY_CODE_WAIT_MS);
+        if (code == null) {
+          if (s.ac.signal.aborted) return;
+          failQrSession(s, L('等待配对码超时，请重新扫码', 'Timed out waiting for the pairing code. Please scan again.'));
+          return;
+        }
+        s.pendingVerifyCode = code;
+        s.status = 'scaned';
+        continue;
+      }
+      case 'expired': {
+        refreshCount++;
+        if (refreshCount > QR_MAX_REFRESH) {
+          failQrSession(s, L('二维码多次失效，请重新发起接入', 'QR code expired too many times. Please try again.'));
+          return;
+        }
+        try {
+          await refreshQrCode(s);
+        } catch (err) {
+          failQrSession(s, errorMessage(err));
+          return;
+        }
+        break;
+      }
+      case 'verify_code_blocked': {
+        refreshCount++;
+        s.pendingVerifyCode = null;
+        if (refreshCount > QR_MAX_REFRESH) {
+          failQrSession(s, L('配对码多次输入错误，请稍后再试', 'Too many wrong pairing codes. Please try again later.'));
+          return;
+        }
+        try {
+          await refreshQrCode(s);
+        } catch (err) {
+          failQrSession(s, errorMessage(err));
+          return;
+        }
+        s.verifyError = L('配对码多次输入错误，已刷新二维码，请重新扫码', 'Too many wrong codes. QR refreshed, please scan again.');
+        break;
+      }
+      case 'scaned_but_redirect': {
+        const host = String(res.redirect_host ?? '').trim();
+        if (host) s.apiBaseUrl = `https://${host.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+        break;
+      }
+      case 'binded_redirect': {
+        failQrSession(s, L('该微信已连接过此机器人，无需重复接入', 'This WeChat is already connected. No need to scan again.'));
+        return;
+      }
+      case 'confirmed': {
+        s.status = 'binding';
+        try {
+          await bindConnection(s, res);
+        } catch (err) {
+          failQrSession(s, errorMessage(err));
+        }
+        return;
+      }
+      default:
+        break;
+    }
+    await sleepInterruptible(600, s.ac.signal);
+  }
+}
+
+export async function createWechatQrSession(ownerHash: string) {
+  cleanupQrSessions();
+  const id = randomUUID();
+  const ac = new AbortController();
+  const session: QrSession = {
+    id,
+    ownerHash,
+    status: 'waiting',
+    qrUrl: '',
+    qrSvg: '',
+    qrVersion: 0,
+    qrcode: '',
+    apiBaseUrl: ILINK_BASE,
+    pendingVerifyCode: null,
+    verifyError: null,
+    cancelledByUser: false,
+    error: null,
+    bound: [],
+    createdAt: Date.now(),
+    finishedAt: null,
+    ac,
+    verifyWaiters: [],
+  };
+  qrSessions.set(id, session);
+  try {
+    const qr = await fetchBotQr();
+    session.qrcode = qr.qrcode;
+    session.qrUrl = qr.imgContent;
+    session.qrSvg = makeQrSvg(qr.imgContent);
+    session.qrVersion = 1;
+  } catch (err) {
+    qrSessions.delete(id);
+    throw new Error(L(`获取微信二维码失败：${errorMessage(err)}`, `Failed to get WeChat QR code: ${errorMessage(err)}`));
+  }
+  void runQrLoop(session);
+  return toPublicQr(session);
+}
+
+export function getWechatQrSession(sessionId: string, ownerHash: string) {
+  cleanupQrSessions();
+  const s = qrSessions.get(sessionId);
+  if (!s || s.ownerHash !== ownerHash) return null;
+  return toPublicQr(s);
+}
+
+export function submitWechatVerifyCode(sessionId: string, ownerHash: string, code: string) {
+  const s = qrSessions.get(sessionId);
+  if (!s || s.ownerHash !== ownerHash) return null;
+  if (s.status !== 'need_verifycode') return toPublicQr(s);
+  const clean = code.replace(/\D/g, '').slice(0, 12);
+  if (!clean) throw new Error(L('请输入手机微信上显示的数字配对码', 'Enter the numeric pairing code shown in WeChat'));
+  s.status = 'scaned';
+  const waiters = [...s.verifyWaiters];
+  s.verifyWaiters = [];
+  for (const w of waiters) w(clean);
+  return toPublicQr(s);
+}
+
+export function cancelWechatQrSession(sessionId: string, ownerHash: string) {
+  const s = qrSessions.get(sessionId);
+  if (!s || s.ownerHash !== ownerHash) return null;
+  s.cancelledByUser = true;
+  s.ac.abort();
+  const waiters = [...s.verifyWaiters];
+  s.verifyWaiters = [];
+  for (const w of waiters) w(null);
+  if (s.status === 'waiting' || s.status === 'scaned' || s.status === 'need_verifycode' || s.status === 'binding') {
+    s.status = 'cancelled';
+    s.finishedAt = Date.now();
+  }
+  return { ok: true };
+}
