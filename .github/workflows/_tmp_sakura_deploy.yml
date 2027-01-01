@@ -34,3 +34,11 @@ jobs:
           done
           docker logs --tail 50 wechat-sakura-bot
           exit 1
+      - name: Verify roleplay reply inside NAS container
+        run: |
+          docker exec wechat-sakura-bot node --input-type=module -e "
+            import { generateRoleplayReply } from './src/roleplay.js';
+            const r = await generateRoleplayReply([], '前辈，今天过得怎么样呀？', { baseUrl: process.env.MODEL_BASE_URL, model: process.env.MODEL_NAME });
+            console.log('ROLEPLAY_REPLY:', r);
+            if (!r || r.length < 5) process.exit(1);
+          "
