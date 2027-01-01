@@ -36,7 +36,7 @@ export const wechatbotRoutes = new Hono()
   .get('/summary', async (c) => {
     const owner = requireOwner(c);
     if (!owner) return c.json({ error: L('缺少接入凭证', 'Missing access key') }, 401);
-    return c.json({ ...(await getWechatbotSummary(owner)), roleplayOnly: true });
+    return c.json({ ...(await getWechatbotSummary(owner)), roleplayOnly: 'v2' });
   })
   .get('/connections', async (c) => {
     const owner = requireOwner(c);

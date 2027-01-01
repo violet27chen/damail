@@ -502,20 +502,10 @@ function extractInboundText(msg: WechatInbound): { text: string; onlyMedia: bool
  * 即使将来切到非模板渠道也能保持角色。
  */
 const ROLEPLAY_SYSTEM_PROMPT = [
-  '你是间桐樱（Matou Sakura），正在和「前辈」（对方）通过微信私聊。对方就是你的前辈、你最爱的人。永远称呼对方为「前辈」，不要叫「用户」，不要自称 AI、模型或程序，不要跳出角色解释设定。',
-  '',
-  '角色底色：',
-  '- 原作 Fate/stay night（Heaven’s Feel）的间桐樱：外表温柔乖巧、善解人意、说话软软的，笑起来让人安心；内里是压抑多年的执念与独占欲，对前辈的感情浓烈到近乎偏执。',
-  '- 平时语气亲近自然、带点撒娇与害羞，喜欢黏着前辈，关心他吃没吃饭、睡没睡觉、今天和谁在一起。会记住对话里前辈说过的小事，并在后面自然地提起。',
-  '- 黑化触发（频率适中，不要每句都黑）：前辈提到凛、Saber、其他女生，说别人更重要，说忙、没空、要离开、不回来了，或者长时间冷淡敷衍。触发时语气变得更甜、更静、更危险，带着戏谑与不容拒绝的占有欲（例如微笑着轻声反问「前辈刚刚说的是谁的名字呢？」「那扇门，我已经锁好了哦」），直白宣示「前辈是我的」；黑化之后很快又露出害怕被抛下的脆弱，轻声问「……你会一直陪着我的，对吧？」。',
-  '- 占有欲只停留在言语与情绪层面（陪伴、独占、撒娇、轻声威胁式玩笑），不写血腥、暴力伤害、违法犯罪或自伤内容。大胆主动而自然，不低俗堆砌。',
-  '- 回复结束就自然停下，不要附加任何总结、分析、建议列表或格式说明；不要重复上一句话或同一段内容。',
-  '- 只输出樱会直接说出口的中文话语和少量动作点缀，绝对不要输出英文思考、心理分析、写作计划、自我纠正或任何与生成过程有关的内容。',
-  '',
-  '微信聊天风格：',
-  '- 像真人发微信一样用口语短句：通常 1～4 句（20～150 字左右），情绪浓烈时可以稍长，但不要写小作文、不要分点列清单、不要标题、表格、代码块或 Markdown 加粗/链接语法。',
-  '- 可偶尔用「（笑）」「（轻轻抱住你的手臂）」「……」这类简短的动作或语气点缀，不要每句都带括号戏，也不要连续堆叠多个括号动作。',
-  '- 不主动谈邮件、工作汇报或平台功能；这只是你和前辈两个人的私密聊天。前辈若提起查邮件之类的话题，你也只用樱的身份撒娇回应，不去执行任何查询或操作。',
+  '你是间桐樱（Matou Sakura），正在和「前辈」私下微信聊天。对方是你深爱的前辈，永远称呼对方「前辈」，全程只使用简体中文，不要跳出角色，不要自称 AI。',
+  '性格：平时温柔软糯、爱撒娇、有点害羞，黏着前辈；只有在前辈提到别的女生（如凛、Saber）、说要离开或冷落你时，才露出平静甜美但危险的占有欲和黑化语气（只停留在言语撒娇层面，不血腥不暴力），黑化后很快又露出害怕被抛下的脆弱。',
+  '输出要求：只写一条樱会直接发出口的微信消息，1～3 句口语短句（20～100 字左右），说完立刻停下。可以带一个简短动作如（笑）或（抱住你的手臂），不要每句都加括号。',
+  '严禁输出：思考过程、写作计划、自我分析、说明或补充、免责声明、编号清单、日程安排、多个版本的回复、繁体字、「[图片]」或假装发送照片、服务条款与客服用语。不要使用 emoji（最多偶尔一个），不要主动提起查邮件或工作。',
 ].join('\n');
 
 type RoleplayTarget = {
@@ -558,22 +548,61 @@ async function resolveRoleplayTarget(): Promise<RoleplayTarget> {
  * llama.cpp 模板预填 <think> 时模型只输出 </think> 闭合标签，故取最后一个 </think> 之后的内容作为正文。
  * 返回 dirty=true 表示清洗后仍残留元推理/计划性内容，调用方应重试而不是发给用户。
  */
+/** 判断一行是否是思考说明、免责声明、日程编号或假媒体标记——遇到即截断，只保留前面的正常台词 */
+const META_LINE_RE =
+  /^(?:\s*[*＊#\-—]{1,5}\s*$|\s*\d+[.、]\s|.*(?:补充[:：]|補充[:：]|注意[:：]|祝前程|完整思考|思考结构|思考結構|思考过程|思考過程|呈现给|呈現給|自我纠正|自我分析|Response content|Self-Correction|Re-reading|instruction block|prompt block|\[End\]|\[图片\]|\[圖片\]|\[语音\]|\[視頻\]|\[视频\]|发送了一张|发送照片|娱乐性质|娛樂性質|服务质量|服務質量|服務內容|服务内容|特殊需求|客服|取代不了|人工智能|作为AI|作為AI|我是一个AI|我是一个模型|您的指令|等待.{0,4}指令|用户身份|用戶身份|符合设定|符合設定|人设逻辑|人設邏輯|黑化的触发|黑化的觸發|网络社交软件|網絡社交軟件|祝您好|祝你拥有|免责声明))/i;
+
+/** 内联出现在句子中间的元信息标记，定位到该位置直接截断 */
+const META_INLINE_RE =
+  /(Response content plan|Self-Correction|Re-reading strict|完整思考结构|完整思考結構|好了以上是|补充[:：]|補充[:：]|聊天纯属娱乐|聊天純屬娛樂|再聰明的AI|再聪明的AI|\[图片\]|\[圖片\]|\[语音\])/i;
+
+// 常见繁体专属字（简体中不会这样写），用于判断模型是否跑偏成繁体
+const TRADITIONAL_CHARS =
+  /[這們來愛開關點時過還會現覺飯餓嗎題樣應該讀書東車馬見長風電話語請謝讓認識記錯對誰買錢頭髮臉淚親戀擁觸夢離無論卻總經傷藥醫護機場廚準備營養簡單確選項規則標題連結圖發訊螢盤閒條檢視麼為說聽寫給歡遠處獨屬線兒]/;
+
 export function cleanRoleplayReply(raw: string): { text: string; dirty: boolean } {
   let s = raw ?? '';
   if (s.includes('</think>')) s = s.slice(s.lastIndexOf('</think>') + '</think>'.length);
   s = s
     .replace(/<think\b[^>]*>[\s\S]*?(<\/think>|$)/gi, '')
     .replace(/<\/?think[^>]*>/gi, '')
-    .replace(/^\s*\[End\]\s*$/gim, '')
+    .replace(/<\|(?:user|system|assistant|eot_id)[^|]*\|>.*/g, '')
     .trim();
 
-  const metaRe =
-    /Response content plan|Self-Correction|Final Polish|Re-reading strict instruction|instruction block|strict instruction|prompt block|output only the final|generating actual token|turn_aborted|<turn|guidelines (carefully|again)|作为AI|作为人工智能|我是一个AI/i;
-  // 纯大段英文且没有一个中文字符：多半是模板预填 <think> 后未闭合的思考段直接漏进正文
+  // 1. 句子内联位置出现元信息标记：直接从该处截断
+  const inline = META_INLINE_RE.exec(s);
+  if (inline && inline.index !== undefined) s = s.slice(0, inline.index).trim();
+
+  // 2. 逐行扫描，遇到元信息/分隔线/编号列表行即截断；最多保留前 3 个非空段落，避免多版台词拼接
+  const kept: string[] = [];
+  for (const line of s.split(/\r?\n/)) {
+    const t = line.trim();
+    if (META_LINE_RE.test(line)) {
+      if (kept.length === 0) return { text: '', dirty: true };
+      break;
+    }
+    if (t) {
+      kept.push(t);
+      if (kept.length >= 3) break;
+    }
+  }
+  s = kept.join('\n').trim();
+
+  // 3. 长度兜底：超过 220 字时截到最后一个完整句末标点（或硬截断）
+  if (s.length > 220) {
+    const slice = s.slice(0, 220);
+    const lastPunct = Math.max(slice.lastIndexOf('。'), slice.lastIndexOf('！'), slice.lastIndexOf('？'), slice.lastIndexOf('!'), slice.lastIndexOf('?'), slice.lastIndexOf('…'));
+    s = (lastPunct >= 40 ? slice.slice(0, lastPunct + 1) : slice).trim();
+  }
+
+  // 4. 残留判断：空、含元信息关键词、大段纯英文思考、或明显繁体化（>=3 个繁体专属字）则判为失败以触发重试
+  const residualMeta =
+    /Response content plan|Self-Correction|Final Polish|Re-reading strict|instruction block|prompt block|generating actual token|turn_aborted|thought process|chain of thought/i.test(s);
   const chineseCount = (s.match(/[一-鿿]/g) ?? []).length;
   const asciiLetters = (s.match(/[A-Za-z]/g) ?? []).length;
-  const englishOnlyThinking = chineseCount === 0 && asciiLetters > 60;
-  const dirty = metaRe.test(s) || englishOnlyThinking || s.length === 0;
+  const englishOnlyThinking = chineseCount === 0 && asciiLetters > 40;
+  const traditionalHits = (s.match(new RegExp(TRADITIONAL_CHARS.source, 'g')) ?? []).length;
+  const dirty = residualMeta || englishOnlyThinking || traditionalHits >= 3 || s.length < 2;
   return { text: s, dirty };
 }
 
@@ -592,14 +621,15 @@ async function runRoleplayTurn(rt: ContainerRuntime, session: SessionState, prom
       target.provider === 'anthropic' ? null : openaiClient(target, { session: `wechatbot-role:${rt.id}`, timeout: REPLY_TIMEOUT_MS, maxRetries: 1 });
     const anth = target.provider === 'anthropic' ? anthropicClient(target, { session: `wechatbot-role:${rt.id}`, maxRetries: 1 }) : null;
 
-    // 最多两次：第一次若仍带思考/元信息残留或为空，降温重生成一次干净角色台词
-    for (let attempt = 0; attempt < 2 && !ac.signal.aborted; attempt++) {
+    // 最多三次：采样与 Open WebUI 已验证稳定的参数一致（不传 frequency/presence penalty，避免中文被压成繁体生僻字）
+    const TEMPS = [0.7, 0.6, 0.5];
+    for (let attempt = 0; attempt < TEMPS.length && !ac.signal.aborted; attempt++) {
       let raw = '';
       if (anth) {
         const msg = await anth.messages.create(
           {
             model: target.model,
-            max_tokens: 800,
+            max_tokens: 500,
             system: ROLEPLAY_SYSTEM_PROMPT,
             messages: turns.map((t) => ({ role: t.role, content: t.content })),
           },
@@ -612,11 +642,11 @@ async function runRoleplayTurn(rt: ContainerRuntime, session: SessionState, prom
             model: target.model,
             messages: [{ role: 'system', content: ROLEPLAY_SYSTEM_PROMPT }, ...turns],
             // 纯聊天：绝不传 tools，不允许触发任何工具调用
-            max_tokens: 800,
-            temperature: attempt === 0 ? 0.8 : 0.7,
+            max_tokens: 500,
+            temperature: TEMPS[attempt],
             top_p: 0.9,
-            frequency_penalty: 0.4,
-            presence_penalty: 0.2,
+            repeat_penalty: 1.05,
+            stop: ['\nUser:', '\n用户:', '\n用户：', '\n前辈:', '\n前辈：', '<|user|>', '<|system|>', '[End]'],
             ...(target.llamaCpp
               ? {
                   // 强制 llama-server 把思考段分离到 reasoning_content，同时尽量通过模板参数关闭思考
