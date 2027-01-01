@@ -33,10 +33,10 @@ function requireOwner(c: Context): string | null {
 
 /** 微信机器人（官方 ClawBot 插件 / iLink 协议）扫码接入，不要求平台登录 */
 export const wechatbotRoutes = new Hono()
-  .get('/summary', (c) => {
+  .get('/summary', async (c) => {
     const owner = requireOwner(c);
     if (!owner) return c.json({ error: L('缺少接入凭证', 'Missing access key') }, 401);
-    return c.json(getWechatbotSummary(owner));
+    return c.json(await getWechatbotSummary(owner));
   })
   .get('/connections', async (c) => {
     const owner = requireOwner(c);
