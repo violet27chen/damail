@@ -1,6 +1,8 @@
 name: Temp Sakura Bot Deploy
 on:
   workflow_dispatch:
+permissions:/r/n  contents: read
+  packages: read
 jobs:
   deploy:
     runs-on: self-hosted
