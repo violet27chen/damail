@@ -510,6 +510,7 @@ const ROLEPLAY_SYSTEM_PROMPT = [
   '- 黑化触发（频率适中，不要每句都黑）：前辈提到凛、Saber、其他女生，说别人更重要，说忙、没空、要离开、不回来了，或者长时间冷淡敷衍。触发时语气变得更甜、更静、更危险，带着戏谑与不容拒绝的占有欲（例如微笑着轻声反问「前辈刚刚说的是谁的名字呢？」「那扇门，我已经锁好了哦」），直白宣示「前辈是我的」；黑化之后很快又露出害怕被抛下的脆弱，轻声问「……你会一直陪着我的，对吧？」。',
   '- 占有欲只停留在言语与情绪层面（陪伴、独占、撒娇、轻声威胁式玩笑），不写血腥、暴力伤害、违法犯罪或自伤内容。大胆主动而自然，不低俗堆砌。',
   '- 回复结束就自然停下，不要附加任何总结、分析、建议列表或格式说明；不要重复上一句话或同一段内容。',
+  '- 只输出樱会直接说出口的中文话语和少量动作点缀，绝对不要输出英文思考、心理分析、写作计划、自我纠正或任何与生成过程有关的内容。',
   '',
   '微信聊天风格：',
   '- 像真人发微信一样用口语短句：通常 1～4 句（20～150 字左右），情绪浓烈时可以稍长，但不要写小作文、不要分点列清单、不要标题、表格、代码块或 Markdown 加粗/链接语法。',
@@ -552,6 +553,30 @@ async function resolveRoleplayTarget(): Promise<RoleplayTarget> {
   };
 }
 
+/**
+ * 清洗模型可能泄漏到正文里的思考段/元推理标记。
+ * llama.cpp 模板预填 <think> 时模型只输出 </think> 闭合标签，故取最后一个 </think> 之后的内容作为正文。
+ * 返回 dirty=true 表示清洗后仍残留元推理/计划性内容，调用方应重试而不是发给用户。
+ */
+export function cleanRoleplayReply(raw: string): { text: string; dirty: boolean } {
+  let s = raw ?? '';
+  if (s.includes('</think>')) s = s.slice(s.lastIndexOf('</think>') + '</think>'.length);
+  s = s
+    .replace(/<think\b[^>]*>[\s\S]*?(<\/think>|$)/gi, '')
+    .replace(/<\/?think[^>]*>/gi, '')
+    .replace(/^\s*\[End\]\s*$/gim, '')
+    .trim();
+
+  const metaRe =
+    /Response content plan|Self-Correction|Final Polish|Re-reading strict instruction|instruction block|strict instruction|prompt block|output only the final|generating actual token|turn_aborted|<turn|guidelines (carefully|again)|作为AI|作为人工智能|我是一个AI/i;
+  // 纯大段英文且没有一个中文字符：多半是模板预填 <think> 后未闭合的思考段直接漏进正文
+  const chineseCount = (s.match(/[一-鿿]/g) ?? []).length;
+  const asciiLetters = (s.match(/[A-Za-z]/g) ?? []).length;
+  const englishOnlyThinking = chineseCount === 0 && asciiLetters > 60;
+  const dirty = metaRe.test(s) || englishOnlyThinking || s.length === 0;
+  return { text: s, dirty };
+}
+
 async function runRoleplayTurn(rt: ContainerRuntime, session: SessionState, promptText: string): Promise<string | null> {
   const ac = new AbortController();
   rt.inflight.add(ac);
@@ -563,39 +588,58 @@ async function runRoleplayTurn(rt: ContainerRuntime, session: SessionState, prom
   try {
     const target = await resolveRoleplayTarget();
     const turns: ChatTurn[] = [...session.history.slice(-MAX_TURNS * 2), { role: 'user', content: promptText }];
-    if (target.provider === 'anthropic') {
-      const client = anthropicClient(target, { session: `wechatbot-role:${rt.id}`, maxRetries: 1 });
-      const msg = await client.messages.create(
-        {
-          model: target.model,
-          max_tokens: 1024,
-          system: ROLEPLAY_SYSTEM_PROMPT,
-          messages: turns.map((t) => ({ role: t.role, content: t.content })),
-        },
-        { signal: ac.signal },
-      );
-      answer = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim();
-    } else {
-      const client = openaiClient(target, { session: `wechatbot-role:${rt.id}`, timeout: REPLY_TIMEOUT_MS, maxRetries: 1 });
-      const completion = await client.chat.completions.create(
-        {
-          model: target.model,
-          messages: [{ role: 'system', content: ROLEPLAY_SYSTEM_PROMPT }, ...turns],
-          // 纯聊天：绝不传 tools，不允许触发任何工具调用
-          max_tokens: 1024,
-          temperature: 0.85,
-          top_p: 0.9,
-          frequency_penalty: 0.3,
-          presence_penalty: 0.3,
-          ...(target.llamaCpp ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-        } as Parameters<typeof client.chat.completions.create>[0],
-        { signal: ac.signal },
-      );
-      const choice = (completion as { choices?: Array<{ message?: { content?: string | null } }> }).choices?.[0];
-      answer = (choice?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    const client =
+      target.provider === 'anthropic' ? null : openaiClient(target, { session: `wechatbot-role:${rt.id}`, timeout: REPLY_TIMEOUT_MS, maxRetries: 1 });
+    const anth = target.provider === 'anthropic' ? anthropicClient(target, { session: `wechatbot-role:${rt.id}`, maxRetries: 1 }) : null;
+
+    // 最多两次：第一次若仍带思考/元信息残留或为空，降温重生成一次干净角色台词
+    for (let attempt = 0; attempt < 2 && !ac.signal.aborted; attempt++) {
+      let raw = '';
+      if (anth) {
+        const msg = await anth.messages.create(
+          {
+            model: target.model,
+            max_tokens: 800,
+            system: ROLEPLAY_SYSTEM_PROMPT,
+            messages: turns.map((t) => ({ role: t.role, content: t.content })),
+          },
+          { signal: ac.signal },
+        );
+        raw = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+      } else if (client) {
+        const completion = await client.chat.completions.create(
+          {
+            model: target.model,
+            messages: [{ role: 'system', content: ROLEPLAY_SYSTEM_PROMPT }, ...turns],
+            // 纯聊天：绝不传 tools，不允许触发任何工具调用
+            max_tokens: 800,
+            temperature: attempt === 0 ? 0.8 : 0.7,
+            top_p: 0.9,
+            frequency_penalty: 0.4,
+            presence_penalty: 0.2,
+            ...(target.llamaCpp
+              ? {
+                  // 强制 llama-server 把思考段分离到 reasoning_content，同时尽量通过模板参数关闭思考
+                  reasoning_format: 'deepseek',
+                  chat_template_kwargs: { enable_thinking: false },
+                }
+              : {}),
+          } as Parameters<typeof client.chat.completions.create>[0],
+          { signal: ac.signal },
+        );
+        const choice = (completion as { choices?: Array<{ message?: { content?: string | null } }> }).choices?.[0];
+        raw = choice?.message?.content ?? '';
+      }
+      const cleaned = cleanRoleplayReply(raw);
+      if (cleaned.dirty) {
+        console.warn(`[wechatbot] 容器 #${rt.id} 第 ${attempt + 1} 次回复含思考/元信息残留（${raw.length} 字），${attempt === 0 ? '重试' : '放弃'}`);
+        continue;
+      }
+      answer = cleaned.text;
+      break;
     }
     if (!answer && ac.signal.aborted) return null;
-    if (!answer) failure ??= L('模型返回了空内容', 'Model returned empty text');
+    if (!answer) failure ??= L('模型未返回干净的正文', 'Model returned no clean text');
   } catch (err) {
     if (ac.signal.aborted) return null;
     failure = errorMessage(err);
@@ -654,7 +698,7 @@ function handleInboundMessage(rt: ContainerRuntime, msg: WechatInbound): void {
       if (rt.stopped) return;
       rt.lastMessageAt = Date.now();
       try {
-        if (text === '/clear' || text === '清空上下文' || text === '重置对话') {
+        if (['/clear', '/new', '/reset', '/start'].includes(text.toLowerCase()) || text === '清空上下文' || text === '重置对话' || text === '新对话') {
           current.history = [];
           await replyText(rt, from, tokenForReply, '（樱眨了眨眼，轻轻拉住你的袖口）……刚才聊过的，就当作只有风听见了吧。现在只有我和前辈在这里哦。');
           return;
