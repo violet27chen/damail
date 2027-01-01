@@ -573,26 +573,22 @@ export function cleanRoleplayReply(raw: string): { text: string; dirty: boolean 
   const inline = META_INLINE_RE.exec(s);
   if (inline && inline.index !== undefined) s = s.slice(0, inline.index).trim();
 
-  // 2. 逐行扫描，遇到元信息/分隔线/编号列表行即截断；最多保留前 3 个非空段落，避免多版台词拼接
+  // 2. 逐行扫描，只在遇到元信息/分隔线/编号列表行时截断；不限制正常台词行数，避免把角色正文掐断
   const kept: string[] = [];
   for (const line of s.split(/\r?\n/)) {
-    const t = line.trim();
     if (META_LINE_RE.test(line)) {
       if (kept.length === 0) return { text: '', dirty: true };
       break;
     }
-    if (t) {
-      kept.push(t);
-      if (kept.length >= 3) break;
-    }
+    if (line.trim()) kept.push(line.trim());
   }
   s = kept.join('\n').trim();
 
-  // 3. 长度兜底：超过 220 字时截到最后一个完整句末标点（或硬截断）
-  if (s.length > 220) {
-    const slice = s.slice(0, 220);
+  // 3. 仅对失控长文兜底：超过 480 字时截到最后一个完整句末标点（正常微信短回复不受影响）
+  if (s.length > 480) {
+    const slice = s.slice(0, 480);
     const lastPunct = Math.max(slice.lastIndexOf('。'), slice.lastIndexOf('！'), slice.lastIndexOf('？'), slice.lastIndexOf('!'), slice.lastIndexOf('?'), slice.lastIndexOf('…'));
-    s = (lastPunct >= 40 ? slice.slice(0, lastPunct + 1) : slice).trim();
+    s = (lastPunct >= 120 ? slice.slice(0, lastPunct + 1) : slice).trim();
   }
 
   // 4. 残留判断：空、含元信息关键词、大段纯英文思考、或明显繁体化（>=3 个繁体专属字）则判为失败以触发重试
@@ -646,7 +642,7 @@ async function runRoleplayTurn(rt: ContainerRuntime, session: SessionState, prom
             temperature: TEMPS[attempt],
             top_p: 0.9,
             repeat_penalty: 1.05,
-            stop: ['\nUser:', '\n用户:', '\n用户：', '\n前辈:', '\n前辈：', '<|user|>', '<|system|>', '[End]'],
+            stop: ['\nUser:', '\n用户:', '\n用户：', '<|user|>', '<|system|>', '[End]'],
             ...(target.llamaCpp
               ? {
                   // 强制 llama-server 把思考段分离到 reasoning_content，同时尽量通过模板参数关闭思考
