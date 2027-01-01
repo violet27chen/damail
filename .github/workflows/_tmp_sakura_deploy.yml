@@ -1,18 +1,19 @@
 name: Temp Sakura Bot Deploy
 on:
   workflow_dispatch:
-permissions:
-  contents: read
-  packages: read
 jobs:
   deploy:
     runs-on: self-hosted
     steps:
-      - name: Deploy independent Sakura bot container
+      - name: Checkout sakura bot
+        uses: actions/checkout@v4
+        with:
+          repository: violet27chen/wechat-sakura-bot
+          path: sakura-bot
+      - name: Build and run independent container
         run: |
           set -e
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker pull ghcr.io/violet27chen/wechat-sakura-bot:latest
+          docker build -t wechat-sakura-bot:local sakura-bot
           docker rm -f wechat-sakura-bot >/dev/null 2>&1 || true
           docker run -d --name wechat-sakura-bot --restart unless-stopped \
             -p 8789:8788 \
@@ -20,7 +21,7 @@ jobs:
             -e MODEL_BASE_URL=http://172.16.221.102/v1 \
             -e MODEL_NAME=GLM-4.7-Flash-Uncensored \
             -l com.docker.compose.project=wechat-sakura-bot \
-            ghcr.io/violet27chen/wechat-sakura-bot:latest
+            wechat-sakura-bot:local
           for i in $(seq 1 30); do
             ST=$(docker inspect -f '{{.State.Health.Status}}' wechat-sakura-bot 2>/dev/null || echo starting)
             echo "health=$ST"
