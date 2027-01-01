@@ -787,7 +787,7 @@ const baseHeaders = () => ({ 'x-damail': '1', 'x-damail-locale': getLocale() });
 export const fetchWithBudget = (path: RequestInfo | URL, init: RequestInit) =>
   budgetFetch(path, init, () => window.confirm(t.aiUsage.budget.confirm));
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetchWithBudget(path, {
@@ -795,7 +795,6 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       headers: {
         ...baseHeaders(),
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...init.headers,
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       credentials: 'same-origin',

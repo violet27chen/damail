@@ -685,35 +685,6 @@ export const qqbotConnections = pgTable(
 
 export type QqbotConnection = typeof qqbotConnections.$inferSelect;
 
-/**
- * 扫码接入的微信 ClawBot（官方插件 iLink 协议）：每个 ilink_bot_id 一行、对应一个独立的内存运行容器。
- * 不依赖平台用户系统：用浏览器生成的接入密钥（owner_key_hash）区分归属，机器人令牌加密保存。
- */
-export const wechatbotConnections = pgTable(
-  'wechatbot_connections',
-  {
-    id: integer().primaryKey().generatedAlwaysAsIdentity(),
-    // iLink 机器人 id（每次扫码由微信分配）
-    botId: text().notNull().unique(),
-    tokenEnc: text().notNull(),
-    baseUrl: text().notNull().default('https://ilinkai.weixin.qq.com'),
-    // 扫码人（机器人所属微信用户）的 ilink_user_id
-    ownerIlinkUserId: text(),
-    // 发起扫码的浏览器接入密钥哈希，用于免用户系统下的容器归属隔离
-    ownerKeyHash: text().notNull(),
-    name: text().notNull().default(''),
-    enabled: boolean().notNull().default(true),
-    lastStartupMs: doublePrecision(),
-    // getUpdates 游标，重启后从上次位置继续收消息
-    syncBuf: text().notNull().default(''),
-    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index('wechatbot_connections_owner').on(t.ownerKeyHash)],
-);
-
-export type WechatbotConnection = typeof wechatbotConnections.$inferSelect;
-
 /** 后台任务队列（新邮件处理、通知投递），持久化以便重启后继续，也作为投递记录 */
 export const jobs = pgTable(
   'jobs',

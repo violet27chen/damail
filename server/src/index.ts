@@ -12,7 +12,6 @@ import { startSubscriptionAutoRefresh, stopSubscriptionAutoRefresh } from './ser
 import { startJobs, stopJobs } from './services/jobs.js';
 import { stopNodeTunnels } from './services/node-tunnel.js';
 import { restoreQqbotContainers, stopAllQqbots } from './services/qqbot.js';
-import { restoreWechatbotContainers, stopAllWechatbots } from './services/wechatbot.js';
 import { backfillListInfo } from './services/subscriptions.js';
 import { backfillSecurity } from './services/security.js';
 import { collectRawGarbage } from './services/raw-gc.js';
@@ -60,12 +59,6 @@ const oauthPurge = setInterval(() => void purgeExpiredOAuthPayloads().catch(() =
 // QQ 机器人在 HTTP 监听完成后异步恢复容器，不影响服务启动速度
 const qqbotRestoreTimer = setTimeout(() => void restoreQqbotContainers().catch((err) => console.warn('[qqbot] 容器恢复失败:', err)), 50);
 qqbotRestoreTimer.unref?.();
-// 微信机器人容器同样在 HTTP 监听完成后异步恢复
-const wechatbotRestoreTimer = setTimeout(
-  () => void restoreWechatbotContainers().catch((err) => console.warn('[wechatbot] 容器恢复失败:', err)),
-  80,
-);
-wechatbotRestoreTimer.unref?.();
 // 审计日志按网页上设置的保留天数清理（默认 180 天），启动时先跑一次
 const runAuditPurge = () =>
   void purgeAuditLogs()
@@ -100,8 +93,6 @@ async function shutdown(signal: string) {
   stopNodeTunnels();
   clearTimeout(qqbotRestoreTimer);
   stopAllQqbots();
-  clearTimeout(wechatbotRestoreTimer);
-  stopAllWechatbots();
   await pool.end();
   process.exit(0);
 }
