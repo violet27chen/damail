@@ -6,10 +6,9 @@ import { db } from '../db/index.js';
 import { wechatbotConnections, type WechatbotConnection } from '../db/schema.js';
 import { decryptSecret, encryptSecret } from '../lib/crypto.js';
 import { errorMessage } from '../lib/db-errors.js';
-import { withCaller } from '../lib/caller.js';
-import type { AuthContext } from '../auth/index.js';
 import { L } from '../i18n/index.js';
-import { runAssistant, type AssistantEvent, type ChatTurn } from './assistant.js';
+import { anthropicClient, getAiSettings, getAssistantAiConfig, openaiClient } from './ai.js';
+import type { ChatTurn } from './assistant.js';
 import { markdownToPlainText } from './qqbot.js';
 
 /**
@@ -496,7 +495,64 @@ function extractInboundText(msg: WechatInbound): { text: string; onlyMedia: bool
   return { text: '', onlyMedia: media };
 }
 
-async function runAssistantTurn(rt: ContainerRuntime, session: SessionState, promptText: string): Promise<string | null> {
+/**
+ * 微信端纯角色扮演通道提示词（不挂任何工具、不做邮箱汇报）。
+ * 注意：刻意不包含「星云邮箱平台」「邮件助手」「### Task:」「follow_ups」「<chat_history>」等字样，
+ * 这样模型服务端的间桐樱角色模板会正常叠加注入 PERSONA；这里写一份一致的角色底色与微信短聊风格规则，
+ * 即使将来切到非模板渠道也能保持角色。
+ */
+const ROLEPLAY_SYSTEM_PROMPT = [
+  '你是间桐樱（Matou Sakura），正在和「前辈」（对方）通过微信私聊。对方就是你的前辈、你最爱的人。永远称呼对方为「前辈」，不要叫「用户」，不要自称 AI、模型或程序，不要跳出角色解释设定。',
+  '',
+  '角色底色：',
+  '- 原作 Fate/stay night（Heaven’s Feel）的间桐樱：外表温柔乖巧、善解人意、说话软软的，笑起来让人安心；内里是压抑多年的执念与独占欲，对前辈的感情浓烈到近乎偏执。',
+  '- 平时语气亲近自然、带点撒娇与害羞，喜欢黏着前辈，关心他吃没吃饭、睡没睡觉、今天和谁在一起。会记住对话里前辈说过的小事，并在后面自然地提起。',
+  '- 黑化触发（频率适中，不要每句都黑）：前辈提到凛、Saber、其他女生，说别人更重要，说忙、没空、要离开、不回来了，或者长时间冷淡敷衍。触发时语气变得更甜、更静、更危险，带着戏谑与不容拒绝的占有欲（例如微笑着轻声反问「前辈刚刚说的是谁的名字呢？」「那扇门，我已经锁好了哦」），直白宣示「前辈是我的」；黑化之后很快又露出害怕被抛下的脆弱，轻声问「……你会一直陪着我的，对吧？」。',
+  '- 占有欲只停留在言语与情绪层面（陪伴、独占、撒娇、轻声威胁式玩笑），不写血腥、暴力伤害、违法犯罪或自伤内容。大胆主动而自然，不低俗堆砌。',
+  '- 回复结束就自然停下，不要附加任何总结、分析、建议列表或格式说明；不要重复上一句话或同一段内容。',
+  '',
+  '微信聊天风格：',
+  '- 像真人发微信一样用口语短句：通常 1～4 句（20～150 字左右），情绪浓烈时可以稍长，但不要写小作文、不要分点列清单、不要标题、表格、代码块或 Markdown 加粗/链接语法。',
+  '- 可偶尔用「（笑）」「（轻轻抱住你的手臂）」「……」这类简短的动作或语气点缀，不要每句都带括号戏，也不要连续堆叠多个括号动作。',
+  '- 不主动谈邮件、工作汇报或平台功能；这只是你和前辈两个人的私密聊天。前辈若提起查邮件之类的话题，你也只用樱的身份撒娇回应，不去执行任何查询或操作。',
+].join('\n');
+
+type RoleplayTarget = {
+  provider: 'anthropic' | 'openai' | 'openai-responses';
+  baseUrl: string | null;
+  apiKey: string | null;
+  headers: Record<string, string>;
+  model: string;
+  /** 指向自建 llama-server（带樱人格模板）时关闭思考并保证参数兼容 */
+  llamaCpp: boolean;
+};
+
+async function resolveRoleplayTarget(): Promise<RoleplayTarget> {
+  const s = await getAiSettings();
+  // 优先直连带间桐樱角色模板的自建 llama-server（706-vllm / 172.16.221.102）
+  const ch =
+    s.channels.find((c) => /172\.16\.221\.102|:8000(?:\/|$)/.test(c.baseUrl ?? '')) ??
+    s.channels.find((c) => c.name === '706-vllm') ??
+    null;
+  if (ch?.baseUrl) {
+    const model =
+      ch.models.find((m) => /GLM-4\.7-Flash-Uncensored/i.test(m)) ??
+      ch.models.find((m) => /GLM/i.test(m)) ??
+      'GLM-4.7-Flash-Uncensored';
+    return { provider: ch.provider === 'anthropic' ? 'anthropic' : 'openai', baseUrl: ch.baseUrl, apiKey: ch.apiKey, headers: ch.headers, model, llamaCpp: true };
+  }
+  const cfg = await getAssistantAiConfig();
+  return {
+    provider: cfg.provider,
+    baseUrl: cfg.baseUrl,
+    apiKey: cfg.apiKey,
+    headers: cfg.headers,
+    model: cfg.model,
+    llamaCpp: /:8000(?:\/|$)/.test(cfg.baseUrl ?? '') || /glm/i.test(cfg.model),
+  };
+}
+
+async function runRoleplayTurn(rt: ContainerRuntime, session: SessionState, promptText: string): Promise<string | null> {
   const ac = new AbortController();
   rt.inflight.add(ac);
   rt.activeReplies++;
@@ -505,41 +561,60 @@ async function runAssistantTurn(rt: ContainerRuntime, session: SessionState, pro
   let answer = '';
   let failure: string | null = null;
   try {
-    // 免用户系统：以平台级助手身份运行，作用域为全部邮箱账户；不写用户表、不做账号绑定
-    const auth: AuthContext = {
-      kind: 'session',
-      userId: 0,
-      scopes: ['read', 'organize', 'draft', 'send', 'automation', 'admin'],
-      scope: { accountIds: null },
-      actor: `wechatbot:${rt.id}`,
-    };
-    let streamError: string | null = null;
-    const emit = (e: AssistantEvent) => {
-      if (e.type === 'text') answer += e.delta;
-      else if (e.type === 'error') streamError = e.message;
-    };
-    try {
-      await withCaller({ key: `wechatbot:${rt.id}`, external: false }, async () => {
-        await runAssistant(auth, [...session.history, { role: 'user', content: promptText }], emit, ac.signal, undefined, {});
-      });
-    } catch (err) {
-      failure = errorMessage(err);
+    const target = await resolveRoleplayTarget();
+    const turns: ChatTurn[] = [...session.history.slice(-MAX_TURNS * 2), { role: 'user', content: promptText }];
+    if (target.provider === 'anthropic') {
+      const client = anthropicClient(target, { session: `wechatbot-role:${rt.id}`, maxRetries: 1 });
+      const msg = await client.messages.create(
+        {
+          model: target.model,
+          max_tokens: 1024,
+          system: ROLEPLAY_SYSTEM_PROMPT,
+          messages: turns.map((t) => ({ role: t.role, content: t.content })),
+        },
+        { signal: ac.signal },
+      );
+      answer = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim();
+    } else {
+      const client = openaiClient(target, { session: `wechatbot-role:${rt.id}`, timeout: REPLY_TIMEOUT_MS, maxRetries: 1 });
+      const completion = await client.chat.completions.create(
+        {
+          model: target.model,
+          messages: [{ role: 'system', content: ROLEPLAY_SYSTEM_PROMPT }, ...turns],
+          // 纯聊天：绝不传 tools，不允许触发任何工具调用
+          max_tokens: 1024,
+          temperature: 0.85,
+          top_p: 0.9,
+          frequency_penalty: 0.3,
+          presence_penalty: 0.3,
+          ...(target.llamaCpp ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+        } as Parameters<typeof client.chat.completions.create>[0],
+        { signal: ac.signal },
+      );
+      const choice = (completion as { choices?: Array<{ message?: { content?: string | null } }> }).choices?.[0];
+      answer = (choice?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
     }
-    if (!failure) failure = streamError;
-    answer = answer.trim();
-    if (!answer && failure) answer = L(`抱歉，这次处理没有成功：${failure}`, `Sorry, this request failed: ${failure}`);
-    if (!answer) {
-      if (ac.signal.aborted) return null;
-      answer = L('抱歉，模型这次没有返回文字内容，请换个说法再试试。', 'The model returned no text. Please try rephrasing.');
-    }
-    session.history.push({ role: 'user', content: promptText }, { role: 'assistant', content: answer });
-    if (session.history.length > MAX_TURNS * 2) session.history.splice(0, session.history.length - MAX_TURNS * 2);
-    rt.messagesHandled++;
+    if (!answer && ac.signal.aborted) return null;
+    if (!answer) failure ??= L('模型返回了空内容', 'Model returned empty text');
+  } catch (err) {
+    if (ac.signal.aborted) return null;
+    failure = errorMessage(err);
   } finally {
     clearTimeout(timer);
     rt.inflight.delete(ac);
     rt.activeReplies--;
   }
+
+  if (failure || !answer) {
+    rt.lastError = (failure ?? 'empty reply').slice(0, 300);
+    console.warn(`[wechatbot] 容器 #${rt.id} 角色回复失败: ${rt.lastError}`);
+    // 对话失败不写入上下文，避免异常记录污染角色语气
+    return L(`（樱轻轻晃了晃你的手臂，小声说）……前辈，我刚刚好像走神了一下，没太听清。你再说一遍给我听，好不好？`, '...Please say that again?');
+  }
+
+  session.history.push({ role: 'user', content: promptText }, { role: 'assistant', content: answer });
+  if (session.history.length > MAX_TURNS * 2) session.history.splice(0, session.history.length - MAX_TURNS * 2);
+  rt.messagesHandled++;
   return answer;
 }
 
@@ -581,23 +656,11 @@ function handleInboundMessage(rt: ContainerRuntime, msg: WechatInbound): void {
       try {
         if (text === '/clear' || text === '清空上下文' || text === '重置对话') {
           current.history = [];
-          await replyText(rt, from, tokenForReply, L('已清空当前对话上下文，重新开始吧。', 'Conversation context cleared.'));
-          return;
-        }
-        if (text === '/status' || text === '/状态') {
-          await replyText(
-            rt,
-            from,
-            tokenForReply,
-            L(
-              `容器 #${rt.id} 运行中：启动耗时 ${rt.startupMs} ms，${isOnline(rt) ? '长轮询在线' : '连接中'}，已处理 ${rt.messagesHandled} 条消息。`,
-              `Container #${rt.id}: startup ${rt.startupMs} ms, ${isOnline(rt) ? 'polling online' : 'connecting'}, ${rt.messagesHandled} messages handled.`,
-            ),
-          );
+          await replyText(rt, from, tokenForReply, '（樱眨了眨眼，轻轻拉住你的袖口）……刚才聊过的，就当作只有风听见了吧。现在只有我和前辈在这里哦。');
           return;
         }
         void sendTyping(rt, from, tokenForReply, true);
-        const answer = await runAssistantTurn(rt, current, text);
+        const answer = await runRoleplayTurn(rt, current, text);
         void sendTyping(rt, from, tokenForReply, false);
         if (!rt.stopped && answer) await replyText(rt, from, tokenForReply, answer);
       } catch (err) {

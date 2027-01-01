@@ -270,7 +270,9 @@ export function WeChatBotPage() {
                 {zh ? ' 个微信机器人' : ''}
               </div>
               <div className="wxbot-hero-sub">
-                {zh ? '一个微信机器人一个独立容器，互不干扰；只需手机微信扫码，无需注册登录' : 'One isolated container per bot. Just scan with WeChat — no account needed'}
+                {zh
+                  ? '一个微信机器人一个独立容器；纯间桐樱角色扮演聊天（无工具纯对话）。发「清空上下文」可重置对话'
+                  : 'One isolated container per bot. Pure Sakura roleplay chat (no tools). Send 清空上下文 to reset'}
               </div>
             </div>
           </div>
