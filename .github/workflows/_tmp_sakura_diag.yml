@@ -17,7 +17,7 @@ jobs:
             const fs = require('fs');
             const p = '/state/openclaw.json';
             const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
-            cfg.gateway = { ...(cfg.gateway || {}), mode: 'local' };
+            cfg.gateway = { ...(cfg.gateway || {}), mode: 'local', bind: 'loopback' };
             fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
             console.log('gateway.mode=local, keys=', Object.keys(cfg).join(','));
           "
