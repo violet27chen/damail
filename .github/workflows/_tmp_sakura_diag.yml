@@ -5,27 +5,21 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect and restart independent container
+      - name: Check polling and custom prompt
         run: |
-          echo "====BOTS_STATE===="
+          echo "====T1===="
           docker exec wechat-sakura-bot node --input-type=module -e "
             import fs from 'node:fs';
             const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
-            for (const b of s.bots) console.log(JSON.stringify({id:b.id,botId:b.botId,enabled:b.enabled,baseUrl:b.baseUrl,updatedAt:b.updatedAt,tokenLen:b.token?.length,syncBufLen:b.syncBuf?.length,prompt:!!b.prompt}));
+            for (const b of s.bots) console.log('updatedAt=',b.updatedAt,'syncBufLen=',b.syncBuf?.length,'enabled=',b.enabled);
+            for (const [k,v] of Object.entries(s.prompts||{})) console.log('PROMPT_LEN=',v.system?.length,'PROMPT_HEAD=',(v.system||'').slice(0,400).replace(/\n/g,' | '));
           "
-          echo "====GLOBAL_PROMPTS===="
+          sleep 8
+          echo "====T2===="
           docker exec wechat-sakura-bot node --input-type=module -e "
             import fs from 'node:fs';
             const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
-            console.log('ownerPromptCount', Object.keys(s.prompts||{}).length);
+            for (const b of s.bots) console.log('updatedAt=',b.updatedAt,'syncBufLen=',b.syncBuf?.length);
           "
-          echo "====RESTART===="
-          docker restart wechat-sakura-bot
-          for i in $(seq 1 30); do
-            ST=$(docker inspect -f '{{.State.Health.Status}}' wechat-sakura-bot 2>/dev/null || echo starting)
-            echo "health=$ST"
-            if [ "$ST" = "healthy" ]; then break; fi
-            sleep 2
-          done
-          echo "====LOGS_AFTER===="
-          docker logs --tail 30 wechat-sakura-bot 2>&1 | tail -30
+          echo "====LOGS===="
+          docker logs --tail 20 wechat-sakura-bot 2>&1 | tail -20
