@@ -1,0 +1,24 @@
+name: Temp Sakura Bot Diagnose
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: self-hosted
+    steps:
+      - name: Inspect independent container
+        run: |
+          echo "====PS===="
+          docker ps -a --filter name=wechat-sakura-bot --format '{{.Names}} {{.Status}} {{.Ports}}'
+          echo "====LOGS===="
+          docker logs --tail 80 wechat-sakura-bot 2>&1 | tail -80
+          echo "====MODEL_TEST_IN_CONTAINER===="
+          docker exec wechat-sakura-bot node --input-type=module -e "
+            import { generateRoleplayReply } from './src/roleplay.js';
+            try {
+              const r = await generateRoleplayReply([], '你好', { baseUrl: process.env.MODEL_BASE_URL, model: process.env.MODEL_NAME });
+              console.log('REPLY:', r);
+            } catch (e) { console.log('REPLY_ERROR:', e.message); }
+          "
+          echo "====NET===="
+          docker exec wechat-sakura-bot wget -qO- -T 8 http://172.16.221.102/v1/models | head -c 200
+          echo ""
