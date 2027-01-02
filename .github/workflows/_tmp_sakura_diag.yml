@@ -5,6 +5,12 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Probe qqbot channels login output
+      - name: Start qqbot QR login in background
         run: |
-          docker exec -i openclaw-sakura sh -c 'timeout 15 openclaw channels login --channel qqbot </dev/null' 2>&1 | head -60 || true
+          docker exec openclaw-sakura sh -c 'rm -f /tmp/qqlogin.log; (pkill -f "channels login" 2>/dev/null || true)'
+          docker exec -d openclaw-sakura sh -c 'openclaw channels login --channel qqbot </dev/null > /tmp/qqlogin.log 2>&1'
+          sleep 9
+          echo "==== QR LINK ===="
+          docker exec openclaw-sakura sh -c 'grep -oE "https://q.qq.com[^ ]+" /tmp/qqlogin.log | tail -1'
+          echo "==== log tail ===="
+          docker exec openclaw-sakura sh -c 'tail -5 /tmp/qqlogin.log | cut -c1-160'
