@@ -5,26 +5,28 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Probe ilink channel
+      - name: Reset sync cursor and restart
         run: |
+          echo "====BEFORE===="
           docker exec wechat-sakura-bot node --input-type=module -e "
-            import { getUpdates, notifyStart } from './src/ilink.js';
             import fs from 'node:fs';
             const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
-            const b = s.bots[0];
-            const rt = { id: b.id, botId: b.botId, token: b.token, baseUrl: b.baseUrl };
-            const ns = await notifyStart(rt).catch(e => ({err: String(e)}));
-            console.log('NOTIFY_START:', JSON.stringify(ns).slice(0, 300));
-            try {
-              const raw = await getUpdates(rt, b.syncBuf, 8000);
-              const j = JSON.parse(typeof raw === 'string' ? raw : raw.toString());
-              const msgs = j.msgs || [];
-              console.log('GU_RET:', j.ret, 'ERRCODE:', j.errcode, 'MSG_COUNT:', msgs.length, 'NEW_BUF_LEN:', (j.get_updates_buf||'').length);
-              for (const m of msgs.slice(0, 3)) {
-                const text = (m.item_list||[]).map(i => i.text_item?.text || ('type'+i.type)).join('');
-                console.log('MSG:', m.message_type, String(m.from_user_id).slice(0,8)+'***', JSON.stringify(text.slice(0,60)));
-              }
-            } catch (e) { console.log('GU_ERR:', String(e).slice(0,300)); }
+            for (const b of s.bots) console.log('createdAt=',b.createdAt,'updatedAt=',b.updatedAt,'bots=',s.bots.length);
+            for (const b of s.bots) { b.syncBuf = ''; }
+            fs.writeFileSync('/app/data/bots.json', JSON.stringify(s,null,2));
+            console.log('SYNC_BUF_CLEARED');
           "
-          echo "====LOGS_15M===="
-          docker logs --since 15m wechat-sakura-bot 2>&1 | tail -25
+          docker restart wechat-sakura-bot >/dev/null
+          for i in $(seq 1 30); do
+            ST=$(docker inspect -f '{{.State.Health.Status}}' wechat-sakura-bot 2>/dev/null || echo starting)
+            if [ "$ST" = "healthy" ]; then echo "health=healthy"; break; fi
+            sleep 2
+          done
+          sleep 10
+          echo "====AFTER_10S===="
+          docker exec wechat-sakura-bot node --input-type=module -e "
+            import fs from 'node:fs';
+            const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
+            for (const b of s.bots) console.log('updatedAt=',b.updatedAt,'syncBufLen=',(b.syncBuf||'').length);
+          "
+          docker logs --since 1m wechat-sakura-bot 2>&1 | tail -15
