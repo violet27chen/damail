@@ -5,6 +5,11 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
+      - name: Checkout latest
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          clean: true
       - name: Dump sakura credentials
         run: |
           docker exec wechat-sakura-bot cat /app/data/bots.json > sakura-bots.json
