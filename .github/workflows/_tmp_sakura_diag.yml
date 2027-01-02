@@ -5,13 +5,28 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Build openclaw base image
+      - name: Dump sakura credentials
         run: |
-          docker build -t openclaw-base:1 -f - . <<'DOCKERFILE'
-          FROM node:22-alpine
-          RUN npm install -g openclaw@2026.8.1 --no-audit --no-fund
-          ENV OPENCLAW_STATE_DIR=/state
-          RUN mkdir -p /state
-          DOCKERFILE
-          echo "==== version check ===="
-          docker run --rm openclaw-base:1 openclaw --version
+          docker exec wechat-sakura-bot cat /app/data/bots.json > sakura-bots.json
+          echo "bots.json size: $(wc -c < sakura-bots.json)"
+      - name: Run setup inside openclaw container
+        run: |
+          docker volume create openclaw-state >/dev/null
+          docker run --rm -v openclaw-state:/state -v "$PWD":/host openclaw-base:1 node /host/scripts/_tmp_oc_setup.mjs
+      - name: Install official weixin plugin
+        run: |
+          docker run --rm -v openclaw-state:/state openclaw-base:1 openclaw plugins install @tencent-weixin/openclaw-weixin@2.4.10
+          docker run --rm -v openclaw-state:/state openclaw-base:1 openclaw plugins list
+      - name: Stop old sakura container
+        run: |
+          docker stop wechat-sakura-bot
+          echo "sakura container stopped"
+      - name: Start openclaw gateway
+        run: |
+          docker rm -f openclaw-sakura 2>/dev/null || true
+          docker run -d --name openclaw-sakura --restart unless-stopped -v openclaw-state:/state openclaw-base:1 openclaw gateway
+          sleep 12
+          echo "==== gateway logs ===="
+          docker logs --since 1m openclaw-sakura 2>&1 | tail -25
+          echo "==== channels status ===="
+          docker exec openclaw-sakura openclaw channels status 2>&1 | head -20 || true
