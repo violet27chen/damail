@@ -5,23 +5,7 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Checkout latest
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          clean: true
-      - name: Build + start prompt editor
+      - name: Gateway message flow logs
         run: |
-          docker build -t sakura-editor:1 -f - . <<'DOCKERFILE'
-          FROM node:22-alpine
-          COPY scripts/_tmp_prompt_editor.mjs /app/editor.mjs
-          CMD ["node", "/app/editor.mjs"]
-          DOCKERFILE
-          docker rm -f sakura-editor 2>/dev/null || true
-          docker run -d --name sakura-editor --restart unless-stopped -p 8789:8787 -v openclaw-state:/state sakura-editor:1
-          sleep 3
-          echo "==== editor health ===="
-          docker exec sakura-editor wget -qO- http://127.0.0.1:8787/api/soul 2>/dev/null | head -c 300
-          echo ""
-          echo "==== recent gateway inbound (since 12m) ===="
-          docker logs --since 12m openclaw-sakura 2>&1 | grep -iE "inbound|message|weixin|error" | tail -10
+          echo "==== last 15m gateway logs ===="
+          docker logs --since 15m openclaw-sakura 2>&1 | grep -viE "heartbeat|catalog|dreaming|security" | tail -40
