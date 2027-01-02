@@ -5,24 +5,21 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Capture logs and raw getupdates
+      - name: Probe outbound send
         run: |
-          echo "====LOGS_8M===="
-          docker logs --since 8m wechat-sakura-bot 2>&1 | tail -30
-          echo "====RAW_GETUPDATES===="
           docker exec wechat-sakura-bot node --input-type=module -e "
-            import { getUpdates } from './src/ilink.js';
+            import { sendText, sendTyping } from './src/ilink.js';
             import fs from 'node:fs';
             const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
             const b = s.bots[0];
+            console.log('BASE_URL:', b.baseUrl, 'OWNER_USER:', b.ownerIlinkUserId ? String(b.ownerIlinkUserId).slice(0,10)+'***' : 'NONE');
             const rt = { id: b.id, botId: b.botId, token: b.token, baseUrl: b.baseUrl };
+            const to = b.ownerIlinkUserId;
+            if (!to) { console.log('NO_OWNER_USER_ID'); process.exit(0); }
             try {
-              const raw = await getUpdates(rt, b.syncBuf, 12000);
-              const text = typeof raw === 'string' ? raw : raw.toString();
-              let j; try { j = JSON.parse(text); } catch { console.log('RAW_NON_JSON:', text.slice(0,300)); process.exit(0); }
-              const msgs = j.msgs || [];
-              console.log('RET:', j.ret, 'ERRCODE:', j.errcode, 'ERRMSG:', j.errmsg, 'MSG_COUNT:', msgs.length);
-              if (j.get_updates_buf) { b.syncBuf = j.get_updates_buf; fs.writeFileSync('/app/data/bots.json', JSON.stringify(s,null,2)); console.log('BUF_SYNCED'); }
-              for (const m of msgs.slice(0,5)) console.log('MSG_RAW:', JSON.stringify(m).slice(0,500));
-            } catch (e) { console.log('GU_ERR:', String(e).slice(0,200)); }
+              const r = await sendText(rt, to, '', '（测试消息）樱在这边~ 通道检查中，收到请忽略这条。');
+              console.log('SEND_OK:', JSON.stringify(r).slice(0,400));
+            } catch (e) { console.log('SEND_ERR:', String(e).slice(0,500)); }
           "
+          echo "====LOGS_2M===="
+          docker logs --since 2m wechat-sakura-bot 2>&1 | tail -10
