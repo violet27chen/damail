@@ -5,9 +5,11 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Install official QQ plugin
+      - name: Inspect qqbot plugin commands
         run: |
-          echo "==== install ===="
-          docker exec openclaw-sakura openclaw plugins install @tencent-connect/openclaw-qqbot --accept-capabilities 2>&1 | tail -25
-          echo "==== list ===="
-          docker exec openclaw-sakura openclaw plugins list 2>&1 | grep -iE "qq|tencent" | head -5
+          P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86
+          docker exec openclaw-sakura sh -c "ls $P/node_modules/@tencent-connect/openclaw-qqbot 2>/dev/null || ls $P"
+          echo "==== manifest ===="
+          docker exec openclaw-sakura sh -c "cat $P/node_modules/@tencent-connect/openclaw-qqbot/openclaw.plugin.json 2>/dev/null | head -40"
+          echo "==== cli hints ===="
+          docker exec openclaw-sakura sh -c "grep -rnoE 'qqbot[- ]?(login|add|bind|qr|scan)[a-z-]*|channels add|--channel qqbot|qrcode|qr_code|qrConnect' $P/node_modules/@tencent-connect/openclaw-qqbot/dist/*.js 2>/dev/null | head -15"
