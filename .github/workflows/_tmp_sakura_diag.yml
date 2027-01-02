@@ -5,21 +5,47 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Probe outbound send
+      - name: Install raw push listener
         run: |
-          docker exec wechat-sakura-bot node --input-type=module -e "
-            import { sendText, sendTyping } from './src/ilink.js';
-            import fs from 'node:fs';
-            const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
-            const b = s.bots[0];
-            console.log('BASE_URL:', b.baseUrl, 'OWNER_USER:', b.ownerIlinkUserId ? String(b.ownerIlinkUserId).slice(0,10)+'***' : 'NONE');
-            const rt = { id: b.id, botId: b.botId, token: b.token, baseUrl: b.baseUrl };
-            const to = b.ownerIlinkUserId;
-            if (!to) { console.log('NO_OWNER_USER_ID'); process.exit(0); }
+          docker exec -i wechat-sakura-bot sh -c 'cat > /app/data/raw-listen.mjs' <<'EOF'
+          import fs from 'node:fs';
+          const { getUpdates } = await import('/app/src/ilink.js');
+          const s = JSON.parse(fs.readFileSync('/app/data/bots.json', 'utf8'));
+          const b = s.bots[0];
+          const rt = { baseUrl: b.baseUrl, token: b.token };
+          let buf = b.syncBuf || '';
+          const deadline = Date.now() + 300000;
+          const log = (line) => fs.appendFileSync('/app/data/diag.log', line + '\n');
+          log(`=== listener start ${new Date().toISOString()} bot=${b.botId} bufLen=${buf.length} ===`);
+          while (Date.now() < deadline) {
             try {
-              const r = await sendText(rt, to, '', '（测试消息）樱在这边~ 通道检查中，收到请忽略这条。');
-              console.log('SEND_OK:', JSON.stringify(r).slice(0,400));
-            } catch (e) { console.log('SEND_ERR:', String(e).slice(0,500)); }
+              const raw = await getUpdates(rt, buf, 32000);
+              const ts = new Date().toISOString();
+              log(`[${ts}] RAW(${raw.length}): ${raw.slice(0, 3000)}`);
+              try {
+                const j = JSON.parse(raw);
+                if (j.get_updates_buf) buf = j.get_updates_buf;
+              } catch {}
+            } catch (err) {
+              log(`[${new Date().toISOString()}] ERR: ${String(err?.message ?? err).slice(0, 300)}`);
+              await new Promise(r => setTimeout(r, 3000));
+            }
+          }
+          log('=== listener end ===');
+          EOF
+          echo "listener installed"
+      - name: Stop runtime pollLoop
+        run: |
+          docker exec wechat-sakura-bot node -e "
+            fetch('http://localhost:8788/api/connections/' + JSON.parse(require('fs').readFileSync('/app/data/bots.json','utf8')).bots[0].id + '/stop', {
+              method: 'POST',
+              headers: { 'x-bot-owner': process.env.OWNER_KEY || '' },
+            }).then(r => r.text()).then(t => console.log('stop:', t)).catch(e => console.log('stop err:', String(e)));
           "
-          echo "====LOGS_2M===="
-          docker logs --since 2m wechat-sakura-bot 2>&1 | tail -10
+          sleep 2
+      - name: Launch detached listener (5 min window)
+        run: |
+          docker exec wechat-sakura-bot sh -c 'rm -f /app/data/diag.log'
+          docker exec -d wechat-sakura-bot sh -c 'node /app/data/raw-listen.mjs > /app/data/diag-listen.out 2>&1'
+          sleep 3
+          docker exec wechat-sakura-bot sh -c 'head -3 /app/data/diag.log 2>/dev/null; echo "---"; ps aux | grep raw-listen | grep -v grep | head -2'
