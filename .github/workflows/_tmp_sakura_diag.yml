@@ -5,27 +5,12 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Snapshot current state
+      - name: Relaunch listener with 10 min window
         run: |
-          echo "==== diag.log so far ===="
-          docker exec wechat-sakura-bot sh -c 'cat /app/data/diag.log 2>/dev/null | head -20; echo "---"; tail -3 /app/data/diag-listen.out 2>/dev/null'
-      - name: Disable bot + restart container (clean listener window)
-        run: |
-          docker exec wechat-sakura-bot sh -c 'cp /app/data/bots.json /app/data/bots.json.bak-diag'
-          docker exec wechat-sakura-bot node -e "
-            const fs = require('fs');
-            const p = '/app/data/bots.json';
-            const s = JSON.parse(fs.readFileSync(p, 'utf8'));
-            for (const b of s.bots) b.enabled = false;
-            fs.writeFileSync(p, JSON.stringify(s, null, 2));
-            console.log('disabled bots:', s.bots.length);
-          "
-          docker restart wechat-sakura-bot
-          sleep 6
-          docker logs --since 30s wechat-sakura-bot 2>&1 | tail -5
-      - name: Launch clean raw listener (5 min window)
-        run: |
-          docker exec wechat-sakura-bot sh -c 'rm -f /app/data/diag.log'
-          docker exec -d wechat-sakura-bot sh -c 'node /app/data/raw-listen.mjs > /app/data/diag-listen.out 2>&1'
+          docker exec wechat-sakura-bot sh -c "pkill -f 'raw-listen' 2>/dev/null; sleep 1; sed 's/300000/600000/' /app/data/raw-listen.mjs > /app/data/raw-listen10.mjs; rm -f /app/data/diag.log"
+          docker exec -d wechat-sakura-bot sh -c 'node /app/data/raw-listen10.mjs > /app/data/diag-listen.out 2>&1'
           sleep 5
-          docker exec wechat-sakura-bot sh -c 'head -3 /app/data/diag.log 2>/dev/null; echo "---LISTENER-ALIVE---"; ps | grep raw-listen | grep -v grep | head -2; echo "---NO-RUNTIME-CHECK---"; docker logs --since 30s wechat-sakura-bot 2>&1 | grep -ci "poll\|长轮询" || true'
+          echo "==== listener status ===="
+          docker exec wechat-sakura-bot sh -c 'head -2 /app/data/diag.log 2>/dev/null; echo "---"; ps | grep raw-listen | grep -v grep | head -2'
+          echo "==== bot still disabled check ===="
+          docker exec wechat-sakura-bot sh -c 'node -e "const s=JSON.parse(require(\"fs\").readFileSync(\"/app/data/bots.json\",\"utf8\")); console.log(\"enabled:\", s.bots.map(b=>b.enabled).join(\",\"))"'
