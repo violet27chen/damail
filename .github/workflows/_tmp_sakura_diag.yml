@@ -5,30 +5,13 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect SOUL and sessions
+      - name: Dump SOUL.md via node (utf8)
         run: |
-          echo "==== SOUL.md ===="
-          docker exec openclaw-sakura sh -c 'find /state -maxdepth 4 -name "SOUL.md" -not -path "*/node_modules/*" | head -3'
-          docker exec openclaw-sakura sh -c 'for f in $(find /state -maxdepth 5 -name "SOUL.md" -not -path "*/node_modules/*" | head -1); do echo "--- $f"; head -c 1200 "$f"; echo; done'
-          echo "==== session ids ===="
-          cat > /tmp/dump4.cjs <<'EOF'
-          const { DatabaseSync } = require('node:sqlite');
-          const db = new DatabaseSync('/state/agents/main/agent/openclaw-agent.sqlite', { readOnly: true });
-          const rows = db.prepare("SELECT session_id, COUNT(*) c, MAX(seq) mx FROM transcript_events GROUP BY session_id ORDER BY mx DESC LIMIT 5").all();
-          for (const r of rows) console.log('session', String(r.session_id).slice(0,24), 'events', r.c, 'maxseq', r.mx);
-          const sid = rows[0] && rows[0].session_id;
-          if (sid) {
-            const evs = db.prepare("SELECT seq, event_json FROM transcript_events WHERE session_id=? ORDER BY seq DESC LIMIT 12").all(sid);
-            for (const r of evs.reverse()) {
-              let ev=null; try{ev=JSON.parse(r.event_json);}catch(e){}
-              let text='';
-              try{
-                const c=ev && ev.message && ev.message.content;
-                text = typeof c==='string'?c:Array.isArray(c)?c.map(p=>p.text||p.type||'').join('|'):JSON.stringify(ev).slice(0,150);
-              }catch(e){}
-              console.log('#'+r.seq, String(text).replace(/\n/g,' ').slice(0,160));
-            }
-          }
+          cat > /tmp/dumpsoul.cjs <<'EOF'
+          const fs = require('fs');
+          const s = fs.readFileSync('/state/workspace/SOUL.md', 'utf8');
+          console.log('LEN', s.length);
+          console.log(s);
           EOF
-          docker cp /tmp/dump4.cjs openclaw-sakura:/tmp/dump4.cjs
-          docker exec openclaw-sakura node /tmp/dump4.cjs 2>&1 | grep -v ExperimentalWarning | head -25
+          docker cp /tmp/dumpsoul.cjs openclaw-sakura:/tmp/dumpsoul.cjs
+          docker exec openclaw-sakura node /tmp/dumpsoul.cjs 2>&1 | head -60
