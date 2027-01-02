@@ -10,27 +10,19 @@ jobs:
         with:
           ref: main
           clean: true
-      - name: Reinstall plugin with capabilities accepted
+      - name: Fix gateway.mode + restart
         run: |
-          docker run -d --name oc-fix2 -v openclaw-state:/state openclaw-base:1 sleep 300
-          docker exec oc-fix2 openclaw plugins install @tencent-weixin/openclaw-weixin@2.4.10 --accept-capabilities
-          echo "==== plugins list (weixin) ===="
-          docker exec oc-fix2 openclaw plugins list 2>&1 | grep -i -A 1 "weixin" || echo "weixin not in list"
-          docker exec oc-fix2 node -e "
+          docker run -d --name oc-fix3 -v openclaw-state:/state openclaw-base:1 sleep 120
+          docker exec oc-fix3 node -e "
             const fs = require('fs');
             const p = '/state/openclaw.json';
             const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
-            const ch = cfg.channels['openclaw-weixin'] || {};
-            ch.allowFrom = ['*'];
-            ch.dmPolicy = 'open';
-            cfg.channels['openclaw-weixin'] = ch;
+            cfg.gateway = { ...(cfg.gateway || {}), mode: 'local' };
             fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
-            console.log('config ok, entries=', JSON.stringify(cfg.plugins.entries));
+            console.log('gateway.mode=local, keys=', Object.keys(cfg).join(','));
           "
-          docker rm -f oc-fix2
-      - name: Restart gateway + verify
-        run: |
+          docker rm -f oc-fix3
           docker restart openclaw-sakura
-          sleep 15
+          sleep 20
           echo "==== gateway logs ===="
-          docker logs --since 2m openclaw-sakura 2>&1 | tail -30
+          docker logs --since 1m openclaw-sakura 2>&1 | tail -35
