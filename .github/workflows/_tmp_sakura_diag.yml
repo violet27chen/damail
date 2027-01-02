@@ -5,7 +5,13 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Check processing logs
+      - name: Build openclaw base image
         run: |
-          echo "==== last 3 min logs ===="
-          docker logs --since 3m wechat-sakura-bot 2>&1 | tail -15
+          docker build -t openclaw-base:1 -f - . <<'DOCKERFILE'
+          FROM node:22-alpine
+          RUN npm install -g openclaw@2026.8.1 --no-audit --no-fund
+          ENV OPENCLAW_STATE_DIR=/state
+          RUN mkdir -p /state
+          DOCKERFILE
+          echo "==== version check ===="
+          docker run --rm openclaw-base:1 openclaw --version
