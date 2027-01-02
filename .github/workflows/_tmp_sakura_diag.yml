@@ -5,17 +5,37 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Dump session messages from sqlite
+      - name: Dump deliveries and transcript
         run: |
-          cat > /tmp/dump.cjs <<'EOF'
+          cat > /tmp/dump2.cjs <<'EOF'
           const { DatabaseSync } = require('node:sqlite');
           const db = new DatabaseSync('/state/agents/main/agent/openclaw-agent.sqlite', { readOnly: true });
-          const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-          console.log('TABLES', tables.map(t=>t.name).join(','));
-          for (const t of tables) {
-            const cols = db.prepare(`PRAGMA table_info(${t.name})`).all();
-            console.log('COLS', t.name, cols.map(c=>c.name).join(','));
+          console.log('==== DELIVERIES ====');
+          const dcols = db.prepare("PRAGMA table_info(conversation_deliveries)").all().map(c=>c.name);
+          const drows = db.prepare("SELECT * FROM conversation_deliveries ORDER BY rowid DESC LIMIT 12").all();
+          for (const r of drows) {
+            console.log(JSON.stringify(r).slice(0, 600));
+          }
+          console.log('==== TRANSCRIPT EVENTS ====');
+          const trows = db.prepare("SELECT seq, created_at, event_json FROM transcript_events ORDER BY seq DESC LIMIT 30").all();
+          for (const r of trows.reverse()) {
+            let ev = null;
+            try { ev = JSON.parse(r.event_json); } catch(e) {}
+            const role = ev && (ev.role || ev.type || (ev.message && ev.message.role)) || '';
+            let text = '';
+            try {
+              if (ev && ev.message && ev.message.content) {
+                const c = ev.message.content;
+                text = typeof c === 'string' ? c : c.map(p=>p.text||p.type||'').join('|');
+              } else if (ev && ev.content) {
+                const c = ev.content;
+                text = typeof c === 'string' ? c : JSON.stringify(c);
+              } else {
+                text = JSON.stringify(ev).slice(0,300);
+              }
+            } catch(e) { text = String(e); }
+            console.log('#'+r.seq, String(r.created_at||''), role, String(text).replace(/\n/g,' ').slice(0,200));
           }
           EOF
-          docker cp /tmp/dump.cjs openclaw-sakura:/tmp/dump.cjs
-          docker exec openclaw-sakura node /tmp/dump.cjs 2>&1 | head -20
+          docker cp /tmp/dump2.cjs openclaw-sakura:/tmp/dump2.cjs
+          docker exec openclaw-sakura node /tmp/dump2.cjs 2>&1 | head -70
