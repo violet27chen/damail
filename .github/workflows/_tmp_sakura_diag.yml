@@ -1,0 +1,30 @@
+name: Temp Sakura Bot Diagnose
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: self-hosted
+    steps:
+      - name: Probe ilink channel
+        run: |
+          docker exec wechat-sakura-bot node --input-type=module -e "
+            import { getUpdates, notifyStart } from './src/ilink.js';
+            import fs from 'node:fs';
+            const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
+            const b = s.bots[0];
+            const rt = { id: b.id, botId: b.botId, token: b.token, baseUrl: b.baseUrl };
+            const ns = await notifyStart(rt).catch(e => ({err: String(e)}));
+            console.log('NOTIFY_START:', JSON.stringify(ns).slice(0, 300));
+            try {
+              const raw = await getUpdates(rt, b.syncBuf, 8000);
+              const j = JSON.parse(typeof raw === 'string' ? raw : raw.toString());
+              const msgs = j.msgs || [];
+              console.log('GU_RET:', j.ret, 'ERRCODE:', j.errcode, 'MSG_COUNT:', msgs.length, 'NEW_BUF_LEN:', (j.get_updates_buf||'').length);
+              for (const m of msgs.slice(0, 3)) {
+                const text = (m.item_list||[]).map(i => i.text_item?.text || ('type'+i.type)).join('');
+                console.log('MSG:', m.message_type, String(m.from_user_id).slice(0,8)+'***', JSON.stringify(text.slice(0,60)));
+              }
+            } catch (e) { console.log('GU_ERR:', String(e).slice(0,300)); }
+          "
+          echo "====LOGS_15M===="
+          docker logs --since 15m wechat-sakura-bot 2>&1 | tail -25
