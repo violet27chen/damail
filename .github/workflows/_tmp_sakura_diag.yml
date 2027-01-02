@@ -5,36 +5,11 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Launch 10-min raw listener
+      - name: Read raw listener log
         run: |
-          docker exec -i wechat-sakura-bot sh -c 'cat > /app/data/raw-listen10.mjs' <<'EOF'
-          import fs from 'node:fs';
-          const { getUpdates } = await import('/app/src/ilink.js');
-          const s = JSON.parse(fs.readFileSync('/app/data/bots.json', 'utf8'));
-          const b = s.bots[0];
-          const rt = { baseUrl: b.baseUrl, token: b.token };
-          let buf = b.syncBuf || '';
-          const deadline = Date.now() + 600000;
-          const log = (line) => fs.appendFileSync('/app/data/diag.log', line + '\n');
-          log(`=== listener10 start ${new Date().toISOString()} bot=${b.botId} bufLen=${buf.length} ===`);
-          while (Date.now() < deadline) {
-            try {
-              const raw = await getUpdates(rt, buf, 32000);
-              const ts = new Date().toISOString();
-              log(`[${ts}] RAW(${raw.length}): ${raw.slice(0, 3000)}`);
-              try {
-                const j = JSON.parse(raw);
-                if (j.get_updates_buf) buf = j.get_updates_buf;
-              } catch {}
-            } catch (err) {
-              log(`[${new Date().toISOString()}] ERR: ${String(err?.message ?? err).slice(0, 300)}`);
-              await new Promise(r => setTimeout(r, 3000));
-            }
-          }
-          log('=== listener10 end ===');
-          EOF
-          docker exec wechat-sakura-bot sh -c 'rm -f /app/data/diag.log'
-          docker exec -d wechat-sakura-bot sh -c 'node /app/data/raw-listen10.mjs > /app/data/diag-listen.out 2>&1'
-          sleep 5
-          echo "==== status ===="
-          docker exec wechat-sakura-bot sh -c 'head -2 /app/data/diag.log 2>/dev/null; echo "---alive---"; ps | grep "[r]aw-listen" | head -2; echo "---enabled---"; node -e "const s=JSON.parse(require(\"fs\").readFileSync(\"/app/data/bots.json\",\"utf8\")); console.log(s.bots.map(b=>b.enabled).join(\",\"))" 2>/dev/null || docker exec wechat-sakura-bot node -e "const s=JSON.parse(require(\"fs\").readFileSync(\"/app/data/bots.json\",\"utf8\")); console.log(s.bots.map(b=>b.enabled).join(\",\"))"'
+          echo "==== diag.log ===="
+          docker exec wechat-sakura-bot sh -c 'cat /app/data/diag.log 2>/dev/null | tail -30'
+          echo "==== listen stderr ===="
+          docker exec wechat-sakura-bot sh -c 'tail -5 /app/data/diag-listen.out 2>/dev/null'
+          echo "==== listener alive ===="
+          docker exec wechat-sakura-bot sh -c 'ps | grep "[r]aw-listen" | head -2'
