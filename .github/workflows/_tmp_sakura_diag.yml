@@ -5,21 +5,9 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect after restart
+      - name: Dump recent session messages
         run: |
-          echo "==== stdout tail ===="
-          docker logs --since 5m openclaw-sakura 2>&1 | tail -30
-          echo "==== file log summary (last 40) ===="
-          docker exec openclaw-sakura node -e "
-          const fs=require('fs');
-          const lines=fs.readFileSync('/tmp/openclaw/openclaw-2027-01-02.log','utf8').split('\n').filter(Boolean);
-          for(const l of lines.slice(-40)){
-            try{
-              const j=JSON.parse(l);
-              const msg=String(j.message||j['1']||j['0']||'').slice(0,200);
-              console.log(String(j.time||'').slice(11,23), '['+(j._meta&&j._meta.logLevelName||'?')+']', msg);
-            }catch(e){ console.log('RAW', l.slice(0,150)); }
-          }
-          "
-          echo "==== container uptime ===="
-          docker ps --filter name=openclaw-sakura --format "{{.Status}}"
+          echo "==== state tree ===="
+          docker exec openclaw-sakura sh -c 'find /state/agents -maxdepth 4 -type f | head -20'
+          echo "==== session files ===="
+          docker exec openclaw-sakura sh -c 'ls -la /state/agents/main/sessions 2>/dev/null || find /state -name "*.jsonl" -o -name "sessions*" | head'
