@@ -5,7 +5,20 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Gateway message flow logs
+      - name: Set user timezone + restart
         run: |
-          echo "==== last 15m gateway logs ===="
-          docker logs --since 15m openclaw-sakura 2>&1 | grep -viE "heartbeat|catalog|dreaming|security" | tail -40
+          docker run -d --name oc-tz -v openclaw-state:/state openclaw-base:1 sleep 120
+          docker exec oc-tz node -e "
+            const fs = require('fs');
+            const p = '/state/openclaw.json';
+            const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+            cfg.agents.defaults.userTimezone = 'Asia/Shanghai';
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
+            console.log('userTimezone=Asia/Shanghai');
+          "
+          docker rm -f oc-tz
+          docker exec sakura-editor sh -c 'apk add tzdata >/dev/null 2>&1 || true' 2>/dev/null || true
+          docker restart openclaw-sakura
+          sleep 15
+          echo "==== gateway logs ===="
+          docker logs --since 1m openclaw-sakura 2>&1 | grep -iE "ready|weixin|monitor|error" | tail -8
