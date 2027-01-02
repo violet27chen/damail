@@ -5,22 +5,14 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Summarize log after 05:08
+      - name: Check poll state and restart gateway
         run: |
-          docker exec openclaw-sakura node -e "
-          const fs=require('fs');
-          const lines=fs.readFileSync('/tmp/openclaw/openclaw-2027-01-02.log','utf8').split('\n').filter(Boolean);
-          for(const l of lines){
-            try{
-              const j=JSON.parse(l);
-              if(!j.time) continue;
-              if(j.time < '2027-01-02T05:08:00') continue;
-              const msg=String(j.message||j['1']||j['0']||'').slice(0,220);
-              console.log(j.time.slice(11,23), '['+(j._meta&&j._meta.logLevelName||'?')+']', msg);
-            }catch(e){ console.log('RAW', l.slice(0,150)); }
-          }
-          "
-          echo "==== gateway process ===="
-          docker exec openclaw-sakura sh -c 'ps aux | grep -E "openclaw|node" | grep -v grep | head -5'
-          echo "==== open sessions ===="
-          docker exec openclaw-sakura sh -c 'ls -la /tmp/openclaw/ /state/agents 2>/dev/null | head -30'
+          echo "==== established conns to weixin (before) ===="
+          docker exec openclaw-sakura sh -c 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | wc -l; grep -c "" /proc/net/tcp 2>/dev/null || true'
+          echo "==== restart ===="
+          docker restart openclaw-sakura
+          sleep 18
+          echo "==== logs after restart ===="
+          docker logs --since 40s openclaw-sakura 2>&1 | grep -iE "ready|weixin|monitor|error|sync" | tail -12
+          echo "==== file log tail after restart ===="
+          docker exec openclaw-sakura sh -c 'tail -n 25 /tmp/openclaw/openclaw-2027-01-02.log' 2>/dev/null | grep -oE '"message":"[^"]{0,160}|"time":"[^"]+"' | tail -12
