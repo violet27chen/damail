@@ -5,11 +5,22 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect plugin log file
+      - name: Summarize log after 05:08
         run: |
-          echo "==== files ===="
-          docker exec openclaw-sakura sh -c 'ls -la /tmp/openclaw/ | tail -10'
-          echo "==== log tail (file) ===="
-          docker exec openclaw-sakura sh -c 'tail -n 80 /tmp/openclaw/openclaw-2027-01-02.log'
-          echo "==== grep weixin recent ===="
-          docker exec openclaw-sakura sh -c 'grep -iE "weixin|sendmessage|getupdates|send|reply|error|fail" /tmp/openclaw/openclaw-2027-01-02.log | tail -40'
+          docker exec openclaw-sakura node -e "
+          const fs=require('fs');
+          const lines=fs.readFileSync('/tmp/openclaw/openclaw-2027-01-02.log','utf8').split('\n').filter(Boolean);
+          for(const l of lines){
+            try{
+              const j=JSON.parse(l);
+              if(!j.time) continue;
+              if(j.time < '2027-01-02T05:08:00') continue;
+              const msg=String(j.message||j['1']||j['0']||'').slice(0,220);
+              console.log(j.time.slice(11,23), '['+(j._meta&&j._meta.logLevelName||'?')+']', msg);
+            }catch(e){ console.log('RAW', l.slice(0,150)); }
+          }
+          "
+          echo "==== gateway process ===="
+          docker exec openclaw-sakura sh -c 'ps aux | grep -E "openclaw|node" | grep -v grep | head -5'
+          echo "==== open sessions ===="
+          docker exec openclaw-sakura sh -c 'ls -la /tmp/openclaw/ /state/agents 2>/dev/null | head -30'
