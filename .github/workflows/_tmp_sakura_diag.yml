@@ -5,27 +5,14 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Configure qqbot channel and restart
+      - name: Check qqbot config after security rewrite
         run: |
-          cat > /tmp/setqq.cjs <<'EOF'
-          const fs = require('fs');
-          const p = '/state/openclaw.json';
-          const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
-          cfg.channels = cfg.channels || {};
-          cfg.channels.qqbot = {
-            enabled: true,
-            appId: '1906883792',
-            clientSecret: 'gt7Mbr7OgyHbvGcyLj7WvLmDf7a3X1W1',
-            dmPolicy: 'open',
-            allowFrom: ['*'],
-          };
-          fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
-          console.log('qqbot configured: appId=1906883792 enabled=true dmPolicy=open');
-          EOF
-          docker cp /tmp/setqq.cjs openclaw-sakura:/tmp/setqq.cjs
-          docker exec openclaw-sakura node /tmp/setqq.cjs
-          echo "==== restart ===="
-          docker restart openclaw-sakura
-          sleep 22
-          echo "==== logs ===="
-          docker logs --since 45s openclaw-sakura 2>&1 | grep -iE "qqbot|weixin|ready|error|Error|fail|channel" | tail -25
+          docker exec openclaw-sakura sh -c 'cat /state/openclaw.json' | node -e "
+          let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
+            const j=JSON.parse(d);
+            const q=j.channels&&j.channels.qqbot;
+            console.log('qqbot cfg:',JSON.stringify(q,(k,v)=>k==='clientSecret'?'***':v));
+          });
+          "
+          echo "==== warning context in log ===="
+          docker exec openclaw-sakura sh -c 'grep -iE "Secured channels|allowFrom|dmPolicy" /tmp/openclaw/openclaw-2027-01-02.log | tail -6' | cut -c1-400
