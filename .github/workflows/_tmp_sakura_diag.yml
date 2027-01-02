@@ -5,19 +5,30 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Extract dm policy runtime check
+      - name: Check recent qqbot traffic and transcript
         run: |
-          P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot/dist/index.cjs
-          docker exec openclaw-sakura node -e "
-          const fs=require('fs');
-          const s=fs.readFileSync('$P','utf8');
-          const terms=['pairing','allowlist','isSenderAllowed','dmPolicy ==='];
-          for(const t of terms){
-            let i=-1, n=0;
-            while((i=s.indexOf(t,i+1))!==-1 && n<2){
-              console.log('=== '+t+' @'+i+' ===');
-              console.log(s.slice(Math.max(0,i-260), i+320).replace(/\n/g,' '));
-              n++;
-            }
+          echo "==== recent qqbot log lines ===="
+          docker logs --tail 200 openclaw-sakura 2>&1 | grep -iE "qqbot|inbound|outbound|error|fail|repeat|dedup" | tail -40
+          echo "==== recent transcript ===="
+          cat > /tmp/dump3.cjs <<'EOF'
+          const { DatabaseSync } = require('node:sqlite');
+          const db = new DatabaseSync('/state/agents/main/agent/openclaw-agent.sqlite', { readOnly: true });
+          const rows = db.prepare("SELECT seq, created_at, event_json FROM transcript_events ORDER BY seq DESC LIMIT 24").all();
+          for (const r of rows.reverse()) {
+            let ev = null; try { ev = JSON.parse(r.event_json); } catch(e) {}
+            const role = ev && (ev.role || ev.type || (ev.message && ev.message.role)) || '';
+            let text = '';
+            try {
+              if (ev && ev.message && ev.message.content) {
+                const c = ev.message.content;
+                text = typeof c === 'string' ? c : c.map(p=>p.text||p.type||'').join('|');
+              } else if (ev && ev.content) {
+                const c = ev.content;
+                text = typeof c === 'string' ? c : JSON.stringify(c);
+              } else { text = JSON.stringify(ev).slice(0,200); }
+            } catch(e) { text = String(e); }
+            console.log('#'+r.seq, new Date(Number(r.created_at)).toISOString(), role, String(text).replace(/\n/g,' ').slice(0,260));
           }
-          "
+          EOF
+          docker cp /tmp/dump3.cjs openclaw-sakura:/tmp/dump3.cjs
+          docker exec openclaw-sakura node /tmp/dump3.cjs 2>&1 | head -30
