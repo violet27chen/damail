@@ -22,10 +22,22 @@ jobs:
           docker cp sakura-bots.json oc-setup-helper:/tmp/sakura-bots.json
           docker exec oc-setup-helper node /tmp/setup.mjs
           docker rm -f oc-setup-helper
-      - name: Install official weixin plugin
+      - name: Accept plugin capabilities + fix allowFrom
         run: |
-          docker run --rm -v openclaw-state:/state openclaw-base:1 openclaw plugins install @tencent-weixin/openclaw-weixin@2.4.10
-          docker run --rm -v openclaw-state:/state openclaw-base:1 openclaw plugins list
+          docker run -d --name oc-fix -v openclaw-state:/state openclaw-base:1 sleep 180
+          docker exec oc-fix openclaw plugins enable openclaw-weixin --accept-capabilities || docker exec oc-fix openclaw plugins list
+          docker exec oc-fix node -e "
+            const fs = require('fs');
+            const p = '/state/openclaw.json';
+            const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+            const ch = cfg.channels['openclaw-weixin'];
+            ch.allowFrom = ['*'];
+            ch.dmPolicy = 'open';
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
+            console.log('allowFrom fixed');
+          "
+          docker exec oc-fix openclaw plugins list
+          docker rm -f oc-fix
       - name: Stop old sakura container
         run: |
           docker stop wechat-sakura-bot
