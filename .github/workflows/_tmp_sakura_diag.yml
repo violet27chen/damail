@@ -5,11 +5,15 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Locate qqbot dm policy code
+      - name: Extract dmPolicy handling from index.cjs
         run: |
-          P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot
-          echo "==== dist tree ===="
-          docker exec openclaw-sakura sh -c "find $P/dist -maxdepth 2 -name '*.js' | head -12"
-          echo "==== grep dmPolicy all ===="
-          docker exec openclaw-sakura sh -c "grep -rln 'dmPolicy' $P/dist $P/src 2>/dev/null | head -6"
-          docker exec openclaw-sakura sh -c "grep -rn 'dmPolicy' $P/dist $P/src 2>/dev/null | grep -iE 'open|allow|drop|policy' | head -10"
+          P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot/dist/index.cjs
+          docker exec openclaw-sakura node -e "
+          const fs=require('fs');
+          const s=fs.readFileSync('$P','utf8');
+          const idx=[];
+          let i=-1;
+          while((i=s.indexOf('dmPolicy',i+1))!==-1) idx.push(i);
+          console.log('occurrences:',idx.length);
+          for(const p of idx.slice(0,8)) console.log('---', JSON.stringify(s.slice(Math.max(0,p-180), p+260)));
+          "
