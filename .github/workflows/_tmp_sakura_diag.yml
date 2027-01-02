@@ -5,9 +5,9 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Gateway status + recent logs
+      - name: Tail raw gateway logs
         run: |
           echo "==== container ===="
-          docker ps -a --filter name=openclaw-sakura --format "{{.Names}} {{.Status}}" || true
-          echo "==== last 200 lines ===="
-          docker logs --tail 200 openclaw-sakura 2>&1 | tail -120
+          docker ps -a --filter name=openclaw-sakura --format "{{.Names}} {{.Status}}"
+          echo "==== raw last 60 (no filter) ===="
+          docker logs --tail 60 openclaw-sakura 2>&1
