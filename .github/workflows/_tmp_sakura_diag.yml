@@ -5,13 +5,24 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect bots after re-scan
+      - name: Capture logs and raw getupdates
         run: |
+          echo "====LOGS_8M===="
+          docker logs --since 8m wechat-sakura-bot 2>&1 | tail -30
+          echo "====RAW_GETUPDATES===="
           docker exec wechat-sakura-bot node --input-type=module -e "
+            import { getUpdates } from './src/ilink.js';
             import fs from 'node:fs';
             const s = JSON.parse(fs.readFileSync('/app/data/bots.json','utf8'));
-            console.log('BOT_COUNT=', s.bots.length);
-            for (const b of s.bots) console.log(JSON.stringify({id:b.id.slice(0,8),botId:b.botId,enabled:b.enabled,createdAt:b.createdAt,updatedAt:b.updatedAt,syncBufLen:(b.syncBuf||'').length,tokenLen:b.token?.length}));
+            const b = s.bots[0];
+            const rt = { id: b.id, botId: b.botId, token: b.token, baseUrl: b.baseUrl };
+            try {
+              const raw = await getUpdates(rt, b.syncBuf, 12000);
+              const text = typeof raw === 'string' ? raw : raw.toString();
+              let j; try { j = JSON.parse(text); } catch { console.log('RAW_NON_JSON:', text.slice(0,300)); process.exit(0); }
+              const msgs = j.msgs || [];
+              console.log('RET:', j.ret, 'ERRCODE:', j.errcode, 'ERRMSG:', j.errmsg, 'MSG_COUNT:', msgs.length);
+              if (j.get_updates_buf) { b.syncBuf = j.get_updates_buf; fs.writeFileSync('/app/data/bots.json', JSON.stringify(s,null,2)); console.log('BUF_SYNCED'); }
+              for (const m of msgs.slice(0,5)) console.log('MSG_RAW:', JSON.stringify(m).slice(0,500));
+            } catch (e) { console.log('GU_ERR:', String(e).slice(0,200)); }
           "
-          echo "====LOGS_20M===="
-          docker logs --since 20m wechat-sakura-bot 2>&1 | tail -40
