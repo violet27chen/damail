@@ -17,7 +17,11 @@ jobs:
       - name: Run setup inside openclaw container
         run: |
           docker volume create openclaw-state >/dev/null
-          docker run --rm -v openclaw-state:/state -v "$PWD":/host openclaw-base:1 node /host/scripts/_tmp_oc_setup.mjs
+          docker run -d --name oc-setup-helper -v openclaw-state:/state openclaw-base:1 sleep 120
+          docker cp scripts/_tmp_oc_setup.mjs oc-setup-helper:/tmp/setup.mjs
+          docker cp sakura-bots.json oc-setup-helper:/tmp/sakura-bots.json
+          docker exec oc-setup-helper node /tmp/setup.mjs
+          docker rm -f oc-setup-helper
       - name: Install official weixin plugin
         run: |
           docker run --rm -v openclaw-state:/state openclaw-base:1 openclaw plugins install @tencent-weixin/openclaw-weixin@2.4.10

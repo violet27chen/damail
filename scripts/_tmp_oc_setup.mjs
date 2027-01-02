@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 
 const STATE = '/state';
-const bots = JSON.parse(fs.readFileSync('/host/sakura-bots.json', 'utf8'));
+const bots = JSON.parse(fs.readFileSync('/tmp/sakura-bots.json', 'utf8'));
 const b = bots.bots[0];
 if (!b) throw new Error('sakura bots.json 中没有机器人');
 
