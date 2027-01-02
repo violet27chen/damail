@@ -5,9 +5,11 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Tail raw gateway logs
+      - name: Inspect plugin log file
         run: |
-          echo "==== container ===="
-          docker ps -a --filter name=openclaw-sakura --format "{{.Names}} {{.Status}}"
-          echo "==== raw last 60 (no filter) ===="
-          docker logs --tail 60 openclaw-sakura 2>&1
+          echo "==== files ===="
+          docker exec openclaw-sakura sh -c 'ls -la /tmp/openclaw/ | tail -10'
+          echo "==== log tail (file) ===="
+          docker exec openclaw-sakura sh -c 'tail -n 80 /tmp/openclaw/openclaw-2027-01-02.log'
+          echo "==== grep weixin recent ===="
+          docker exec openclaw-sakura sh -c 'grep -iE "weixin|sendmessage|getupdates|send|reply|error|fail" /tmp/openclaw/openclaw-2027-01-02.log | tail -40'
