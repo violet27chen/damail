@@ -5,30 +5,30 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Check recent qqbot traffic and transcript
+      - name: Inspect SOUL and sessions
         run: |
-          echo "==== recent qqbot log lines ===="
-          docker logs --tail 200 openclaw-sakura 2>&1 | grep -iE "qqbot|inbound|outbound|error|fail|repeat|dedup" | tail -40
-          echo "==== recent transcript ===="
-          cat > /tmp/dump3.cjs <<'EOF'
+          echo "==== SOUL.md ===="
+          docker exec openclaw-sakura sh -c 'find /state -maxdepth 4 -name "SOUL.md" -not -path "*/node_modules/*" | head -3'
+          docker exec openclaw-sakura sh -c 'for f in $(find /state -maxdepth 5 -name "SOUL.md" -not -path "*/node_modules/*" | head -1); do echo "--- $f"; head -c 1200 "$f"; echo; done'
+          echo "==== session ids ===="
+          cat > /tmp/dump4.cjs <<'EOF'
           const { DatabaseSync } = require('node:sqlite');
           const db = new DatabaseSync('/state/agents/main/agent/openclaw-agent.sqlite', { readOnly: true });
-          const rows = db.prepare("SELECT seq, created_at, event_json FROM transcript_events ORDER BY seq DESC LIMIT 24").all();
-          for (const r of rows.reverse()) {
-            let ev = null; try { ev = JSON.parse(r.event_json); } catch(e) {}
-            const role = ev && (ev.role || ev.type || (ev.message && ev.message.role)) || '';
-            let text = '';
-            try {
-              if (ev && ev.message && ev.message.content) {
-                const c = ev.message.content;
-                text = typeof c === 'string' ? c : c.map(p=>p.text||p.type||'').join('|');
-              } else if (ev && ev.content) {
-                const c = ev.content;
-                text = typeof c === 'string' ? c : JSON.stringify(c);
-              } else { text = JSON.stringify(ev).slice(0,200); }
-            } catch(e) { text = String(e); }
-            console.log('#'+r.seq, new Date(Number(r.created_at)).toISOString(), role, String(text).replace(/\n/g,' ').slice(0,260));
+          const rows = db.prepare("SELECT session_id, COUNT(*) c, MAX(seq) mx FROM transcript_events GROUP BY session_id ORDER BY mx DESC LIMIT 5").all();
+          for (const r of rows) console.log('session', String(r.session_id).slice(0,24), 'events', r.c, 'maxseq', r.mx);
+          const sid = rows[0] && rows[0].session_id;
+          if (sid) {
+            const evs = db.prepare("SELECT seq, event_json FROM transcript_events WHERE session_id=? ORDER BY seq DESC LIMIT 12").all(sid);
+            for (const r of evs.reverse()) {
+              let ev=null; try{ev=JSON.parse(r.event_json);}catch(e){}
+              let text='';
+              try{
+                const c=ev && ev.message && ev.message.content;
+                text = typeof c==='string'?c:Array.isArray(c)?c.map(p=>p.text||p.type||'').join('|'):JSON.stringify(ev).slice(0,150);
+              }catch(e){}
+              console.log('#'+r.seq, String(text).replace(/\n/g,' ').slice(0,160));
+            }
           }
           EOF
-          docker cp /tmp/dump3.cjs openclaw-sakura:/tmp/dump3.cjs
-          docker exec openclaw-sakura node /tmp/dump3.cjs 2>&1 | head -30
+          docker cp /tmp/dump4.cjs openclaw-sakura:/tmp/dump4.cjs
+          docker exec openclaw-sakura node /tmp/dump4.cjs 2>&1 | grep -v ExperimentalWarning | head -25
