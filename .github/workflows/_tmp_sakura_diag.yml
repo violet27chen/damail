@@ -5,10 +5,9 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect qqbot bin and README
+      - name: Read qqbot login docs
         run: |
           P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot
-          echo "==== bin ===="
-          docker exec openclaw-sakura sh -c "ls -la $P/bin; head -50 $P/package.json | grep -A5 '\"bin\"'"
-          echo "==== readme setup ===="
-          docker exec openclaw-sakura sh -c "grep -n -iE 'qr|scan|bind|login|扫码|绑定' $P/README.zh.md | head -15"
+          docker exec openclaw-sakura sh -c "sed -n 330,420p $P/README.zh.md"
+          echo "==== cli help ===="
+          docker exec openclaw-sakura sh -c "node $P/bin/qqbot-cli.js --help 2>&1 | head -40"
