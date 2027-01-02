@@ -5,14 +5,10 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Check qqbot config after security rewrite
+      - name: Inspect qqbot dm policy evaluation
         run: |
-          docker exec openclaw-sakura sh -c 'cat /state/openclaw.json' | node -e "
-          let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
-            const j=JSON.parse(d);
-            const q=j.channels&&j.channels.qqbot;
-            console.log('qqbot cfg:',JSON.stringify(q,(k,v)=>k==='clientSecret'?'***':v));
-          });
-          "
-          echo "==== warning context in log ===="
-          docker exec openclaw-sakura sh -c 'grep -iE "Secured channels|allowFrom|dmPolicy" /tmp/openclaw/openclaw-2027-01-02.log | tail -6' | cut -c1-400
+          P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot
+          echo "==== grep dmPolicy logic ===="
+          docker exec openclaw-sakura sh -c "grep -rn 'dmPolicy' $P/dist/*.js 2>/dev/null | head -12"
+          echo "==== grep allowFrom ===="
+          docker exec openclaw-sakura sh -c "grep -rn 'allowFrom' $P/dist/*.js 2>/dev/null | head -12"
