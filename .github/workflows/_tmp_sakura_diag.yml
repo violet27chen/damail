@@ -5,15 +5,19 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Extract dmPolicy handling from index.cjs
+      - name: Extract dm policy runtime check
         run: |
           P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot/dist/index.cjs
           docker exec openclaw-sakura node -e "
           const fs=require('fs');
           const s=fs.readFileSync('$P','utf8');
-          const idx=[];
-          let i=-1;
-          while((i=s.indexOf('dmPolicy',i+1))!==-1) idx.push(i);
-          console.log('occurrences:',idx.length);
-          for(const p of idx.slice(0,8)) console.log('---', JSON.stringify(s.slice(Math.max(0,p-180), p+260)));
+          const terms=['pairing','allowlist','isSenderAllowed','dmPolicy ==='];
+          for(const t of terms){
+            let i=-1, n=0;
+            while((i=s.indexOf(t,i+1))!==-1 && n<2){
+              console.log('=== '+t+' @'+i+' ===');
+              console.log(s.slice(Math.max(0,i-260), i+320).replace(/\n/g,' '));
+              n++;
+            }
+          }
           "
