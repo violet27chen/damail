@@ -5,10 +5,11 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect qqbot dm policy evaluation
+      - name: Locate qqbot dm policy code
         run: |
           P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot
-          echo "==== grep dmPolicy logic ===="
-          docker exec openclaw-sakura sh -c "grep -rn 'dmPolicy' $P/dist/*.js 2>/dev/null | head -12"
-          echo "==== grep allowFrom ===="
-          docker exec openclaw-sakura sh -c "grep -rn 'allowFrom' $P/dist/*.js 2>/dev/null | head -12"
+          echo "==== dist tree ===="
+          docker exec openclaw-sakura sh -c "find $P/dist -maxdepth 2 -name '*.js' | head -12"
+          echo "==== grep dmPolicy all ===="
+          docker exec openclaw-sakura sh -c "grep -rln 'dmPolicy' $P/dist $P/src 2>/dev/null | head -6"
+          docker exec openclaw-sakura sh -c "grep -rn 'dmPolicy' $P/dist $P/src 2>/dev/null | grep -iE 'open|allow|drop|policy' | head -10"
