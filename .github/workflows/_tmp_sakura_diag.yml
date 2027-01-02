@@ -5,12 +5,19 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Start qqbot QR login in background
+      - name: Check qqbot login result and config
         run: |
-          docker exec openclaw-sakura sh -c 'pkill -f "[c]hannels login" 2>/dev/null || true; rm -f /tmp/qqlogin.log'
-          docker exec -d openclaw-sakura sh -c 'openclaw channels login --channel qqbot </dev/null > /tmp/qqlogin.log 2>&1'
-          sleep 9
-          echo "==== QR LINK ===="
-          docker exec openclaw-sakura sh -c 'grep -oE "https://q.qq.com[^ ]+" /tmp/qqlogin.log | tail -1'
-          echo "==== log tail ===="
-          docker exec openclaw-sakura sh -c 'tail -3 /tmp/qqlogin.log | cut -c1-160'
+          echo "==== qqlogin.log tail ===="
+          docker exec openclaw-sakura sh -c 'tail -15 /tmp/qqlogin.log | cut -c1-200'
+          echo "==== openclaw.json channels.qqbot ===="
+          docker exec openclaw-sakura sh -c 'cat /state/openclaw.json' | node -e "
+          let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
+            try{const j=JSON.parse(d);const q=j.channels&&j.channels.qqbot;console.log(JSON.stringify(q,null,1).replace(/\"clientSecret\":\"[^\"]*\"/,'\"clientSecret\":\"***\"'));}
+            catch(e){console.log('ERR',e.message);}
+          });
+          "
+          echo "==== restart gateway ===="
+          docker restart openclaw-sakura
+          sleep 20
+          echo "==== gateway logs (qqbot/weixin) ===="
+          docker logs --since 40s openclaw-sakura 2>&1 | grep -iE "qqbot|weixin|ready|error|Error|channel" | tail -20
