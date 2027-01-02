@@ -5,19 +5,11 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Check qqbot login result and config
+      - name: Find qqbot credential storage
         run: |
-          echo "==== qqlogin.log tail ===="
-          docker exec openclaw-sakura sh -c 'tail -15 /tmp/qqlogin.log | cut -c1-200'
-          echo "==== openclaw.json channels.qqbot ===="
-          docker exec openclaw-sakura sh -c 'cat /state/openclaw.json' | node -e "
-          let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
-            try{const j=JSON.parse(d);const q=j.channels&&j.channels.qqbot;console.log(JSON.stringify(q,null,1).replace(/\"clientSecret\":\"[^\"]*\"/,'\"clientSecret\":\"***\"'));}
-            catch(e){console.log('ERR',e.message);}
-          });
-          "
-          echo "==== restart gateway ===="
-          docker restart openclaw-sakura
-          sleep 20
-          echo "==== gateway logs (qqbot/weixin) ===="
-          docker logs --since 40s openclaw-sakura 2>&1 | grep -iE "qqbot|weixin|ready|error|Error|channel" | tail -20
+          echo "==== state files ===="
+          docker exec openclaw-sakura sh -c 'find /state -maxdepth 3 \( -iname "*qq*" -o -iname "*credential*" -o -iname "*auth*" \) -not -path "*/node_modules/*" -not -path "*/cache/*" | head -20'
+          echo "==== openclaw.json top keys ===="
+          docker exec openclaw-sakura sh -c 'cat /state/openclaw.json' | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const j=JSON.parse(d);console.log('top:',Object.keys(j).join(','));console.log('channels:',JSON.stringify(j.channels||{},(k,v)=>k==='clientSecret'?'***':v).slice(0,500));console.log('auth:',JSON.stringify(j.auth||{}).slice(0,300));});"
+          echo "==== plugins.entries qqbot ===="
+          docker exec openclaw-sakura sh -c 'cat /state/openclaw.json' | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const j=JSON.parse(d);console.log(JSON.stringify(j.plugins||{}).slice(0,800));});"
