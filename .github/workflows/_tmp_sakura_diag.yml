@@ -5,9 +5,17 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Dump recent session messages
+      - name: Dump session messages from sqlite
         run: |
-          echo "==== state tree ===="
-          docker exec openclaw-sakura sh -c 'find /state/agents -maxdepth 4 -type f | head -20'
-          echo "==== session files ===="
-          docker exec openclaw-sakura sh -c 'ls -la /state/agents/main/sessions 2>/dev/null || find /state -name "*.jsonl" -o -name "sessions*" | head'
+          cat > /tmp/dump.cjs <<'EOF'
+          const { DatabaseSync } = require('node:sqlite');
+          const db = new DatabaseSync('/state/agents/main/agent/openclaw-agent.sqlite', { readOnly: true });
+          const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
+          console.log('TABLES', tables.map(t=>t.name).join(','));
+          for (const t of tables) {
+            const cols = db.prepare(`PRAGMA table_info(${t.name})`).all();
+            console.log('COLS', t.name, cols.map(c=>c.name).join(','));
+          }
+          EOF
+          docker cp /tmp/dump.cjs openclaw-sakura:/tmp/dump.cjs
+          docker exec openclaw-sakura node /tmp/dump.cjs 2>&1 | head -20
