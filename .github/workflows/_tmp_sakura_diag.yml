@@ -10,44 +10,27 @@ jobs:
         with:
           ref: main
           clean: true
-      - name: Dump sakura credentials
+      - name: Reinstall plugin with capabilities accepted
         run: |
-          docker exec wechat-sakura-bot cat /app/data/bots.json > sakura-bots.json
-          echo "bots.json size: $(wc -c < sakura-bots.json)"
-      - name: Run setup inside openclaw container
-        run: |
-          docker volume create openclaw-state >/dev/null
-          docker run -d --name oc-setup-helper -v openclaw-state:/state openclaw-base:1 sleep 120
-          docker cp scripts/_tmp_oc_setup.mjs oc-setup-helper:/tmp/setup.mjs
-          docker cp sakura-bots.json oc-setup-helper:/tmp/sakura-bots.json
-          docker exec oc-setup-helper node /tmp/setup.mjs
-          docker rm -f oc-setup-helper
-      - name: Accept plugin capabilities + fix allowFrom
-        run: |
-          docker run -d --name oc-fix -v openclaw-state:/state openclaw-base:1 sleep 180
-          docker exec oc-fix openclaw plugins enable openclaw-weixin --accept-capabilities || docker exec oc-fix openclaw plugins list
-          docker exec oc-fix node -e "
+          docker run -d --name oc-fix2 -v openclaw-state:/state openclaw-base:1 sleep 300
+          docker exec oc-fix2 openclaw plugins install @tencent-weixin/openclaw-weixin@2.4.10 --accept-capabilities
+          echo "==== plugins list (weixin) ===="
+          docker exec oc-fix2 openclaw plugins list 2>&1 | grep -i -A 1 "weixin" || echo "weixin not in list"
+          docker exec oc-fix2 node -e "
             const fs = require('fs');
             const p = '/state/openclaw.json';
             const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
-            const ch = cfg.channels['openclaw-weixin'];
+            const ch = cfg.channels['openclaw-weixin'] || {};
             ch.allowFrom = ['*'];
             ch.dmPolicy = 'open';
+            cfg.channels['openclaw-weixin'] = ch;
             fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
-            console.log('allowFrom fixed');
+            console.log('config ok, entries=', JSON.stringify(cfg.plugins.entries));
           "
-          docker exec oc-fix openclaw plugins list
-          docker rm -f oc-fix
-      - name: Stop old sakura container
+          docker rm -f oc-fix2
+      - name: Restart gateway + verify
         run: |
-          docker stop wechat-sakura-bot
-          echo "sakura container stopped"
-      - name: Start openclaw gateway
-        run: |
-          docker rm -f openclaw-sakura 2>/dev/null || true
-          docker run -d --name openclaw-sakura --restart unless-stopped -v openclaw-state:/state openclaw-base:1 openclaw gateway
-          sleep 12
+          docker restart openclaw-sakura
+          sleep 15
           echo "==== gateway logs ===="
-          docker logs --since 1m openclaw-sakura 2>&1 | tail -25
-          echo "==== channels status ===="
-          docker exec openclaw-sakura openclaw channels status 2>&1 | head -20 || true
+          docker logs --since 2m openclaw-sakura 2>&1 | tail -30
