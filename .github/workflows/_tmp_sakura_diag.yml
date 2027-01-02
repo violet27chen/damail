@@ -5,11 +5,10 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect qqbot plugin commands
+      - name: Inspect qqbot bin and README
         run: |
-          P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86
-          docker exec openclaw-sakura sh -c "ls $P/node_modules/@tencent-connect/openclaw-qqbot 2>/dev/null || ls $P"
-          echo "==== manifest ===="
-          docker exec openclaw-sakura sh -c "cat $P/node_modules/@tencent-connect/openclaw-qqbot/openclaw.plugin.json 2>/dev/null | head -40"
-          echo "==== cli hints ===="
-          docker exec openclaw-sakura sh -c "grep -rnoE 'qqbot[- ]?(login|add|bind|qr|scan)[a-z-]*|channels add|--channel qqbot|qrcode|qr_code|qrConnect' $P/node_modules/@tencent-connect/openclaw-qqbot/dist/*.js 2>/dev/null | head -15"
+          P=/state/npm/projects/tencent-connect-openclaw-qqbot-a7ec020d86/node_modules/@tencent-connect/openclaw-qqbot
+          echo "==== bin ===="
+          docker exec openclaw-sakura sh -c "ls -la $P/bin; head -50 $P/package.json | grep -A5 '\"bin\"'"
+          echo "==== readme setup ===="
+          docker exec openclaw-sakura sh -c "grep -n -iE 'qr|scan|bind|login|扫码|绑定' $P/README.zh.md | head -15"
