@@ -7,7 +7,7 @@ jobs:
     steps:
       - name: Relaunch listener with 10 min window
         run: |
-          docker exec wechat-sakura-bot sh -c "pkill -f 'raw-listen' 2>/dev/null; sleep 1; sed 's/300000/600000/' /app/data/raw-listen.mjs > /app/data/raw-listen10.mjs; rm -f /app/data/diag.log"
+          docker exec wechat-sakura-bot sh -c "pkill -f '[r]aw-listen' 2>/dev/null; sleep 1; sed 's/300000/600000/' /app/data/raw-listen.mjs > /app/data/raw-listen10.mjs; rm -f /app/data/diag.log"
           docker exec -d wechat-sakura-bot sh -c 'node /app/data/raw-listen10.mjs > /app/data/diag-listen.out 2>&1'
           sleep 5
           echo "==== listener status ===="
