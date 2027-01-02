@@ -5,10 +5,9 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Inspect container env
+      - name: Install official QQ plugin
         run: |
-          docker inspect openclaw-sakura --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -iE "OPENCLAW|STATE|HOME|NODE" || true
-          echo "==== mounts ===="
-          docker inspect openclaw-sakura --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}'
-          echo "==== plugins list ===="
-          docker exec openclaw-sakura openclaw plugins list 2>&1 | tail -25
+          echo "==== install ===="
+          docker exec openclaw-sakura openclaw plugins install @tencent-connect/openclaw-qqbot --accept-capabilities 2>&1 | tail -25
+          echo "==== list ===="
+          docker exec openclaw-sakura openclaw plugins list 2>&1 | grep -iE "qq|tencent" | head -5
