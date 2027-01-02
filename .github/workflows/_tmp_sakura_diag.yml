@@ -5,11 +5,39 @@ jobs:
   diag:
     runs-on: self-hosted
     steps:
-      - name: Read raw listener log
+      - name: Kill listener (anchored pattern)
         run: |
-          echo "==== diag.log ===="
-          docker exec wechat-sakura-bot sh -c 'cat /app/data/diag.log 2>/dev/null | tail -30'
-          echo "==== listen stderr ===="
-          docker exec wechat-sakura-bot sh -c 'tail -5 /app/data/diag-listen.out 2>/dev/null'
-          echo "==== listener alive ===="
-          docker exec wechat-sakura-bot sh -c 'ps | grep "[r]aw-listen" | head -2'
+          docker exec wechat-sakura-bot sh -c "pkill -f 'listen10.mjs$' 2>/dev/null; sleep 1; ps | grep '[r]aw-listen' | head -2; echo done"
+      - name: Patch runtime with raw inbound logging
+        run: |
+          docker exec wechat-sakura-bot sh -c 'cp /app/src/runtime.js /app/src/runtime.js.bak-diag'
+          docker exec wechat-sakura-bot node -e "
+            const fs = require('fs');
+            const p = '/app/src/runtime.js';
+            let src = fs.readFileSync(p, 'utf8');
+            if (src.includes('RAW-IN')) { console.log('already patched'); }
+            else {
+              const anchor = 'resp = parseIlinkJson(raw);';
+              if (!src.includes(anchor)) { console.error('anchor not found'); process.exit(1); }
+              src = src.replace(anchor, anchor + '\n        if (resp.msgs && resp.msgs.length) console.log(\`[sakura] RAW-IN(\${resp.msgs.length}): \${JSON.stringify(resp).slice(0, 1200)}\`);');
+              fs.writeFileSync(p, src);
+              console.log('patched');
+            }
+          "
+      - name: Re-enable bot + restart
+        run: |
+          docker exec wechat-sakura-bot node -e "
+            const fs = require('fs');
+            const p = '/app/data/bots.json';
+            const s = JSON.parse(fs.readFileSync(p, 'utf8'));
+            for (const b of s.bots) b.enabled = true;
+            fs.writeFileSync(p, JSON.stringify(s, null, 2));
+            console.log('re-enabled bots:', s.bots.length);
+          "
+          docker restart wechat-sakura-bot
+          sleep 8
+          echo "==== startup logs ===="
+          docker logs --since 30s wechat-sakura-bot 2>&1 | tail -8
+      - name: Check model server
+        run: |
+          docker exec wechat-sakura-bot sh -c 'wget -qO- --timeout 5 http://172.16.221.102/v1/models 2>/dev/null | head -c 300 || echo MODEL_UNREACHABLE'
